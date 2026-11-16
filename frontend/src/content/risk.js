@@ -1,4 +1,4 @@
-// Risk warning text, shown on the login page and on the dashboard.
+// Risk warning text, shown on the login page, in the popup after login and on the Help page.
 export const riskPoints = [
   {
     title: 'Trading Risk:',

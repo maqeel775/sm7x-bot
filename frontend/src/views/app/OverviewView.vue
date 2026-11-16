@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
 import NavIcon from '@/components/app/NavIcon.vue'
@@ -7,6 +7,28 @@ import TradingChart from '@/components/TradingChart.vue'
 
 const auth = useAuthStore()
 const trading = useTradingStore()
+
+// Disconnecting an exchange asks for a second click, on the same row.
+const confirmingId = ref(null)
+const disconnectingId = ref(null)
+const disconnectError = ref('')
+
+async function disconnect(item) {
+  if (confirmingId.value !== item.id) {
+    confirmingId.value = item.id
+    disconnectError.value = ''
+    return
+  }
+  disconnectingId.value = item.id
+  try {
+    await trading.disconnect(item.id)
+  } catch (error) {
+    disconnectError.value = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
+  } finally {
+    disconnectingId.value = null
+    confirmingId.value = null
+  }
+}
 
 // Where the user is in getting the bot running.
 const steps = computed(() => [
@@ -168,6 +190,30 @@ const figures = ['Balance', 'Open positions', 'Profit today', 'Trades today']
               <p class="text-sm font-semibold">{{ item.exchange_name }}</p>
               <p class="text-xs text-sm-teal">Connected</p>
             </div>
+            <button
+              v-if="confirmingId === item.id"
+              type="button"
+              class="h-8 px-2 text-xs font-semibold text-sm-muted hover:text-white cursor-pointer"
+              @click="confirmingId = null"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              :disabled="disconnectingId === item.id"
+              class="h-8 px-3 shrink-0 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              :class="
+                confirmingId === item.id
+                  ? 'border-red-900/60 bg-red-900/25 text-red-200'
+                  : 'border-sm-line text-sm-muted hover:text-white hover:border-[#35423c]'
+              "
+              @click="disconnect(item)"
+            >
+              {{ confirmingId === item.id ? 'Confirm' : 'Disconnect' }}
+            </button>
+          </li>
+          <li v-if="disconnectError" role="alert" class="px-6 py-3 text-xs font-semibold text-red-200">
+            {{ disconnectError }}
           </li>
         </ul>
         <div v-else class="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center">

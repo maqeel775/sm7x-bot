@@ -35,6 +35,14 @@ cp .env.example .env
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+python -c "from cryptography.fernet import Fernet; print('EXCHANGE_ENCRYPTION_KEY=' + Fernet.generate_key().decode())"
+```
+
+The last command prints one line. Paste it into `backend/.env`, replacing the empty
+`EXCHANGE_ENCRYPTION_KEY=` line (skip this if your `.env` already has a value there).
+Then start the backend:
+
+```bash
 uvicorn app.main:app --reload --reload-dir app --port 8000
 ```
 
@@ -79,18 +87,23 @@ SM7X BOT/
 │       ├── config.py       Reads .env
 │       ├── database.py     PostgreSQL connection
 │       ├── security.py     Password hashing, account IDs, session tokens
+│       ├── crypto.py       Encrypts exchange API keys before they are saved
 │       ├── deps.py         get_current_user: protects routes that need a login
-│       ├── models/         Database tables: user.py, session.py
+│       ├── exchanges/      One client per exchange: bybit.py (signing, key check)
+│       ├── models/         Database tables: user.py, session.py, exchange.py
 │       ├── schemas/        What each API route accepts and returns
 │       └── routers/        API routes: health.py, auth.py (register, login,
-│                           me, logout)
+│                           me, logout), exchanges.py (list, connect, remove)
 └── frontend/
     ├── vite.config.js      Sends /api calls to the backend, loads Tailwind
+    ├── public/guides/      bybit-api-key.mp4: the API key video guide
     └── src/
         ├── main.js         Starts the Vue app
         ├── App.vue
         ├── assets/         main.css (SM7X theme), globe.jpg (login background)
-        ├── components/     BrandLogo, TradingChart, app/NavIcon (icons)
+        ├── components/     BrandLogo, TradingChart, app/NavIcon (icons),
+        │                   app/RiskWarningModal (after login),
+        │                   app/ApiKeyGuideModal (video guide on Exchanges)
         ├── content/        Shared text: help.js, risk.js
         ├── layouts/        AppLayout.vue: sidebar and page frame after login
         ├── router/         Page routes
@@ -112,17 +125,18 @@ SM7X BOT/
 | `/dashboard/trades` | Trade history |
 | `/dashboard/help` | API key steps, common questions, risk warning |
 
-Figures, trades and exchange lists stay empty until the exchange connection
-and bot engine are built; no sample numbers are shown.
+Figures and trades stay empty until the bot engine is built; no sample numbers
+are shown.
 
 ## Build plan
 
 1. **Project setup** (done), old front page ported and login page designed (done)
 2. Accounts: create account, login, stay logged in, logout (done)
-3. Connect exchange: save and verify API key and secret
+3. Connect exchange: save and verify API key and secret (done for Bybit;
+   WEEX and BingX still to do)
 4. Bot engine: market data, signals, risk limits, orders
 5. Dashboard: layout and pages (done); live trades, figures and bot controls
-   (after steps 3 and 4)
+   (after step 4)
 
 ## Accounts
 
@@ -133,7 +147,8 @@ backend starts.
 
 Logging in adds a row to the `sessions` table and sets an httpOnly cookie in
 the browser, valid for 7 days (`SESSION_DAYS`). The browser keeps the user
-logged in across reloads; logging out deletes the session. On a real server
+logged in across reloads; logging out deletes the session and disconnects
+every exchange (see Exchange connections). On a real server
 (HTTPS) set `SESSION_COOKIE_SECURE=true` in `backend/.env`.
 
 See the saved accounts:
@@ -148,6 +163,34 @@ After pulling in new backend code, install any new packages before starting it:
 ```bash
 cd backend && source .venv/bin/activate && pip install -r requirements.txt
 ```
+
+## Exchange connections
+
+On the Exchanges page the user pastes an API key and secret. The backend then:
+
+1. Asks the exchange about the key (Bybit: `GET /v5/user/query-api`). A wrong
+   key or secret is rejected with a message that says which.
+2. Refuses a key that can withdraw or transfer funds, and a read-only key
+   (the bot could not trade with it).
+3. Saves the key and secret in the `exchange_connections` table, encrypted
+   with `EXCHANGE_ENCRYPTION_KEY` from `backend/.env`. Only the last 4
+   characters of the key are kept readable, to tell keys apart.
+
+One key is kept per user and exchange; connecting again replaces it, and
+Disconnect deletes it. Logging out also deletes the user's saved keys, so the
+exchange must be connected again after the next login. The key and secret are never sent back to the browser.
+
+Keep `EXCHANGE_ENCRYPTION_KEY` secret and backed up. If it is lost or changed,
+saved exchange keys cannot be read and every exchange must be connected again.
+
+Bybit's main site is used by default. For testnet or demo trading keys, set
+`BYBIT_BASE_URL` in `backend/.env` (see `.env.example`) and restart the backend.
+
+| Route | What it does |
+|---|---|
+| `GET /api/exchanges` | The logged-in user's connected exchanges |
+| `POST /api/exchanges` | Check a key with the exchange and save it |
+| `DELETE /api/exchanges/{id}` | Remove a saved key |
 
 ## If something says Not connected
 

@@ -1,16 +1,22 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
 import BrandLogo from '@/components/BrandLogo.vue'
 import NavIcon from '@/components/app/NavIcon.vue'
+import RiskWarningModal from '@/components/app/RiskWarningModal.vue'
 
 // The frame around every page after login: sidebar, page title, bot status.
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const trading = useTradingStore()
+
+// Load this user's connected exchanges once, for every page in the frame.
+onMounted(() => {
+  trading.load().catch(() => {})
+})
 
 const nav = [
   { name: 'dashboard', label: 'Overview', icon: 'overview' },
@@ -149,5 +155,8 @@ async function logout() {
         {{ item.label }}
       </RouterLink>
     </nav>
+
+    <!-- Risk warning, after every login -->
+    <RiskWarningModal v-if="auth.riskWarningPending" @accept="auth.acceptRiskWarning()" @logout="logout" />
   </div>
 </template>

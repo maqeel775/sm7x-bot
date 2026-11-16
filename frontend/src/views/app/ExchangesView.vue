@@ -1,11 +1,14 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
 import NavIcon from '@/components/app/NavIcon.vue'
+import ApiKeyGuideModal from '@/components/app/ApiKeyGuideModal.vue'
 
 const route = useRoute()
 const trading = useTradingStore()
+const auth = useAuthStore()
 
 const preselected = trading.supported.includes(route.query.exchange) ? route.query.exchange : trading.supported[0]
 
@@ -40,16 +43,63 @@ async function submit() {
     form.apiSecret = ''
     form.withdrawalsOff = false
   } catch (error) {
-    if (error.status === 404 || error.status === 405) {
-      message.text = 'Exchange connection is not built yet. It is the next build step.'
-    } else if (error.status === undefined || error.status >= 502) {
-      message.text = 'Cannot reach the server. Is the backend running?'
-    } else {
-      message.text = error.message
-    }
+    // The backend explains what is wrong with a key. No explanation means it did not answer.
+    message.text = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
     message.ok = false
   } finally {
     busy.value = false
+  }
+}
+
+// Disconnecting asks for a second click, on the same row. It deletes the saved key.
+const confirmingId = ref(null)
+const removingId = ref(null)
+const removeError = ref('')
+
+async function remove(item) {
+  if (confirmingId.value !== item.id) {
+    confirmingId.value = item.id
+    removeError.value = ''
+    return
+  }
+  removingId.value = item.id
+  try {
+    await trading.disconnect(item.id)
+    message.text = ''
+  } catch (error) {
+    removeError.value = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
+  } finally {
+    removingId.value = null
+    confirmingId.value = null
+  }
+}
+
+function formatDate(value) {
+  return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+// The API key video guide opens by itself the first time each account visits
+// this page. "Seen" is remembered per account in this browser, so a new user on
+// a shared computer still gets it; the button below reopens it any time.
+const GUIDE_SEEN = `sm7x_api_key_guide_seen_${auth.accountId}`
+const showGuide = ref(false)
+
+onMounted(() => {
+  let seen = false
+  try {
+    seen = localStorage.getItem(GUIDE_SEEN) === '1'
+  } catch {
+    // storage unavailable: show the guide
+  }
+  if (!seen) showGuide.value = true
+})
+
+function closeGuide() {
+  showGuide.value = false
+  try {
+    localStorage.setItem(GUIDE_SEEN, '1')
+  } catch {
+    // storage unavailable: it will show again next visit
   }
 }
 
@@ -160,10 +210,19 @@ const checklist = [
           </div>
         </li>
       </ul>
-      <p class="px-6 py-4 border-t border-sm-line text-xs text-sm-muted">
-        Need the full steps?
-        <RouterLink :to="{ name: 'help' }" class="font-bold text-sm-teal hover:underline">Open Help</RouterLink>
-      </p>
+      <div class="px-6 py-4 border-t border-sm-line">
+        <button
+          type="button"
+          class="w-full h-10 rounded-lg border border-sm-teal/40 text-xs font-bold text-sm-teal hover:bg-sm-teal/10 transition-colors cursor-pointer"
+          @click="showGuide = true"
+        >
+          Watch the 1-minute guide
+        </button>
+        <p class="mt-3 text-xs text-sm-muted">
+          Prefer reading?
+          <RouterLink :to="{ name: 'help' }" class="font-bold text-sm-teal hover:underline">Open Help</RouterLink>
+        </p>
+      </div>
     </aside>
 
     <!-- Connected exchanges -->
@@ -172,15 +231,55 @@ const checklist = [
         <h2 class="text-sm font-bold">Connected exchanges</h2>
       </header>
       <ul v-if="trading.hasExchange" class="divide-y divide-sm-line">
-        <li v-for="item in trading.exchanges" :key="item.id" class="flex items-center justify-between px-6 py-4">
-          <p class="text-sm font-semibold">{{ item.exchange_name }}</p>
-          <p class="text-xs text-sm-teal font-semibold">Connected</p>
+        <li
+          v-for="item in trading.exchanges"
+          :key="item.id"
+          class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4"
+        >
+          <div class="min-w-0">
+            <p class="text-sm font-semibold">
+              {{ item.exchange_name }}
+              <span class="ml-2 text-xs text-sm-teal font-semibold">Connected</span>
+            </p>
+            <p class="mt-1 text-xs text-sm-muted">
+              Key ending <span class="font-mono text-gray-300">{{ item.api_key_hint }}</span>
+              <template v-if="item.expires_at">, expires {{ formatDate(item.expires_at) }}</template>
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="confirmingId === item.id"
+              type="button"
+              class="h-9 px-3 rounded-lg text-xs font-semibold text-sm-muted hover:text-white cursor-pointer"
+              @click="confirmingId = null"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              :disabled="removingId === item.id"
+              class="h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              :class="
+                confirmingId === item.id
+                  ? 'border-red-900/60 bg-red-900/25 text-red-200'
+                  : 'border-sm-line text-sm-muted hover:text-white hover:border-[#35423c]'
+              "
+              @click="remove(item)"
+            >
+              {{ confirmingId === item.id ? 'Confirm disconnect' : 'Disconnect' }}
+            </button>
+          </div>
         </li>
       </ul>
+      <p v-if="removeError" role="alert" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-red-200">
+        {{ removeError }}
+      </p>
       <div v-else class="px-6 py-10 text-center">
         <p class="text-sm font-semibold">No exchange connected</p>
         <p class="mt-1 text-xs text-sm-muted">Exchanges you connect will be listed here.</p>
       </div>
     </section>
+
+    <ApiKeyGuideModal v-if="showGuide" @close="closeGuide" />
   </div>
 </template>

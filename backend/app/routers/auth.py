@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.deps import SESSION_COOKIE, get_current_user
-from app.models import User, UserSession
+from app.models import ExchangeConnection, User, UserSession
 from app.schemas.auth import LoginRequest, RegisterRequest, UserOut
 from app.security import (
     DUMMY_PASSWORD_HASH,
@@ -104,8 +104,16 @@ def logout(
     token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     db: Session = Depends(get_db),
 ):
-    """End the session: remove it from the database and clear the cookie."""
+    """End the session: remove it from the database and clear the cookie.
+
+    Logging out also disconnects every exchange: the user's saved API keys are
+    deleted, so they must be pasted again after the next login.
+    """
     if token:
-        db.execute(delete(UserSession).where(UserSession.token_hash == hash_token(token)))
+        token_hash = hash_token(token)
+        user_id = db.scalar(select(UserSession.user_id).where(UserSession.token_hash == token_hash))
+        if user_id is not None:
+            db.execute(delete(ExchangeConnection).where(ExchangeConnection.user_id == user_id))
+        db.execute(delete(UserSession).where(UserSession.token_hash == token_hash))
         db.commit()
     response.delete_cookie(SESSION_COOKIE, path="/")
