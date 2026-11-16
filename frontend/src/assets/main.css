@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+/* SM7X theme. These become Tailwind classes: bg-sm-black, text-sm-teal, border-sm-line ... */
+@theme {
+  --color-sm-black: #050505;
+  --color-sm-teal: #00e5a0;
+  --color-sm-card: #0a0a0a;
+  --color-sm-gray: #1a1a1a;
+  /* App (after login) surfaces */
+  --color-sm-side: #080a09;
+  --color-sm-panel: #0c0f0e;
+  --color-sm-line: #1c2420;
+  --color-sm-muted: #8b9792;
+  --font-sans: 'Montserrat', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+body {
+  background-color: #050505;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* A content block inside the app. */
+  .panel {
+    background-color: var(--color-sm-panel);
+    border: 1px solid var(--color-sm-line);
+    border-radius: 0.75rem;
+  }
+
+  /* Text field inside the app. */
+  .field {
+    width: 100%;
+    height: 2.75rem;
+    padding: 0 0.875rem;
+    background-color: var(--color-sm-black);
+    border: 1px solid #27312c;
+    border-radius: 0.5rem;
+    color: #ffffff;
+    font-size: 0.875rem;
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
+  }
+  .field::placeholder {
+    color: #56615c;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-sm-teal);
+    box-shadow: 0 0 0 3px rgba(0, 229, 160, 0.16);
+  }
+}

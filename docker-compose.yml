@@ -1,0 +1,25 @@
+# Local PostgreSQL for development.
+#   Start:  docker compose up -d
+#   Stop:   docker compose down
+#   Wipe all data:  docker compose down -v
+services:
+  db:
+    image: postgres:17
+    container_name: sm7x-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sm7x
+      POSTGRES_PASSWORD: sm7x_dev_password
+      POSTGRES_DB: sm7x
+    ports:
+      - "5432:5432"
+    volumes:
+      - sm7x_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sm7x -d sm7x"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  sm7x_pgdata:
