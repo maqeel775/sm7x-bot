@@ -16,3 +16,8 @@ dist/
 .idea/
 .vscode/
 *.log
+
+# Cloud deployment secrets and database backups
+deploy/.env.*
+*.dump
+*.key
