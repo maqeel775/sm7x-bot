@@ -45,3 +45,35 @@ Operations (on the server, from `/home/ubuntu/sm7x`):
 
 Containers restart automatically. Preserve the `deploy_postgres` volume and
 ignored deployment environment files; never commit them or migration dumps.
+
+## Update from Termius
+
+Open the saved host `SM7X Bot · Oracle Frankfurt` (ubuntu, 92.5.3.130, port 22).
+After changes are committed and pushed to GitHub `main`, run:
+
+    sm7x-update
+
+The launcher locks deployments, rejects a dirty server checkout, and pulls with
+`--ff-only`. The release script builds Vue using the official Node 24 container
+and builds API/worker images while the old services continue running. It takes
+a PostgreSQL backup, briefly stops the worker, replaces the application, checks
+API/database health, and restarts the worker if it was previously running.
+Database contents, login accounts, `.env` settings, and exchange keys persist.
+This is a manual deploy; pushing GitHub alone does not activate changes.
+
+The private repository uses a dedicated read-only GitHub deploy key stored only
+on the server at `~/.ssh/sm7x_github`. It cannot push or access other repositories.
+The Oracle login key imported into Termius is separate from that GitHub key.
+
+Backups are stored in `/home/ubuntu/sm7x-backups/<UTC timestamp>/`. On activation
+failure the script attempts to restore the previous app images/configuration
+and dashboard; it never automatically restores the database. Review schema
+migrations separately: incompatible database changes may prevent app rollback.
+Host nginx/firewall/certificate changes are not applied by this command.
+
+To install the launcher on a replacement server after configuring this checkout:
+
+    sudo install -m 755 deploy/sm7x-update /usr/local/bin/sm7x-update
+
+Use the `ubuntu` account (without `sudo` before `sm7x-update`), and avoid editing
+tracked files on the server. Make changes locally, commit, and push to GitHub.

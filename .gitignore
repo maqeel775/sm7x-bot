@@ -21,3 +21,4 @@ dist/
 deploy/.env.*
 *.dump
 *.key
+frontend/.deploy-dist/
