@@ -473,8 +473,9 @@ class Engine:
                     self.client.close_market(key, secret, trade.symbol, trade.side,
                                              bybit.format_step(position["size"], step), f"sm7x-c-{secrets.token_hex(8)}")
                     trade.status, trade.exit_reason = "closing", reason
+                    detail = f"{settings.bot_max_hold_minutes}-minute limit reached" if reason == "time_limit" else "bot stopped"
                     record(db, bot.user_id, "trade_closing",
-                           f"Closing {trade.symbol}: {'2-hour limit reached' if reason == 'time_limit' else 'bot stopped'}.",
+                           f"Closing {trade.symbol}: {detail}.",
                            trade_id=trade.id)
                 else:
                     rules = self.instrument_rules.get(trade.symbol)

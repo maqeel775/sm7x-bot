@@ -65,6 +65,13 @@ The private repository uses a dedicated read-only GitHub deploy key stored only
 on the server at `~/.ssh/sm7x_github`. It cannot push or access other repositories.
 The Oracle login key imported into Termius is separate from that GitHub key.
 
+`BOT_MAX_HOLD_MINUTES=120` limits each bot position to two hours from its original
+entry, including positions already open at deployment. Fixed SL and trailing
+orders remain on Bybit and can close earlier. The worker sends a reduce-only
+market close on its first management cycle after the deadline; downtime, API
+failures, or execution delays can extend this. This limits duration, not loss:
+fees and market slippage still apply. Keep this setting in `deploy/.env.backend`.
+
 Backups are stored in `/home/ubuntu/sm7x-backups/<UTC timestamp>/`. On activation
 failure the script attempts to restore the previous app images/configuration
 and dashboard; it never automatically restores the database. Review schema

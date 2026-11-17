@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     bot_risk_percent: float = Field(default=0.05, gt=0, le=100)
     bot_risk_slippage_percent: float = Field(default=0.15, ge=0, lt=100)
     bot_leverage: int = 5
-    bot_max_hold_minutes: int = 0  # close positions after this long; 0 = no time limit
+    bot_max_hold_minutes: int = Field(default=120, ge=0)  # 0 disables the time limit
     bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
     bot_trailing_profit: bool = True  # allow gains past the net-profit milestone
     bot_net_take_profit_percent: float = 0.2  # percent of position notional after modeled costs
