@@ -1,0 +1,114 @@
+"""The trading rule: follow short-term momentum in the direction of the hourly trend.
+
+A long signal needs all of these on the signal candle that just closed
+(BOT_CANDLE_MINUTES, default 1 minute):
+  - 1-hour trend up: last 1-hour close above its EMA(trend_period)
+  - signal-candle EMA(fast) crosses above EMA(slow)
+  - RSI between rsi_long_min and rsi_long_max
+  - volume above its average of the previous volume_period candles
+A short signal is the mirror image. Exits are worked out from ATR by the worker.
+"""
+
+from dataclasses import dataclass
+
+from app.bot.indicators import atr, ema, rsi
+
+
+@dataclass(frozen=True)
+class Candle:
+    start: int  # ms
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+
+
+@dataclass(frozen=True)
+class Rules:
+    trend_period: int = 50
+    fast_period: int = 9
+    slow_period: int = 21
+    rsi_period: int = 14
+    rsi_long_min: float = 50
+    rsi_long_max: float = 70
+    rsi_short_min: float = 30
+    rsi_short_max: float = 50
+    volume_period: int = 20
+    atr_period: int = 14
+
+
+@dataclass(frozen=True)
+class Signal:
+    symbol: str
+    side: str  # "Buy" opens a long, "Sell" opens a short
+    price: float  # close of the signal candle
+    atr: float
+    rsi: float
+    trend_ema: float
+    turnover: float  # 24h turnover in USDT, used to rank signals
+    candle_start: int
+
+    def to_dict(self) -> dict:
+        return {
+            "symbol": self.symbol,
+            "side": self.side,
+            "price": self.price,
+            "atr": round(self.atr, 8),
+            "rsi": round(self.rsi, 2),
+            "trend_ema": round(self.trend_ema, 8),
+            "turnover": round(self.turnover, 2),
+            "candle_start": self.candle_start,
+        }
+
+
+def evaluate(symbol: str, candles_5m: list[Candle], candles_1h: list[Candle], turnover: float = 0.0, rules: Rules = Rules()) -> Signal | None:
+    """A Signal when the rule fires on the last closed signal candle, otherwise None.
+
+    candles_5m holds the signal candles (1-minute by default; the name is historical).
+    """
+    need_5m = max(rules.slow_period + 2, rules.rsi_period + 2, rules.atr_period + 2, rules.volume_period + 1)
+    if len(candles_1h) < rules.trend_period + 1 or len(candles_5m) < need_5m:
+        return None
+
+    hourly = [c.close for c in candles_1h]
+    trend = ema(hourly, rules.trend_period)[-1]
+    trend_up, trend_down = hourly[-1] > trend, hourly[-1] < trend
+
+    closes = [c.close for c in candles_5m]
+    fast, slow = ema(closes, rules.fast_period), ema(closes, rules.slow_period)
+    if None in (fast[-1], fast[-2], slow[-1], slow[-2]):
+        return None
+    crossed_up = fast[-2] <= slow[-2] and fast[-1] > slow[-1]
+    crossed_down = fast[-2] >= slow[-2] and fast[-1] < slow[-1]
+
+    strength = rsi(closes, rules.rsi_period)
+    move = atr([c.high for c in candles_5m], [c.low for c in candles_5m], closes, rules.atr_period)
+    volumes = [c.volume for c in candles_5m]
+    average_volume = sum(volumes[-rules.volume_period - 1 : -1]) / rules.volume_period
+    busy = volumes[-1] > average_volume
+    if strength is None or not move or move <= 0 or not busy:
+        return None
+
+    side = None
+    if trend_up and crossed_up and rules.rsi_long_min <= strength <= rules.rsi_long_max:
+        side = "Buy"
+    elif trend_down and crossed_down and rules.rsi_short_min <= strength <= rules.rsi_short_max:
+        side = "Sell"
+    if side is None:
+        return None
+    return Signal(symbol, side, closes[-1], move, strength, trend, turnover, candles_5m[-1].start)
+
+
+def exits(signal_side: str, entry: float, atr_value: float, take_profit_atr: float, stop_loss_atr: float,
+          min_take_profit_percent: float = 0.0, min_stop_loss_percent: float = 0.0) -> tuple[float, float]:
+    """Take-profit and stop-loss prices for a position opened at entry.
+
+    Each distance is the ATR multiple or the minimum percentage of the entry,
+    whichever is larger.
+    """
+    profit = max(take_profit_atr * atr_value, entry * min_take_profit_percent / 100)
+    loss = max(stop_loss_atr * atr_value, entry * min_stop_loss_percent / 100)
+    if signal_side == "Buy":
+        return entry + profit, entry - loss
+    return entry - profit, entry + loss

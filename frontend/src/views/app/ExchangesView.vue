@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
@@ -9,6 +9,9 @@ import ApiKeyGuideModal from '@/components/app/ApiKeyGuideModal.vue'
 const route = useRoute()
 const trading = useTradingStore()
 const auth = useAuthStore()
+
+// One exchange at a time: while one is connected the form is replaced by its details.
+const current = computed(() => trading.exchanges[0] || null)
 
 const preselected = trading.supported.includes(route.query.exchange) ? route.query.exchange : trading.supported[0]
 
@@ -84,15 +87,21 @@ function formatDate(value) {
 const GUIDE_SEEN = `sm7x_api_key_guide_seen_${auth.accountId}`
 const showGuide = ref(false)
 
-onMounted(() => {
-  let seen = false
-  try {
-    seen = localStorage.getItem(GUIDE_SEEN) === '1'
-  } catch {
-    // storage unavailable: show the guide
-  }
-  if (!seen) showGuide.value = true
-})
+// Opens only when no exchange is connected yet, once the list has loaded.
+watch(
+  () => trading.loaded,
+  (loaded) => {
+    if (!loaded || current.value) return
+    let seen = false
+    try {
+      seen = localStorage.getItem(GUIDE_SEEN) === '1'
+    } catch {
+      // storage unavailable: show the guide
+    }
+    if (!seen) showGuide.value = true
+  },
+  { immediate: true },
+)
 
 function closeGuide() {
   showGuide.value = false
@@ -115,10 +124,87 @@ const checklist = [
     <!-- Connect form -->
     <section class="panel lg:col-span-2">
       <header class="px-6 py-4 border-b border-sm-line">
-        <h2 class="text-sm font-bold">Connect an exchange</h2>
+        <h2 class="text-sm font-bold">{{ current ? 'Your exchange' : 'Connect an exchange' }}</h2>
       </header>
 
-      <form class="p-6 space-y-6" novalidate @submit.prevent="submit">
+      <p v-if="!trading.loaded" role="status" class="p-6 text-sm text-sm-muted">Checking your exchange connection</p>
+
+      <!-- Already connected: show which exchange, and how to change it -->
+      <div v-else-if="current" class="p-6 space-y-6">
+        <div class="flex items-start gap-4 p-5 rounded-xl border border-sm-teal/40 bg-sm-teal/[0.06]">
+          <span class="grid place-items-center w-10 h-10 shrink-0 rounded-full bg-sm-teal text-black">
+            <NavIcon name="check" class="w-5 h-5" />
+          </span>
+          <div class="min-w-0">
+            <p class="text-base font-extrabold">{{ current.exchange_name }} is connected</p>
+            <p class="mt-1 text-xs text-sm-muted">
+              Key ending <span class="font-mono text-gray-300">{{ current.api_key_hint }}</span>
+              · connected {{ formatDate(current.created_at) }}
+              <template v-if="current.expires_at"> · expires {{ formatDate(current.expires_at) }}</template>
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <p class="text-xs font-semibold text-sm-muted mb-2">Exchange</p>
+          <div class="grid grid-cols-3 gap-3">
+            <div
+              v-for="name in trading.supported"
+              :key="name"
+              class="flex flex-col items-center justify-center h-14 rounded-lg border text-sm font-bold"
+              :class="
+                name === current.exchange_name
+                  ? 'border-sm-teal text-white bg-sm-teal/[0.08]'
+                  : 'border-[#1f2723] text-[#56615c] cursor-not-allowed'
+              "
+              :aria-disabled="name !== current.exchange_name"
+            >
+              {{ name }}
+              <span class="mt-0.5 text-[11px] font-semibold" :class="name === current.exchange_name ? 'text-sm-teal' : ''">
+                {{ name === current.exchange_name ? 'Connected' : 'Unavailable' }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <p class="text-sm text-sm-muted leading-relaxed">
+          One exchange can be connected at a time. To use a different key or another exchange, disconnect
+          {{ current.exchange_name }} first.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <RouterLink
+            :to="{ name: 'dashboard' }"
+            class="inline-flex items-center h-11 px-5 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors"
+          >
+            See balance on Overview
+          </RouterLink>
+          <button
+            v-if="confirmingId === current.id"
+            type="button"
+            class="h-11 px-3 text-xs font-semibold text-sm-muted hover:text-white cursor-pointer"
+            @click="confirmingId = null"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            :disabled="removingId === current.id"
+            class="h-11 px-5 rounded-lg border text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            :class="
+              confirmingId === current.id
+                ? 'border-red-900/60 bg-red-900/25 text-red-200'
+                : 'border-sm-line text-sm-muted hover:text-white hover:border-[#35423c]'
+            "
+            @click="remove(current)"
+          >
+            {{ confirmingId === current.id ? `Confirm: disconnect ${current.exchange_name}` : `Disconnect ${current.exchange_name}` }}
+          </button>
+        </div>
+        <p v-if="removeError" role="alert" class="text-xs font-semibold text-red-200">{{ removeError }}</p>
+      </div>
+
+      <form v-else class="p-6 space-y-6" novalidate @submit.prevent="submit">
         <fieldset>
           <legend class="text-xs font-semibold text-sm-muted mb-2">Exchange</legend>
           <div class="grid grid-cols-3 gap-3">
@@ -225,60 +311,6 @@ const checklist = [
       </div>
     </aside>
 
-    <!-- Connected exchanges -->
-    <section class="panel lg:col-span-3">
-      <header class="px-6 py-4 border-b border-sm-line">
-        <h2 class="text-sm font-bold">Connected exchanges</h2>
-      </header>
-      <ul v-if="trading.hasExchange" class="divide-y divide-sm-line">
-        <li
-          v-for="item in trading.exchanges"
-          :key="item.id"
-          class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4"
-        >
-          <div class="min-w-0">
-            <p class="text-sm font-semibold">
-              {{ item.exchange_name }}
-              <span class="ml-2 text-xs text-sm-teal font-semibold">Connected</span>
-            </p>
-            <p class="mt-1 text-xs text-sm-muted">
-              Key ending <span class="font-mono text-gray-300">{{ item.api_key_hint }}</span>
-              <template v-if="item.expires_at">, expires {{ formatDate(item.expires_at) }}</template>
-            </p>
-          </div>
-          <div class="flex items-center gap-2">
-            <button
-              v-if="confirmingId === item.id"
-              type="button"
-              class="h-9 px-3 rounded-lg text-xs font-semibold text-sm-muted hover:text-white cursor-pointer"
-              @click="confirmingId = null"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              :disabled="removingId === item.id"
-              class="h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
-              :class="
-                confirmingId === item.id
-                  ? 'border-red-900/60 bg-red-900/25 text-red-200'
-                  : 'border-sm-line text-sm-muted hover:text-white hover:border-[#35423c]'
-              "
-              @click="remove(item)"
-            >
-              {{ confirmingId === item.id ? 'Confirm disconnect' : 'Disconnect' }}
-            </button>
-          </div>
-        </li>
-      </ul>
-      <p v-if="removeError" role="alert" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-red-200">
-        {{ removeError }}
-      </p>
-      <div v-else class="px-6 py-10 text-center">
-        <p class="text-sm font-semibold">No exchange connected</p>
-        <p class="mt-1 text-xs text-sm-muted">Exchanges you connect will be listed here.</p>
-      </div>
-    </section>
 
     <ApiKeyGuideModal v-if="showGuide" @close="closeGuide" />
   </div>

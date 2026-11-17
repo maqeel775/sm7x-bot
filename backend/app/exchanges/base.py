@@ -11,10 +11,11 @@ class ExchangeError(Exception):
     problem, 502 when the exchange could not be reached or answered oddly.
     """
 
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, code: int | None = None):
         super().__init__(message)
         self.message = message
         self.status = status
+        self.code = code  # the exchange's own error code, when it sent one
 
 
 @dataclass(frozen=True)

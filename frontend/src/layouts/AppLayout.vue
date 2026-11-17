@@ -16,6 +16,7 @@ const trading = useTradingStore()
 // Load this user's connected exchanges once, for every page in the frame.
 onMounted(() => {
   trading.load().catch(() => {})
+  trading.loadBot().catch(() => {})
 })
 
 const nav = [

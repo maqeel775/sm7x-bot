@@ -134,7 +134,7 @@ are shown.
 2. Accounts: create account, login, stay logged in, logout (done)
 3. Connect exchange: save and verify API key and secret (done for Bybit;
    WEEX and BingX still to do)
-4. Bot engine: market data, signals, risk limits, orders
+4. Bot engine: market data, signals, risk limits, orders (built; testnet)
 5. Dashboard: layout and pages (done); live trades, figures and bot controls
    (after step 4)
 
@@ -147,8 +147,8 @@ backend starts.
 
 Logging in adds a row to the `sessions` table and sets an httpOnly cookie in
 the browser, valid for 7 days (`SESSION_DAYS`). The browser keeps the user
-logged in across reloads; logging out deletes the session and disconnects
-every exchange (see Exchange connections). On a real server
+logged in across reloads; logging out deletes the session. The exchange
+connection stays, so a running bot keeps trading. On a real server
 (HTTPS) set `SESSION_COOKIE_SECURE=true` in `backend/.env`.
 
 See the saved accounts:
@@ -164,24 +164,78 @@ After pulling in new backend code, install any new packages before starting it:
 cd backend && source .venv/bin/activate && pip install -r requirements.txt
 ```
 
+## The trading bot
+
+The bot runs as its own process next to the API. Start it in a third terminal,
+from the `backend` folder with the virtual environment active:
+
+```bash
+python -m app.bot
+```
+
+Leave it running. It checks every 5 seconds and scans the pairs after each
+1-minute candle closes. The Bot page shows the last scan and warns if there has
+been none for 12 minutes. Restart it after changing bot settings or code.
+
+**Rules** (each number is a setting in `backend/.env`, see `.env.example`):
+
+| Rule | Default |
+|---|---|
+| Pairs | Top 50 USDT perpetuals by 24h volume, reloaded every 6 hours |
+| Signal | 1-hour close above EMA 50 (longs) or below (shorts); 1-minute EMA 9 crosses EMA 21 that way (`BOT_CANDLE_MINUTES`); RSI 50 to 70 (longs) or 30 to 50 (shorts); volume above its 20-candle average |
+| Size | 5% of Unified Trading equity as margin, isolated, 5x leverage |
+| Exits | Take profit 1.5x ATR but at least 0.6% from entry, stop 1x ATR but at least 0.4%; both placed on Bybit with the order and triggered by the last traded price |
+| Trailing stop | Once a trade is 0.3% in profit, Bybit trails the stop 0.3% behind the best price |
+| Time limit | None by default (`BOT_MAX_HOLD_MINUTES`); positions close by take-profit, stop or trailing stop |
+| Positions | At most 2 open at once, one per pair |
+| Daily target | None by default (`BOT_MIN_TRADES_PER_DAY`); the daily Telegram summary reports the count |
+
+Starting the bot switches the Bybit account to isolated margin. Logging out
+leaves the bot running; Disconnect is refused while the bot runs or has open
+positions. The bot only trades on Bybit's main site when `BOT_LIVE_TRADING=true`.
+
+Everything is stored in PostgreSQL: `bots` (status), `bot_trades` (every
+position with entry, exit, profit and the indicator values behind it),
+`bot_events` (signals, orders, closes, errors, Telegram messages) and
+`telegram_links`.
+
+### Telegram alerts
+
+1. In Telegram, open @BotFather, send `/newbot` and follow the steps.
+2. Copy the token it gives you into `TELEGRAM_BOT_TOKEN` in `backend/.env`,
+   then restart the backend and the bot worker.
+3. Each user opens **Bot → Link Telegram** in SM7X and presses Start in Telegram.
+
+They then get a message for every trade opened (pair, side, price) and closed
+(pair, price, profit or loss), and a daily summary.
+
 ## Exchange connections
 
 On the Exchanges page the user pastes an API key and secret. The backend then:
 
 1. Asks the exchange about the key (Bybit: `GET /v5/user/query-api`). A wrong
    key or secret is rejected with a message that says which.
-2. Refuses a key that can withdraw or transfer funds, and a read-only key
-   (the bot could not trade with it).
+2. Refuses a key that can withdraw funds, and a read-only key (the bot could
+   not trade with it). A key that can transfer funds between Bybit accounts is
+   refused on the main site and accepted on testnet only, where it lets the
+   Overview show the Funding balance. Each time the Overview loads its figures,
+   the key's permissions are checked again and a warning appears if they have
+   been widened on Bybit since it was connected.
 3. Saves the key and secret in the `exchange_connections` table, encrypted
    with `EXCHANGE_ENCRYPTION_KEY` from `backend/.env`. Only the last 4
    characters of the key are kept readable, to tell keys apart.
 
 One key is kept per user and exchange; connecting again replaces it, and
-Disconnect deletes it. Logging out also deletes the user's saved keys, so the
-exchange must be connected again after the next login. The key and secret are never sent back to the browser.
+Disconnect deletes it (refused while the bot is running or has open
+positions). Logging out keeps the key, so a running bot keeps trading. The key and secret are never sent back to the browser.
 
 Keep `EXCHANGE_ENCRYPTION_KEY` secret and backed up. If it is lost or changed,
 saved exchange keys cannot be read and every exchange must be connected again.
+
+The Overview balance comes from the Unified Trading account (what the bot can
+trade with) when `SHOW_UNIFIED_TRADING_BALANCE=true`, which is the setting for
+live use. With `false`, for local testing, it shows the Funding account, which
+needs a testnet key with Account Transfer permission.
 
 Bybit's main site is used by default. For testnet or demo trading keys, set
 `BYBIT_BASE_URL` in `backend/.env` (see `.env.example`) and restart the backend.

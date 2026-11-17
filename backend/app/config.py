@@ -27,6 +27,36 @@ class Settings(BaseSettings):
     # Bybit main site. Use https://api-testnet.bybit.com for testnet keys,
     # or https://api-demo.bybit.com for demo trading keys.
     bybit_base_url: str = "https://api.bybit.com"
+    # Overview balance: False shows the Funding account (local/testing),
+    # True shows the Unified Trading account (live).
+    show_unified_trading_balance: bool = False
+
+    # Bot (see app/bot). Every rule number can be changed here without new code.
+    # Must be true before the bot will trade on Bybit's main site (real money).
+    bot_live_trading: bool = False
+    bot_timezone: str = "Asia/Karachi"  # when "today" starts, for counts and summaries
+    bot_universe_size: int = 50  # top USDT perpetuals by 24h volume
+    bot_max_positions: int = 2
+    bot_margin_percent: float = 5.0  # of Unified Trading equity, per position
+    bot_leverage: int = 5
+    bot_max_hold_minutes: int = 0  # close positions after this long; 0 = no time limit
+    bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
+    bot_take_profit_atr: float = 1.5
+    bot_stop_loss_atr: float = 1.0
+    # Floors, so a win clearly beats the trading fees whatever the candle range is.
+    bot_min_take_profit_percent: float = 0.6
+    bot_min_stop_loss_percent: float = 0.4
+    # Price that triggers take-profit and stop on Bybit: LastPrice, MarkPrice or IndexPrice.
+    bot_trigger_price: str = "LastPrice"
+    # Trailing stop held by Bybit: starts once a trade is this far in profit, then
+    # follows the best price at this distance. 0 for the distance turns it off.
+    bot_trailing_activate_percent: float = 0.3
+    bot_trailing_distance_percent: float = 0.3
+    bot_candle_minutes: int = 1  # signal candles: 1, 3, 5 or 15; scanned after each one closes
+    bot_poll_seconds: int = 5
+
+    # Telegram notifications. Create a bot with @BotFather and paste its token here.
+    telegram_bot_token: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

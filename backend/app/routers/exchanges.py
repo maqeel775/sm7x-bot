@@ -1,17 +1,18 @@
-"""Exchange routes: list, connect (save and verify an API key), disconnect."""
+"""Exchange routes: list, connect (save and verify an API key), account summary, disconnect."""
 
 import logging
+import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import delete, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.crypto import KeyStoreError, encrypt
+from app.crypto import KeyStoreError, decrypt, encrypt
 from app.database import get_db
 from app.deps import get_current_user
 from app.exchanges import KNOWN_EXCHANGES, ExchangeError, bybit
-from app.models import ExchangeConnection, User
+from app.models import Bot, BotTrade, ExchangeConnection, User
 from app.schemas.exchange import ExchangeConnectRequest, ExchangeOut
 
 logger = logging.getLogger("uvicorn.error")
@@ -38,8 +39,15 @@ def connect_exchange(
 ):
     """Check the key with the exchange, then save it encrypted.
 
-    Connecting the same exchange again replaces the saved key.
+    A user has one exchange connection at a time. To use a different key or
+    exchange, they disconnect the current one first.
     """
+    existing = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
+    if existing is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{existing.exchange_name} is already connected. Disconnect it first to connect a different key or exchange.",
+        )
     if data.exchange_name not in KNOWN_EXCHANGES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown exchange.")
     client = CLIENTS.get(data.exchange_name)
@@ -60,7 +68,7 @@ def connect_exchange(
             status.HTTP_400_BAD_REQUEST,
             "This key can withdraw funds, so it was not saved. Create a new key with Withdrawals turned off.",
         )
-    if info.can_transfer:
+    if info.can_transfer and not getattr(client, "allows_transfer_keys", lambda: False)():
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             "This key can transfer funds, so it was not saved. Create a new key with Transfers turned off.",
@@ -81,15 +89,8 @@ def connect_exchange(
             "The server is not set up to store keys yet (EXCHANGE_ENCRYPTION_KEY is missing).",
         ) from None
 
-    connection = db.scalar(
-        select(ExchangeConnection).where(
-            ExchangeConnection.user_id == user.id,
-            ExchangeConnection.exchange_name == data.exchange_name,
-        )
-    )
-    if connection is None:
-        connection = ExchangeConnection(user_id=user.id, exchange_name=data.exchange_name)
-        db.add(connection)
+    connection = ExchangeConnection(user_id=user.id, exchange_name=data.exchange_name)
+    db.add(connection)
     connection.api_key_hint = data.api_key[-4:]
     connection.api_key_encrypted = key_encrypted
     connection.api_secret_encrypted = secret_encrypted
@@ -100,13 +101,90 @@ def connect_exchange(
     return connection
 
 
+@router.get("/{connection_id}/summary")
+def exchange_summary(
+    connection_id: int,
+    day_start: int | None = Query(default=None, description="Start of the user's day, ms since epoch"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Live figures from the exchange: account, balance, positions, today's profit and trades.
+
+    day_start is the user's local midnight, so "today" matches their clock. It is
+    limited to the last 48 hours; without it the last 24 hours are used.
+    """
+    connection = db.scalar(
+        select(ExchangeConnection).where(
+            ExchangeConnection.id == connection_id,
+            ExchangeConnection.user_id == user.id,
+        )
+    )
+    if connection is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Exchange connection not found.")
+    client = CLIENTS.get(connection.exchange_name)
+    if client is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{connection.exchange_name} is not available yet.")
+
+    now_ms = int(time.time() * 1000)
+    day_ms = 24 * 60 * 60 * 1000
+    if day_start is None or not (now_ms - 2 * day_ms <= day_start <= now_ms):
+        day_start = now_ms - day_ms
+
+    try:
+        api_key = decrypt(connection.api_key_encrypted)
+        api_secret = decrypt(connection.api_secret_encrypted)
+    except KeyStoreError as error:
+        logger.error("Cannot read exchange key %s: %s", connection.id, error)
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "The saved key cannot be read on this server. Disconnect and connect the exchange again.",
+        ) from None
+
+    try:
+        # Positions, profit and trade counts cover only what the bot opened (from
+        # bot_trades); positions the user opens by hand on the exchange are left out.
+        summary = client.account_summary(api_key, api_secret, day_start, history=False)
+    except ExchangeError as error:
+        # A failed live read is reported as a gateway problem (502); the message says
+        # whether the key or Bybit is at fault.
+        raise HTTPException(error.status if error.status >= 500 else 502, error.message) from None
+    since = datetime.fromtimestamp(day_start / 1000, timezone.utc)
+    bot_open = db.scalars(select(BotTrade).where(
+        BotTrade.user_id == user.id, BotTrade.status.in_(("open", "closing")))).all()
+    mine = {(t.symbol, t.side) for t in bot_open}
+    if summary.get("positions") is not None:
+        summary["positions"] = [p for p in summary["positions"] if (p["symbol"], p["side"]) in mine]
+        summary["unrealised_pnl"] = round(sum(p["unrealised_pnl"] for p in summary["positions"]), 2)
+    else:
+        summary["unrealised_pnl"] = None
+    summary["trades_today"] = db.scalar(select(func.count()).select_from(BotTrade).where(
+        BotTrade.user_id == user.id, BotTrade.opened_at >= since)) or 0
+    summary["profit_today"] = round(float(db.scalar(select(func.coalesce(func.sum(BotTrade.pnl), 0.0)).where(
+        BotTrade.user_id == user.id, BotTrade.closed_at >= since)) or 0.0), 2)
+    summary["figures_cover"] = "bot"
+    summary["connection_id"] = connection.id
+    return summary
+
+
 @router.delete("/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
 def disconnect_exchange(
     connection_id: int,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Delete the saved key. Only the owner can remove a connection."""
+    """Delete the saved key. Only the owner can remove a connection.
+
+    Refused while the bot is running or still has open positions: without the key
+    it could not close them.
+    """
+    bot = db.scalar(select(Bot).where(Bot.user_id == user.id))
+    active = db.scalar(select(func.count()).select_from(BotTrade)
+                       .where(BotTrade.user_id == user.id, BotTrade.status.in_(("open", "closing")))) or 0
+    if (bot is not None and bot.status in ("running", "stopping")) or active:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Stop the bot and wait for its open positions to close before disconnecting.",
+        )
     removed = db.execute(
         delete(ExchangeConnection).where(
             ExchangeConnection.id == connection_id,

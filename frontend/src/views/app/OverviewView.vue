@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
 import NavIcon from '@/components/app/NavIcon.vue'
@@ -88,8 +88,84 @@ const market = computed(() => {
   return { symbol: 'CRYPTO:BTCUSD', title: 'Bitcoin / US Dollar', caption: '15 minute candles' }
 })
 
-// Filled from the exchange once one is connected.
-const figures = ['Balance', 'Open positions', 'Profit today', 'Trades today']
+// ---- Live figures from the connected exchange --------------------------------
+// The first connected exchange is shown. Figures refresh every 30 seconds while
+// this page is open, and on demand.
+const REFRESH_MS = 30000
+const connected = computed(() => trading.exchanges[0] || null)
+const summary = computed(() => (connected.value ? trading.summaries[connected.value.id] : null))
+const loading = ref(false)
+const loadError = ref('')
+let timer = null
+
+async function refresh() {
+  if (!connected.value || loading.value) return
+  loading.value = true
+  try {
+    await trading.loadSummary(connected.value.id)
+    loadError.value = ''
+  } catch (error) {
+    loadError.value = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(
+  () => connected.value?.id,
+  (id) => {
+    clearInterval(timer)
+    loadError.value = ''
+    if (id) {
+      refresh()
+      timer = setInterval(refresh, REFRESH_MS)
+    }
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearInterval(timer))
+
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+const money = (value) => (value === null || value === undefined ? '—' : usd.format(value))
+const signedMoney = (value) =>
+  value === null || value === undefined ? '—' : (value > 0 ? '+' : '') + usd.format(value)
+const tone = (value) => (value > 0 ? 'text-sm-teal' : value < 0 ? 'text-red-300' : 'text-white')
+const updatedAt = computed(() =>
+  summary.value ? new Date(summary.value.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+)
+
+// The four tiles. Dashes until an exchange is connected and has answered.
+const figures = computed(() => {
+  const s = summary.value
+  if (!s) {
+    return ['Balance', 'Open positions', 'Profit today', 'Trades today'].map((label) => ({ label, value: '—', empty: true }))
+  }
+  const positions = s.positions
+  return [
+    {
+      label: s.balance.account ? `Balance · ${s.balance.account}` : 'Balance',
+      value: money(s.balance.total_equity),
+      note: `Available ${money(s.balance.available)}`,
+    },
+    {
+      label: 'Bot positions',
+      value: positions === null ? '—' : String(positions.length),
+      note: `Unrealised ${signedMoney(s.unrealised_pnl)}`,
+      noteClass: tone(s.unrealised_pnl),
+    },
+    {
+      label: 'Bot profit today',
+      value: signedMoney(s.profit_today),
+      valueClass: s.profit_today === null ? '' : tone(s.profit_today),
+      note: 'Bot trades closed since midnight',
+    },
+    {
+      label: 'Bot trades today',
+      value: s.trades_today === null ? '—' : String(s.trades_today),
+      note: 'Opened by the bot since midnight',
+    },
+  ]
+})
 </script>
 
 <template>
@@ -138,12 +214,74 @@ const figures = ['Balance', 'Open positions', 'Profit today', 'Trades today']
       </ol>
     </section>
 
-    <!-- Account figures -->
+    <!-- Connected account and live figures -->
     <section class="panel" aria-label="Account figures">
+      <header
+        v-if="connected"
+        class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4 border-b border-sm-line"
+      >
+        <div class="flex items-center gap-3 min-w-0">
+          <span
+            class="grid place-items-center w-10 h-10 shrink-0 rounded-lg bg-white/[0.05] text-sm font-extrabold"
+            aria-hidden="true"
+          >
+            {{ connected.exchange_name[0] }}
+          </span>
+          <div class="min-w-0">
+            <p class="flex flex-wrap items-center gap-2 text-sm font-bold">
+              {{ auth.displayName }}'s {{ connected.exchange_name }} account
+              <span
+                v-if="summary && summary.account.network !== 'main site'"
+                class="px-2 py-0.5 rounded-full border border-amber-400/40 bg-amber-400/10 text-[11px] font-semibold text-amber-300 capitalize"
+              >
+                {{ summary.account.network }}
+              </span>
+            </p>
+            <p class="mt-0.5 text-xs text-sm-muted truncate">
+              <template v-if="summary">
+                <template v-if="summary.account.uid">UID <span class="font-mono text-gray-300">{{ summary.account.uid }}</span> · </template>
+                {{ summary.account.account_type }} ·
+                <template v-if="summary.account.key_name">key "{{ summary.account.key_name }}" </template>
+                ending <span class="font-mono text-gray-300">{{ connected.api_key_hint }}</span>
+              </template>
+              <template v-else>Key ending <span class="font-mono text-gray-300">{{ connected.api_key_hint }}</span></template>
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-sm-muted">
+          <span v-if="loading" role="status">Updating from {{ connected.exchange_name }}</span>
+          <span v-else-if="updatedAt">Updated {{ updatedAt }}</span>
+          <button
+            type="button"
+            :disabled="loading"
+            class="h-8 px-3 rounded-lg border border-sm-line font-semibold hover:text-white hover:border-[#35423c] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-progress"
+            @click="refresh"
+          >
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <ul
+        v-if="summary && summary.warnings && summary.warnings.length"
+        role="alert"
+        class="px-6 py-3 space-y-1 border-b border-red-900/50 bg-red-900/25 text-xs font-semibold text-red-200"
+      >
+        <li v-for="warning in summary.warnings" :key="warning">{{ warning }}</li>
+      </ul>
+
+      <p
+        v-if="loadError"
+        role="alert"
+        class="px-6 py-3 border-b border-red-900/50 bg-red-900/20 text-xs font-semibold text-red-200"
+      >
+        {{ loadError }}
+      </p>
+
       <dl class="grid grid-cols-2 lg:grid-cols-4">
         <div
-          v-for="(label, index) in figures"
-          :key="label"
+          v-for="(item, index) in figures"
+          :key="item.label"
           class="px-6 py-5 border-sm-line"
           :class="[
             index % 2 === 0 ? 'border-r' : 'lg:border-r',
@@ -151,12 +289,65 @@ const figures = ['Balance', 'Open positions', 'Profit today', 'Trades today']
             index === 3 ? 'lg:border-r-0' : '',
           ]"
         >
-          <dt class="text-xs font-semibold text-sm-muted">{{ label }}</dt>
-          <dd class="mt-2 text-2xl font-extrabold tabular-nums text-[#3d4843]">—</dd>
+          <dt class="text-xs font-semibold text-sm-muted">{{ item.label }}</dt>
+          <dd
+            class="mt-2 text-2xl font-extrabold tabular-nums"
+            :class="item.empty ? 'text-[#3d4843]' : item.valueClass || 'text-white'"
+          >
+            {{ item.value }}
+          </dd>
+          <dd v-if="item.note" class="mt-1 text-xs tabular-nums" :class="item.noteClass || 'text-sm-muted'">
+            {{ item.note }}
+          </dd>
         </div>
       </dl>
-      <p class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
+
+      <!-- Open positions -->
+      <div v-if="summary && summary.positions && summary.positions.length" class="border-t border-sm-line overflow-x-auto">
+        <table class="w-full text-sm tabular-nums">
+          <thead class="text-xs text-sm-muted">
+            <tr class="text-left">
+              <th class="px-6 py-3 font-semibold">Position</th>
+              <th class="px-3 py-3 font-semibold text-right">Size</th>
+              <th class="px-3 py-3 font-semibold text-right">Entry</th>
+              <th class="px-3 py-3 font-semibold text-right">Mark</th>
+              <th class="px-6 py-3 font-semibold text-right">Unrealised</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-sm-line border-t border-sm-line">
+            <tr v-for="position in summary.positions" :key="position.symbol + position.side">
+              <td class="px-6 py-3 font-semibold whitespace-nowrap">
+                {{ position.symbol }}
+                <span
+                  class="ml-2 text-xs font-bold"
+                  :class="position.side === 'Buy' ? 'text-sm-teal' : 'text-red-300'"
+                >
+                  {{ position.side === 'Buy' ? 'Long' : 'Short' }}<template v-if="position.leverage"> {{ position.leverage }}x</template>
+                </span>
+              </td>
+              <td class="px-3 py-3 text-right">{{ position.size }}</td>
+              <td class="px-3 py-3 text-right">{{ position.entry_price.toLocaleString() }}</td>
+              <td class="px-3 py-3 text-right">{{ position.mark_price.toLocaleString() }}</td>
+              <td class="px-6 py-3 text-right font-semibold" :class="tone(position.unrealised_pnl)">
+                {{ signedMoney(position.unrealised_pnl) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p v-if="!connected" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
         These fill in from your exchange once it is connected.
+      </p>
+      <p v-else-if="summary" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
+        Positions, profit and trades count only what the SM7X bot opened. Trades you place yourself on
+        {{ connected.exchange_name }} are not included.
+      </p>
+      <p
+        v-else-if="summary && summary.notes && summary.notes.length"
+        class="px-6 py-3 border-t border-sm-line text-xs text-amber-300"
+      >
+        Some figures could not be loaded: {{ summary.notes.join(' ') }}
       </p>
     </section>
 

@@ -1,0 +1,447 @@
+"""The bot worker: scans the market, opens and manages positions, sends Telegram alerts.
+
+Every few seconds (BOT_POLL_SECONDS) it:
+  1. reads Telegram messages, to link users who opened their link
+  2. manages every running bot's open trades: records the ones Bybit closed by
+     take-profit or stop-loss, and closes those past the time limit
+  3. after each signal candle closes (BOT_CANDLE_MINUTES, default 1 minute), scans
+     the top pairs once (shared by all users) and lets each running bot open trades
+     on the signals, up to its free slots
+  4. sends a daily summary after midnight (BOT_TIMEZONE)
+
+Take-profit and stop-loss sit on Bybit with each order, so they work even if this
+worker is offline. The time limit needs the worker running.
+"""
+
+import logging
+import secrets
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+
+from app.bot import strategy, telegram
+from app.bot.strategy import Candle, Rules
+from app.config import settings
+from app.crypto import KeyStoreError, decrypt
+from app.database import SessionLocal
+from app.exchanges import ExchangeError, bybit
+from app.models import Bot, BotEvent, BotTrade, ExchangeConnection, TelegramLink
+
+log = logging.getLogger("sm7x.bot")
+
+GRACE_MS = 3_000  # wait this long after a candle closes before reading it
+HOUR_MS = 60 * 60_000
+REFRESH_SECONDS = 6 * 60 * 60  # how often the pair list and trading rules are reloaded
+CLOSE_CHECKS = 6  # cycles to wait for Bybit's closed-PnL record before giving up on the figure
+ACTIVE = ("open", "closing")
+
+
+def aware(moment: datetime | None) -> datetime | None:
+    """Treat stored times without a zone as UTC."""
+    if moment is not None and moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment
+
+
+def record(db, user_id: int | None, kind: str, message: str, level: str = "info", **data) -> None:
+    db.add(BotEvent(user_id=user_id, kind=kind, level=level, message=message, data=data))
+
+
+def to_candles(rows: list[list[float]]) -> list[Candle]:
+    return [Candle(int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in rows]
+
+
+class Engine:
+    def __init__(self, client=bybit, tg=telegram, clock=time.time, session_factory=SessionLocal):
+        self.client, self.tg, self.clock, self.session_factory = client, tg, clock, session_factory
+        self.rules = Rules()
+        self.instrument_rules: dict = {}
+        self.universe: list[dict] = []
+        self.refreshed_at = 0.0
+        self.last_scanned_candle: int | None = None
+        self.telegram_offset = 0
+        self.telegram_problem: str | None = None
+        # Pairs Bybit will not let this account trade (for example stock contracts that
+        # need a signed agreement). Left out of scans until the worker restarts.
+        self.blocked: set[str] = set()
+        # 1-hour candles change once an hour, so they are kept per pair until a new hour closes.
+        self.hourly: dict[str, tuple[int, list[Candle]]] = {}
+
+    # ---- time -------------------------------------------------------------------
+    def now(self) -> datetime:
+        return datetime.fromtimestamp(self.clock(), timezone.utc)
+
+    def now_ms(self) -> int:
+        return int(self.clock() * 1000)
+
+    @staticmethod
+    def candle_ms() -> int:
+        return max(1, settings.bot_candle_minutes) * 60_000
+
+    def closed_candle_start(self) -> int:
+        """Start time of the signal candle that closed most recently."""
+        length = self.candle_ms()
+        return (self.now_ms() - GRACE_MS) // length * length - length
+
+    # ---- main loop --------------------------------------------------------------
+    def run_forever(self) -> None:
+        log.info("SM7X bot worker started (Bybit %s, %s-minute candles, checks every %ss)",
+                 bybit._site(), settings.bot_candle_minutes, settings.bot_poll_seconds)
+        while True:
+            started = time.monotonic()
+            try:
+                self.cycle()
+            except Exception:  # never let one bad cycle stop the worker
+                log.exception("Bot cycle failed")
+            time.sleep(max(1.0, settings.bot_poll_seconds - (time.monotonic() - started)))
+
+    def cycle(self) -> None:
+        with self.session_factory() as db:
+            self.guard(db, None, self.poll_telegram, db)
+            bots = db.scalars(select(Bot).where(Bot.status.in_(("running", "stopping")))).all()
+            for bot in bots:
+                self.guard(db, bot, self.manage, db, bot)
+
+            running = [bot for bot in bots if bot.status == "running"]
+            candle = self.closed_candle_start()
+            if running and candle != self.last_scanned_candle:
+                self.last_scanned_candle = candle
+                signals = self.guard(db, None, self.scan, db, candle)
+                if signals is not None:
+                    for bot in running:
+                        if bot.status == "running":
+                            self.guard(db, bot, self.open_trades, db, bot, signals)
+            for bot in running:
+                self.guard(db, bot, self.daily_summary, db, bot)
+
+    def guard(self, db, bot: Bot | None, step, *args):
+        """Run one step; record any failure against the bot and carry on."""
+        try:
+            result = step(*args)
+            db.commit()
+            return result
+        except (ExchangeError, KeyStoreError, telegram.TelegramError) as error:
+            db.rollback()
+            message = getattr(error, "message", None) or str(error)
+            level = "error"
+        except Exception as error:  # a bug: log the details, keep running
+            db.rollback()
+            log.exception("Bot step %s failed", step.__name__)
+            message, level = f"Unexpected error in {step.__name__}: {error}", "error"
+        user_id = bot.user_id if bot else None
+        if bot is not None:
+            bot = db.get(Bot, bot.id)
+            if bot.last_error != message:
+                record(db, user_id, "error", message, level)
+            bot.last_error, bot.last_error_at = message, self.now()
+        else:
+            record(db, None, "error", message, level)
+        db.commit()
+        return None
+
+    # ---- keys -------------------------------------------------------------------
+    def keys(self, db, user_id: int) -> tuple[ExchangeConnection, str, str]:
+        connection = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user_id))
+        if connection is None:
+            raise ExchangeError("No exchange is connected, so the bot cannot trade.")
+        return connection, decrypt(connection.api_key_encrypted), decrypt(connection.api_secret_encrypted)
+
+    # ---- scanning ---------------------------------------------------------------
+    def refresh_market(self, db) -> None:
+        if self.universe and self.clock() - self.refreshed_at < REFRESH_SECONDS:
+            return
+        self.instrument_rules = self.client.instruments()
+        self.universe = self.client.top_symbols(settings.bot_universe_size, self.instrument_rules)
+        self.refreshed_at = self.clock()
+        self.universe = [row for row in self.universe if row["symbol"] not in self.blocked]
+        record(db, None, "universe", f"Watching the top {len(self.universe)} USDT perpetuals by 24h volume.",
+               symbols=[row["symbol"] for row in self.universe])
+
+    def scan(self, db, candle: int) -> list[strategy.Signal]:
+        """Signals on the candle that just closed, strongest (most traded) first."""
+        self.refresh_market(db)
+        now_ms = self.now_ms()
+        interval = str(max(1, settings.bot_candle_minutes))
+        last_hour = (now_ms - GRACE_MS) // HOUR_MS * HOUR_MS - HOUR_MS
+
+        def check(row: dict):
+            symbol = row["symbol"]
+            try:
+                recent = to_candles(self.client.candles(symbol, interval, 80, now_ms))
+                cached = self.hourly.get(symbol)
+                if cached and cached[0] == last_hour:
+                    hour = cached[1]
+                else:
+                    hour = to_candles(self.client.candles(symbol, "60", 80, now_ms))
+                    self.hourly[symbol] = (last_hour, hour)
+            except ExchangeError:
+                return None
+            if not recent or recent[-1].start != candle:
+                return None  # Bybit has not published this candle yet
+            return strategy.evaluate(symbol, recent, hour, row["turnover"], self.rules)
+
+        pairs = [row for row in self.universe if row["symbol"] not in self.blocked]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            signals = [signal for signal in pool.map(check, pairs) if signal is not None]
+        signals.sort(key=lambda signal: signal.turnover, reverse=True)
+        record(db, None, "scan", f"Scanned {len(self.universe)} pairs: {len(signals)} signal(s).",
+               candle_start=candle, signals=[s.to_dict() for s in signals])
+        log.info("Scanned %s pairs, %s signal(s)", len(self.universe), len(signals))
+        return signals
+
+    # ---- opening ----------------------------------------------------------------
+    def open_trades(self, db, bot: Bot, signals: list[strategy.Signal]) -> None:
+        if not signals:
+            return
+        if bybit._site() == "main site" and not settings.bot_live_trading:
+            raise ExchangeError("The bot does not trade on Bybit's main site until BOT_LIVE_TRADING=true is set in backend/.env.")
+        connection, key, secret = self.keys(db, bot.user_id)
+        active = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(ACTIVE))).all()
+        slots = settings.bot_max_positions - len(active)
+        if slots <= 0:
+            record(db, bot.user_id, "signal_skipped",
+                   f"{len(signals)} signal(s) skipped: {settings.bot_max_positions} positions already open.",
+                   symbols=[s.symbol for s in signals])
+            return
+
+        held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in active}
+        equity, available = self.client.trading_balance(key, secret)
+        margin = round(equity * settings.bot_margin_percent / 100, 2)
+        if margin <= 0:
+            message = "The Unified Trading balance is 0, so the bot cannot open trades. Move funds from Funding to Unified Trading on Bybit."
+            if bot.last_error != message:
+                record(db, bot.user_id, "no_balance", message, "warning")
+            bot.last_error, bot.last_error_at = message, self.now()
+            return
+
+        for signal in signals:
+            if slots <= 0:
+                break
+            if signal.symbol in held:
+                record(db, bot.user_id, "signal_skipped", f"{signal.symbol}: already have a position.", signal=signal.to_dict())
+                continue
+            if margin > available:
+                record(db, bot.user_id, "signal_skipped",
+                       f"{signal.symbol}: available balance {available:,.2f} USDT is below the {margin:,.2f} USDT margin.",
+                       "warning", signal=signal.to_dict())
+                break
+            try:
+                trade = self.open_one(db, bot, connection, key, secret, signal, margin)
+            except ExchangeError as error:
+                record(db, bot.user_id, "order_failed", f"{signal.symbol}: {error.message}", "error", signal=signal.to_dict())
+                if "agreement" in error.message.lower():
+                    # Stock and other special contracts need a signed agreement; never retry them.
+                    self.blocked.add(signal.symbol)
+                    record(db, None, "pair_blocked", f"{signal.symbol} left out of scans: Bybit requires a signed agreement to trade it.", "warning")
+                db.commit()
+                continue
+            if trade is None:
+                continue
+            slots -= 1
+            available -= margin
+            held.add(signal.symbol)
+            bot.last_error = None
+            db.commit()
+            self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
+            db.commit()
+
+    def open_one(self, db, bot, connection, key, secret, signal, margin) -> BotTrade | None:
+        rules = self.instrument_rules.get(signal.symbol)
+        if rules is None:
+            return None
+        leverage = max(1, int(min(settings.bot_leverage, rules["max_leverage"])))
+        qty = bybit.floor_to_step(min(margin * leverage / signal.price, rules["max_market_qty"]), rules["qty_step"])
+        if qty < rules["min_qty"] or qty * signal.price < rules["min_notional"]:
+            record(db, bot.user_id, "signal_skipped",
+                   f"{signal.symbol}: {margin:,.2f} USDT margin is below Bybit's minimum order for this pair.",
+                   signal=signal.to_dict())
+            return None
+        take_profit, stop_loss = strategy.exits(signal.side, signal.price, signal.atr,
+                                                settings.bot_take_profit_atr, settings.bot_stop_loss_atr,
+                                                settings.bot_min_take_profit_percent, settings.bot_min_stop_loss_percent)
+        # Rounded away from the entry, so neither lands on the entry price itself.
+        take_profit = bybit.away_from(signal.price, take_profit, rules["tick"])
+        stop_loss = bybit.away_from(signal.price, stop_loss, rules["tick"])
+        if stop_loss <= 0 or take_profit <= 0:
+            return None
+
+        self.client.set_leverage(key, secret, signal.symbol, leverage)
+        link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
+        order_id = self.client.open_market(
+            key, secret, signal.symbol, signal.side,
+            bybit.format_step(qty, rules["qty_step"]),
+            bybit.format_step(take_profit, rules["tick"]),
+            bybit.format_step(stop_loss, rules["tick"]),
+            link_id,
+        )
+        trade = BotTrade(
+            user_id=bot.user_id, exchange_name=connection.exchange_name, network=bybit._site(),
+            symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=margin,
+            entry_price=signal.price, take_profit=take_profit, stop_loss=stop_loss,
+            status="open", order_id=order_id, order_link_id=link_id, signal=signal.to_dict(), opened_at=self.now(),
+        )
+        db.add(trade)
+        # Use Bybit's real fill price and size when the position is already visible.
+        for position in self.client.open_positions(key, secret):
+            if position["symbol"] == signal.symbol and position["side"] == signal.side:
+                trade.entry_price = position["entry_price"] or trade.entry_price
+                trade.qty = position["size"] or trade.qty
+        trailing = self.add_trailing_stop(db, bot, key, secret, trade, rules)
+        if trailing:
+            trade.signal = {**trade.signal, "trailing": trailing}
+        db.flush()
+        record(db, bot.user_id, "trade_opened",
+               f"Opened {'long' if signal.side == 'Buy' else 'short'} {signal.symbol} at {trade.entry_price:g}.",
+               trade_id=trade.id, order_id=order_id, qty=trade.qty, leverage=leverage, margin=margin,
+               take_profit=take_profit, stop_loss=stop_loss, signal=signal.to_dict())
+        return trade
+
+    def add_trailing_stop(self, db, bot, key, secret, trade: BotTrade, rules: dict) -> dict | None:
+        """Ask Bybit to trail the stop once the trade is in profit. A failure is logged;
+        the trade keeps its fixed take-profit and stop."""
+        if settings.bot_trailing_distance_percent <= 0:
+            return None
+        tick = rules["tick"]
+        distance = max(tick, bybit.round_to_step(trade.entry_price * settings.bot_trailing_distance_percent / 100, tick))
+        move = trade.entry_price * settings.bot_trailing_activate_percent / 100
+        active = bybit.away_from(trade.entry_price, trade.entry_price + move if trade.side == "Buy" else trade.entry_price - move, tick)
+        try:
+            self.client.set_trailing_stop(key, secret, trade.symbol, bybit.format_step(distance, tick), bybit.format_step(active, tick))
+        except ExchangeError as error:
+            record(db, bot.user_id, "trailing_failed", f"{trade.symbol}: trailing stop not set ({error.message}).", "warning")
+            return None
+        return {"distance": distance, "active_price": active}
+
+    # ---- managing open trades -----------------------------------------------------
+    def manage(self, db, bot: Bot) -> None:
+        trades = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(ACTIVE))).all()
+        if not trades:
+            if bot.status == "stopping":
+                bot.status, bot.stopped_at, bot.close_positions = "stopped", self.now(), False
+                record(db, bot.user_id, "bot_stopped", "Bot stopped: no positions left open.")
+            return
+        _, key, secret = self.keys(db, bot.user_id)
+        positions = {p["symbol"]: p for p in self.client.open_positions(key, secret)}
+        for trade in trades:
+            position = positions.get(trade.symbol)
+            if position and position["side"] == trade.side and position["size"] > 0:
+                trade.close_checks = 0
+                if trade.status != "open":
+                    continue
+                held = (self.now() - aware(trade.opened_at)).total_seconds() / 60
+                reason = None
+                if bot.status == "stopping" and bot.close_positions:
+                    reason = "stopped"
+                elif settings.bot_max_hold_minutes > 0 and held >= settings.bot_max_hold_minutes:
+                    reason = "time_limit"
+                if reason:
+                    step = (self.instrument_rules.get(trade.symbol) or {}).get("qty_step") or 0.001
+                    self.client.close_market(key, secret, trade.symbol, trade.side,
+                                             bybit.format_step(position["size"], step), f"sm7x-c-{secrets.token_hex(8)}")
+                    trade.status, trade.exit_reason = "closing", reason
+                    record(db, bot.user_id, "trade_closing",
+                           f"Closing {trade.symbol}: {'2-hour limit reached' if reason == 'time_limit' else 'bot stopped'}.",
+                           trade_id=trade.id)
+                continue
+            self.finish(db, bot, trade, key, secret)
+
+    def finish(self, db, bot: Bot, trade: BotTrade, key: str, secret: str) -> None:
+        """The position is gone on Bybit: record how it closed."""
+        opened_ms = int(aware(trade.opened_at).timestamp() * 1000)
+        rows = [
+            row for row in self.client.closed_pnl(key, secret, trade.symbol, opened_ms - 60_000)
+            if int(float(row.get("updatedTime") or row.get("createdTime") or 0)) >= opened_ms - 60_000
+        ]
+        if not rows:
+            trade.close_checks += 1
+            if trade.close_checks < CLOSE_CHECKS:
+                return  # Bybit's record can lag a few seconds
+        else:
+            trade.pnl = round(sum(float(row.get("closedPnl") or 0) for row in rows), 4)
+            trade.exit_price = float(rows[0].get("avgExitPrice") or 0) or None
+        if trade.exit_reason is None:
+            trade.exit_reason = self.exit_reason(trade)
+        trade.status, trade.closed_at = "closed", self.now()
+        minutes = int((trade.closed_at - aware(trade.opened_at)).total_seconds() // 60)
+        record(db, bot.user_id, "trade_closed",
+               f"Closed {trade.symbol}: {'unknown' if trade.pnl is None else f'{trade.pnl:+.2f}'} USDT ({trade.exit_reason}).",
+               trade_id=trade.id, pnl=trade.pnl, exit_price=trade.exit_price, minutes_held=minutes)
+        db.flush()
+        self.notify(db, bot.user_id, self.tg.closed_text(trade, minutes), trade_id=trade.id)
+
+    @staticmethod
+    def exit_reason(trade: BotTrade) -> str:
+        if trade.exit_price is None:
+            return "closed_on_bybit"
+        tolerance = abs(trade.take_profit - trade.entry_price) * 0.25
+        if abs(trade.exit_price - trade.take_profit) <= tolerance:
+            return "take_profit"
+        if abs(trade.exit_price - trade.stop_loss) <= tolerance:
+            return "stop_loss"
+        low, high = sorted((trade.stop_loss, trade.take_profit))
+        if (trade.signal or {}).get("trailing") and low < trade.exit_price < high:
+            return "trailing_stop"
+        return "closed_on_bybit"
+
+    # ---- daily summary ------------------------------------------------------------
+    def daily_summary(self, db, bot: Bot) -> None:
+        zone = ZoneInfo(settings.bot_timezone)
+        today = self.now().astimezone(zone).date()
+        if bot.last_summary_date is None:
+            bot.last_summary_date = today.isoformat()
+            return
+        if bot.last_summary_date >= today.isoformat():
+            return
+        day = today - timedelta(days=1)
+        start = datetime.combine(day, datetime.min.time(), zone).astimezone(timezone.utc)
+        end = start + timedelta(days=1)
+        count = db.scalar(select(func.count()).select_from(BotTrade).where(
+            BotTrade.user_id == bot.user_id, BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
+        pnl = db.scalar(select(func.coalesce(func.sum(BotTrade.pnl), 0.0)).where(
+            BotTrade.user_id == bot.user_id, BotTrade.closed_at >= start, BotTrade.closed_at < end)) or 0.0
+        bot.last_summary_date = today.isoformat()
+        target = settings.bot_min_trades_per_day
+        record(db, bot.user_id, "daily_summary", f"{day.isoformat()}: {count} trade(s), {pnl:+.2f} USDT.",
+               "warning" if 0 < target and count < target else "info", day=day.isoformat(), trades=count, pnl=pnl, target=target)
+        self.notify(db, bot.user_id, self.tg.summary_text(day.isoformat(), count, target, float(pnl)))
+
+    # ---- Telegram -------------------------------------------------------------------
+    def notify(self, db, user_id: int, text: str, **data) -> None:
+        if not self.tg.configured():
+            if self.telegram_problem != "not configured":
+                self.telegram_problem = "not configured"
+                record(db, None, "telegram_off", "Telegram alerts are off: TELEGRAM_BOT_TOKEN is not set.", "warning")
+            return
+        link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user_id, TelegramLink.chat_id.is_not(None)))
+        if link is None:
+            return
+        try:
+            self.tg.send(link.chat_id, text)
+            record(db, user_id, "telegram_sent", text.splitlines()[0], text=text, **data)
+        except telegram.TelegramError as error:
+            record(db, user_id, "telegram_failed", f"Telegram message not sent: {error}", "warning", text=text, **data)
+
+    def poll_telegram(self, db) -> None:
+        if not self.tg.configured():
+            return
+        for update in self.tg.updates(self.telegram_offset):
+            self.telegram_offset = max(self.telegram_offset, int(update.get("update_id", 0)) + 1)
+            message = update.get("message") or {}
+            text = str(message.get("text") or "").strip()
+            chat = message.get("chat") or {}
+            if not text.startswith("/start") or "id" not in chat:
+                continue
+            parts = text.split(maxsplit=1)
+            code = parts[1].strip() if len(parts) > 1 else ""
+            link = db.scalar(select(TelegramLink).where(TelegramLink.link_code == code)) if code else None
+            if link is None or aware(link.code_expires_at) is None or aware(link.code_expires_at) < self.now():
+                self.tg.send(str(chat["id"]), "This link has expired or was already used. In SM7X, open Bot and click Link Telegram to get a new one.")
+                continue
+            link.chat_id = str(chat["id"])
+            link.telegram_username = (message.get("from") or {}).get("username")
+            link.linked_at, link.link_code, link.code_expires_at = self.now(), None, None
+            record(db, link.user_id, "telegram_linked", "Telegram linked for trade alerts.")
+            self.tg.send(link.chat_id, "Linked. SM7X will send your trade alerts here: pair, price and profit or loss.")
