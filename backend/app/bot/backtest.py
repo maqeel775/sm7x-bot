@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from dataclasses import asdict, field
 
 from app.bot.indicators import ema
-from app.bot.strategy import Rules, exits
+from app.bot.strategy import Candle, Rules, exits, trend_pullback, net_profit_price, stop_loss_cost
 from app.config import settings
 from app.exchanges.bybit import is_crypto
 
@@ -161,6 +161,11 @@ def rolling(values: list[float], period: int) -> tuple[list[float | None], list[
 class Variant:
     """One strategy setup to test. Defaults are the bot's current settings."""
     strategy: str = "trend_cross"
+    trailing_profit: bool = field(default_factory=lambda: settings.bot_trailing_profit)
+    net_take_profit_percent: float = field(default_factory=lambda: settings.bot_net_take_profit_percent)
+    exit_cost_buffer_percent: float = field(default_factory=lambda: settings.bot_exit_cost_buffer_percent)
+    trailing_lock_percent: float = field(default_factory=lambda: settings.bot_trailing_lock_percent)
+    taker_fee_percent: float = 0.055
     candle_minutes: int = 5
     take_profit_atr: float = field(default_factory=lambda: settings.bot_take_profit_atr)
     stop_loss_atr: float = field(default_factory=lambda: settings.bot_stop_loss_atr)
@@ -170,12 +175,22 @@ class Variant:
     trailing_distance_percent: float = field(default_factory=lambda: settings.bot_trailing_distance_percent)
     max_positions: int = field(default_factory=lambda: settings.bot_max_positions)
     margin_percent: float = field(default_factory=lambda: settings.bot_margin_percent)
+    risk_percent: float = field(default_factory=lambda: settings.bot_risk_percent)
+    risk_slippage_percent: float = field(default_factory=lambda: settings.bot_risk_slippage_percent)
     leverage: int = field(default_factory=lambda: settings.bot_leverage)
     max_hold_minutes: int = field(default_factory=lambda: settings.bot_max_hold_minutes)
 
 
 # ---- strategies -----------------------------------------------------------------------
 # Each returns entries: (candle index, side, take_profit, stop_loss)
+
+def variant_exits(side, entry, atr_value, v):
+    tp, sl = exits(side, entry, atr_value, v.take_profit_atr, v.stop_loss_atr,
+                   v.min_take_profit_percent, v.min_stop_loss_percent)
+    tp = net_profit_price(side, entry, v.taker_fee_percent / 100,
+                          v.net_take_profit_percent, v.exit_cost_buffer_percent)
+    return tp, sl
+
 
 def trend_cross_entries(candles: list[tuple], hourly: list[tuple], minutes: int, v: Variant) -> list[tuple]:
     """The current live rule (see strategy.py), applied to every closed candle."""
@@ -201,8 +216,7 @@ def trend_cross_entries(candles: list[tuple], hourly: list[tuple], minutes: int,
         elif down and fast[i - 1] >= slow[i - 1] and fast[i] < slow[i] and r.rsi_short_min <= strength[i] <= r.rsi_short_max:
             side = "Sell"
         if side:
-            tp, sl = exits(side, closes[i], move[i], v.take_profit_atr, v.stop_loss_atr,
-                           v.min_take_profit_percent, v.min_stop_loss_percent)
+            tp, sl = variant_exits(side, closes[i], move[i], v)
             entries.append((i, side, tp, sl))
     return entries
 
@@ -234,7 +248,24 @@ def mean_reversion_entries(candles: list[tuple], hourly: list[tuple], minutes: i
     return entries
 
 
+def trend_pullback_entries(candles: list[tuple], hourly: list[tuple], minutes: int, v: Variant) -> list[tuple]:
+    bars = [Candle(*row) for row in candles]
+    hours = [Candle(*row) for row in hourly]
+    entries = []
+    h = 0
+    for i, bar in enumerate(bars):
+        end = bar.start + minutes * MINUTE
+        while h < len(hours) and hours[h].start + 60 * MINUTE <= end:
+            h += 1
+        signal = trend_pullback("", bars[max(0, i - 79):i + 1], hours[max(0, h - 80):h])
+        if signal:
+            tp, sl = variant_exits(signal.side, signal.price, signal.atr, v)
+            entries.append((i, signal.side, tp, sl))
+    return entries
+
+
 STRATEGIES = {
+    "trend_pullback": ("Hourly trend + rejected breakout", trend_pullback_entries),
     "trend_cross": ("Trend + EMA cross (current)", trend_cross_entries),
     "mean_reversion": ("Mean reversion (Bollinger + RSI)", mean_reversion_entries),
 }
@@ -253,6 +284,7 @@ class Position:
     active: bool = False
     best: float = 0.0
     trail_stop: float | None = None
+    qty: float = 0.0
 
 
 def simulate(series: dict[str, list[tuple]], entries: dict[str, list[tuple]], ranks: dict[str, int],
@@ -267,7 +299,6 @@ def simulate(series: dict[str, list[tuple]], entries: dict[str, list[tuple]], ra
             by_time.setdefault(candle[0] + length, []).append((ranks.get(symbol, 999), symbol, side, candle[4], tp, sl))
     index = {symbol: {c[0]: c for c in rows} for symbol, rows in series.items()}
     times = sorted({c[0] for rows in series.values() for c in rows})
-    notional = balance * v.margin_percent / 100 * v.leverage
     fee = fee_percent / 100
     hold_ms = v.max_hold_minutes * MINUTE
     act_pct, dist_pct = v.trailing_activate_percent / 100, v.trailing_distance_percent / 100
@@ -276,13 +307,14 @@ def simulate(series: dict[str, list[tuple]], entries: dict[str, list[tuple]], ra
     trades = []
 
     def close(p: Position, price: float, when: int, reason: str):
-        ret = (price - p.entry) / p.entry * (1 if p.side == "Buy" else -1)
-        pnl = notional * ret - notional * fee * 2
+        pnl = p.qty * ((price - p.entry) * (1 if p.side == "Buy" else -1) - fee * (p.entry + price))
         trades.append({"symbol": p.symbol, "side": p.side, "entry": p.entry, "exit": price, "pnl": pnl,
-                       "reason": reason, "opened": p.opened, "closed": when, "minutes": (when - p.opened) // MINUTE})
+                       "reason": reason, "qty": p.qty, "opened": p.opened, "closed": when, "minutes": (when - p.opened) // MINUTE})
         open_positions.remove(p)
 
+    marks = {}
     for start in times:
+        marks.update({symbol: index[symbol][start][4] for symbol in index if start in index[symbol]})
         close_time = start + length
         # 1. manage open positions with this candle
         for p in list(open_positions):
@@ -298,16 +330,18 @@ def simulate(series: dict[str, list[tuple]], entries: dict[str, list[tuple]], ra
                 price = min(o, stop) if long else max(o, stop)
                 close(p, price, close_time, "trailing_stop" if p.trail_stop is not None and stop == p.trail_stop else "stop_loss")
                 continue
-            if (long and high >= p.tp) or (not long and low <= p.tp):
+            if not (v.trailing_profit and dist_pct > 0) and ((long and high >= p.tp) or (not long and low <= p.tp)):
                 close(p, max(o, p.tp) if long else min(o, p.tp), close_time, "take_profit")
                 continue
             if dist_pct > 0:
-                activate = p.entry * (1 + act_pct) if long else p.entry * (1 - act_pct)
+                lock = net_profit_price(p.side, p.entry, fee, v.trailing_lock_percent, v.exit_cost_buffer_percent)
+                distance = p.entry * dist_pct
+                activate = max(lock + distance, p.entry * (1 + act_pct)) if long else min(lock - distance, p.entry * (1 - act_pct))
                 if not p.active and ((long and high >= activate) or (not long and low <= activate)):
                     p.active, p.best = True, (high if long else low)
                 if p.active:
                     p.best = max(p.best, high) if long else min(p.best, low)
-                    p.trail_stop = p.best * (1 - dist_pct) if long else p.best * (1 + dist_pct)
+                    p.trail_stop = p.best - distance if long else p.best + distance
             if hold_ms and close_time - p.opened >= hold_ms:
                 close(p, last, close_time, "time_limit")
         # 2. new signals on the candle that just closed
@@ -316,7 +350,17 @@ def simulate(series: dict[str, list[tuple]], entries: dict[str, list[tuple]], ra
                 break
             if any(p.symbol == symbol for p in open_positions):
                 continue
-            open_positions.append(Position(symbol, side, price, tp, sl, close_time))
+            equity = balance + sum(t["pnl"] for t in trades) + sum(
+                p.qty * ((marks[p.symbol] - p.entry) * (1 if p.side == "Buy" else -1) - p.entry * fee)
+                for p in open_positions)
+            if equity <= 0:
+                continue
+            margin = equity * v.margin_percent / 100
+            qty = margin / (1 / v.leverage + fee) / price
+            if v.risk_percent > 0:
+                unit_risk = stop_loss_cost(price, sl, fee, v.risk_slippage_percent)
+                qty = min(qty, equity * v.risk_percent / 100 / unit_risk)
+            open_positions.append(Position(symbol, side, price, tp, sl, close_time, qty=qty))
     for p in list(open_positions):  # still open at the end: close at the last price
         last = series[p.symbol][-1]
         close(p, last[4], last[0] + length, "end_of_test")
@@ -358,6 +402,7 @@ def run(days: int = 7, pairs: int = 20, balance: float = 5000.0, fee_percent: fl
     """
     chosen = [Variant(**raw) for raw in (variants or [
         {"strategy": "trend_cross", "candle_minutes": 1}, {"strategy": "trend_cross", "candle_minutes": 5},
+        {"strategy": "trend_pullback", "candle_minutes": 5},
         {"strategy": "mean_reversion", "candle_minutes": 1}, {"strategy": "mean_reversion", "candle_minutes": 5},
     ])]
     end = int(time.time() * 1000) // MINUTE * MINUTE
@@ -377,6 +422,7 @@ def run(days: int = 7, pairs: int = 20, balance: float = 5000.0, fee_percent: fl
 
     results = []
     for v in chosen:
+        v.taker_fee_percent = fee_percent
         if v.candle_minutes % base_minutes or v.strategy not in STRATEGIES:
             continue
         label, finder = STRATEGIES[v.strategy]
@@ -384,10 +430,18 @@ def run(days: int = 7, pairs: int = 20, balance: float = 5000.0, fee_percent: fl
         for symbol, base, hourly in loaded:
             candles = base if v.candle_minutes == base_minutes else resample_from(base, base_minutes, v.candle_minutes)
             found = finder(candles, hourly, v.candle_minutes, v)
-            first_test = next((i for i, c in enumerate(candles) if c[0] >= start), len(candles))
-            series[symbol] = candles[first_test:]
-            entries[symbol] = [(i - first_test, side, tp, sl) for i, side, tp, sl in found if i >= first_test]
-        stats = simulate(series, entries, ranks, v.candle_minutes, balance, fee_percent, v)
+            series[symbol] = [c for c in base if c[0] >= start]
+            # Enter at the signal close, then check exits at the finest resolution loaded.
+            base_index = {c[0]: j for j, c in enumerate(series[symbol])}
+            entries[symbol] = []
+            for i, side, tp, sl in found:
+                if candles[i][0] < start:
+                    continue
+                last_base = candles[i][0] + (v.candle_minutes - base_minutes) * MINUTE
+                j = base_index.get(last_base)
+                if j is not None and j + 1 < len(series[symbol]):
+                    entries[symbol].append((j, side, tp, sl))
+        stats = simulate(series, entries, ranks, base_minutes, balance, fee_percent, v)
         results.append({"label": label, "settings": asdict(v), "strategy": v.strategy,
                         "candle_minutes": v.candle_minutes, **stats})
     return {"days": days, "pairs": [s for s, *_ in loaded], "balance": balance, "fee_percent": fee_percent,

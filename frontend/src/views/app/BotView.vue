@@ -116,18 +116,22 @@ const rules = computed(() => {
   if (!r) return []
   return [
     ['Pairs', `Top ${r.pairs} USDT perpetuals by 24h volume`],
-    ['Signal', `1h trend (EMA 50) + ${r.candle_minutes || 1}m EMA 9/21 cross, RSI and volume check`],
-    ['Size', `${r.margin_percent}% of balance as margin, isolated, ${r.leverage}x`],
+    ['Signal', r.strategy === 'trend_pullback'
+      ? `1h trend (EMA 50) + ${r.candle_minutes}m high-volume rejection of a 12-bar high or low`
+      : `1h trend (EMA 50) + ${r.candle_minutes || 1}m EMA 9/21 cross, RSI and volume check`],
+    ['Size', `Sized for ${r.risk_percent}% estimated equity loss at stop, including fees and ${r.risk_slippage_percent}% slippage allowance. Margin up to ${r.margin_percent}%, isolated, ${r.leverage}x`],
     [
       'Exits',
-      `Take profit ${r.take_profit_atr}× ATR (at least ${r.min_take_profit_percent ?? 0}%), ` +
+      (r.trailing_profit
+        ? `Trailing exit with an uncapped profit target; ${r.net_take_profit_percent}% net milestone; `
+        : `Take profit targets ${r.net_take_profit_percent}% of position value after fees + ${r.exit_cost_buffer_percent}% cost allowance; `) +
         `stop ${r.stop_loss_atr}× ATR (at least ${r.min_stop_loss_percent ?? 0}%), ` +
         `triggered by ${r.trigger_price === 'MarkPrice' ? 'mark price' : r.trigger_price === 'IndexPrice' ? 'index price' : 'last price'}`,
     ],
     [
       'Trailing stop',
       r.trailing_distance_percent > 0
-        ? `Starts at +${r.trailing_activate_percent}% profit, then follows ${r.trailing_distance_percent}% behind the best price`
+        ? `After fees, cost allowance and ${r.trailing_lock_percent}% net are covered, follows the best price by ${r.trailing_distance_percent}% of entry price`
         : 'Off',
     ],
     ['Time limit', r.max_hold_minutes > 0 ? `${r.max_hold_minutes / 60} hours per position` : 'None: positions close by take-profit or stop'],
@@ -273,9 +277,18 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                   <span v-if="trade.status === 'closing'" class="ml-2 text-xs text-amber-300">closing</span>
                 </td>
                 <td class="px-3 py-3 text-right">{{ price(trade.entry_price) }}</td>
-                <td class="px-3 py-3 text-right text-sm-teal">{{ price(trade.take_profit) }}</td>
-                <td class="px-3 py-3 text-right text-red-300">{{ price(trade.stop_loss) }}</td>
-                <td class="px-3 py-3 text-right">{{ usd.format(trade.margin) }}</td>
+                <td class="px-3 py-3 text-right text-sm-teal">
+                  {{ trade.floating_tp ? 'Trailing exit' : price(trade.take_profit) }}
+                  <span v-if="trade.floating_tp" class="block text-xs text-sm-muted">Milestone {{ price(trade.profit_milestone) }}</span>
+                </td>
+                <td class="px-3 py-3 text-right text-red-300">{{ price(trade.stop_loss) }}
+                  <span v-if="trade.trailing" class="block mt-1 text-xs text-sm-muted">
+                    Trail starts {{ price(trade.trailing.active_price) }} · gap {{ price(trade.trailing.distance) }}
+                  </span>
+                </td>
+                <td class="px-3 py-3 text-right">{{ usd.format(trade.margin) }}
+                  <span v-if="trade.risk" class="block text-xs text-sm-muted">Est. stop loss {{ usd.format(trade.risk.estimated_loss_usdt) }}</span>
+                </td>
                 <td class="px-6 py-3 text-right">{{ timeLeft(trade) }}</td>
               </tr>
             </tbody>
@@ -312,7 +325,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           </div>
         </dl>
         <p class="px-6 py-4 border-t border-sm-line text-xs text-sm-muted leading-relaxed">
-          Take-profit and stop-loss sit on Bybit with every order, so they work even if the bot is offline.
+          Fixed and trailing stops are held by Bybit and work while the bot is offline. Trailing profit releases the fixed TP after the exchange accepts the trail.
         </p>
       </section>
 

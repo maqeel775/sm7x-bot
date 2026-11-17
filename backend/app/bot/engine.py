@@ -16,6 +16,8 @@ worker is offline. The time limit needs the worker running.
 import logging
 import secrets
 import time
+from collections import Counter
+from threading import Lock
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -167,29 +169,53 @@ class Engine:
         interval = str(max(1, settings.bot_candle_minutes))
         last_hour = (now_ms - GRACE_MS) // HOUR_MS * HOUR_MS - HOUR_MS
 
+        request_lock = Lock()
+        next_request = 0.0
+
+        def candles(symbol: str, timeframe: str):
+            nonlocal next_request
+            for attempt in range(3):
+                with request_lock:
+                    time.sleep(max(0, next_request - time.monotonic()))
+                    next_request = time.monotonic() + 0.15
+                try:
+                    return to_candles(self.client.candles(symbol, timeframe, 80, now_ms))
+                except ExchangeError as error:
+                    if error.code != 10006 or attempt == 2:
+                        raise
+                    with request_lock:
+                        next_request = max(next_request, time.monotonic() + 2 ** attempt)
+
         def check(row: dict):
             symbol = row["symbol"]
             try:
-                recent = to_candles(self.client.candles(symbol, interval, 80, now_ms))
+                recent = candles(symbol, interval)
                 cached = self.hourly.get(symbol)
                 if cached and cached[0] == last_hour:
                     hour = cached[1]
                 else:
-                    hour = to_candles(self.client.candles(symbol, "60", 80, now_ms))
+                    hour = candles(symbol, "60")
+                    if not hour or hour[-1].start != last_hour:
+                        return "missing hourly candle", None
                     self.hourly[symbol] = (last_hour, hour)
-            except ExchangeError:
-                return None
+            except ExchangeError as error:
+                return error.message, None
             if not recent or recent[-1].start != candle:
-                return None  # Bybit has not published this candle yet
-            return strategy.evaluate(symbol, recent, hour, row["turnover"], self.rules)
+                return "missing signal candle", None
+            evaluate = strategy.trend_pullback if settings.bot_strategy == "trend_pullback" else strategy.evaluate
+            return "evaluated", evaluate(symbol, recent, hour, row["turnover"], self.rules)
 
         pairs = [row for row in self.universe if row["symbol"] not in self.blocked]
         with ThreadPoolExecutor(max_workers=8) as pool:
-            signals = [signal for signal in pool.map(check, pairs) if signal is not None]
+            results = list(pool.map(check, pairs))
+        counts = Counter(reason for reason, _ in results)
+        evaluated = counts.pop("evaluated", 0)
+        signals = [signal for _, signal in results if signal is not None]
         signals.sort(key=lambda signal: signal.turnover, reverse=True)
-        record(db, None, "scan", f"Scanned {len(self.universe)} pairs: {len(signals)} signal(s).",
-               candle_start=candle, signals=[s.to_dict() for s in signals])
-        log.info("Scanned %s pairs, %s signal(s)", len(self.universe), len(signals))
+        message = f"Evaluated {evaluated}/{len(pairs)} pairs: {len(signals)} signal(s)."
+        record(db, None, "scan", message, "warning" if counts else "info",
+               candle_start=candle, evaluated=evaluated, skipped=dict(counts), signals=[s.to_dict() for s in signals])
+        log.info("%s Skipped: %s", message, dict(counts))
         return signals
 
     # ---- opening ----------------------------------------------------------------
@@ -209,7 +235,8 @@ class Engine:
 
         held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in active}
         equity, available = self.client.trading_balance(key, secret)
-        margin = round(equity * settings.bot_margin_percent / 100, 2)
+        margin = equity * settings.bot_margin_percent / 100
+        risk_budget = equity * settings.bot_risk_percent / 100
         if margin <= 0:
             message = "The Unified Trading balance is 0, so the bot cannot open trades. Move funds from Funding to Unified Trading on Bybit."
             if bot.last_error != message:
@@ -223,13 +250,13 @@ class Engine:
             if signal.symbol in held:
                 record(db, bot.user_id, "signal_skipped", f"{signal.symbol}: already have a position.", signal=signal.to_dict())
                 continue
-            if margin > available:
+            if available <= 0:
                 record(db, bot.user_id, "signal_skipped",
                        f"{signal.symbol}: available balance {available:,.2f} USDT is below the {margin:,.2f} USDT margin.",
                        "warning", signal=signal.to_dict())
                 break
             try:
-                trade = self.open_one(db, bot, connection, key, secret, signal, margin)
+                trade = self.open_one(db, bot, connection, key, secret, signal, min(margin, available), risk_budget)
             except ExchangeError as error:
                 record(db, bot.user_id, "order_failed", f"{signal.symbol}: {error.message}", "error", signal=signal.to_dict())
                 if "agreement" in error.message.lower():
@@ -241,33 +268,47 @@ class Engine:
             if trade is None:
                 continue
             slots -= 1
-            available -= margin
+            available -= trade.margin + trade.qty * trade.entry_price * trade.signal["taker_fee_rate"]
             held.add(signal.symbol)
             bot.last_error = None
             db.commit()
             self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
             db.commit()
 
-    def open_one(self, db, bot, connection, key, secret, signal, margin) -> BotTrade | None:
+    def open_one(self, db, bot, connection, key, secret, signal, margin, risk_budget) -> BotTrade | None:
         rules = self.instrument_rules.get(signal.symbol)
         if rules is None:
             return None
         leverage = max(1, int(min(settings.bot_leverage, rules["max_leverage"])))
-        qty = bybit.floor_to_step(min(margin * leverage / signal.price, rules["max_market_qty"]), rules["qty_step"])
-        if qty < rules["min_qty"] or qty * signal.price < rules["min_notional"]:
-            record(db, bot.user_id, "signal_skipped",
-                   f"{signal.symbol}: {margin:,.2f} USDT margin is below Bybit's minimum order for this pair.",
-                   signal=signal.to_dict())
-            return None
         take_profit, stop_loss = strategy.exits(signal.side, signal.price, signal.atr,
                                                 settings.bot_take_profit_atr, settings.bot_stop_loss_atr,
                                                 settings.bot_min_take_profit_percent, settings.bot_min_stop_loss_percent)
+        fee_rate = self.client.taker_fee_rate(key, secret, signal.symbol)
+        take_profit = strategy.net_profit_price(signal.side, signal.price, fee_rate,
+                                                 settings.bot_net_take_profit_percent,
+                                                 settings.bot_exit_cost_buffer_percent)
         # Rounded away from the entry, so neither lands on the entry price itself.
         take_profit = bybit.away_from(signal.price, take_profit, rules["tick"])
         stop_loss = bybit.away_from(signal.price, stop_loss, rules["tick"])
         if stop_loss <= 0 or take_profit <= 0:
             return None
 
+        unit_risk = strategy.stop_loss_cost(signal.price, stop_loss, fee_rate,
+                                             settings.bot_risk_slippage_percent)
+        if unit_risk <= 0 or risk_budget <= 0 or margin <= 0:
+            return None
+        # Reserve entry fees as well as margin, and always round quantity down.
+        max_notional = margin / (1 / leverage + fee_rate)
+        qty = bybit.floor_to_step(min(risk_budget / unit_risk,
+                                      max_notional / signal.price, rules["max_market_qty"]), rules["qty_step"])
+        if qty <= 0 or qty < rules["min_qty"] or qty * signal.price < rules["min_notional"]:
+            record(db, bot.user_id, "signal_skipped",
+                   f"{signal.symbol}: risk-sized quantity is below Bybit's minimum order.",
+                   risk_budget=risk_budget, qty=qty, signal=signal.to_dict())
+            return None
+        margin = qty * signal.price / leverage
+        risk = {"budget_usdt": risk_budget, "estimated_loss_usdt": qty * unit_risk,
+                "slippage_percent": settings.bot_risk_slippage_percent}
         self.client.set_leverage(key, secret, signal.symbol, leverage)
         link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
         order_id = self.client.open_market(
@@ -281,23 +322,97 @@ class Engine:
             user_id=bot.user_id, exchange_name=connection.exchange_name, network=bybit._site(),
             symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=margin,
             entry_price=signal.price, take_profit=take_profit, stop_loss=stop_loss,
-            status="open", order_id=order_id, order_link_id=link_id, signal=signal.to_dict(), opened_at=self.now(),
+            status="open", order_id=order_id, order_link_id=link_id, signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
+                    "tp_floor_pct": settings.bot_min_take_profit_percent, "taker_fee_rate": fee_rate, "risk": risk}, opened_at=self.now(),
         )
         db.add(trade)
+        db.commit()  # Keep the accepted order recoverable if a later exchange read fails.
         # Use Bybit's real fill price and size when the position is already visible.
         for position in self.client.open_positions(key, secret):
             if position["symbol"] == signal.symbol and position["side"] == signal.side:
-                trade.entry_price = position["entry_price"] or trade.entry_price
-                trade.qty = position["size"] or trade.qty
+                self.sync_fill_target(db, bot, key, secret, trade, position, rules)
         trailing = self.add_trailing_stop(db, bot, key, secret, trade, rules)
         if trailing:
             trade.signal = {**trade.signal, "trailing": trailing}
+            self.release_profit_cap(db, bot, key, secret, trade)
         db.flush()
         record(db, bot.user_id, "trade_opened",
                f"Opened {'long' if signal.side == 'Buy' else 'short'} {signal.symbol} at {trade.entry_price:g}.",
                trade_id=trade.id, order_id=order_id, qty=trade.qty, leverage=leverage, margin=margin,
-               take_profit=take_profit, stop_loss=stop_loss, signal=signal.to_dict())
+               take_profit=trade.take_profit, stop_loss=stop_loss, signal=signal.to_dict())
         return trade
+
+    def sync_fill_target(self, db, bot, key, secret, trade, position, rules):
+        """Apply the entry rule's profit distance to the exchange's average fill."""
+        fill = position["entry_price"]
+        trade.qty = position["size"]
+        if fill <= 0:
+            return
+        trade.entry_price = fill
+        trade.margin = fill * trade.qty / trade.leverage
+        signal = trade.signal or {}
+        if not rules:
+            return
+        fee_rate = signal.get("taker_fee_rate")
+        if fee_rate is None:
+            try:
+                fee_rate = self.client.taker_fee_rate(key, secret, trade.symbol)
+            except ExchangeError as error:
+                record(db, bot.user_id, "fee_lookup_failed", f"{trade.symbol}: {error.message}", "warning")
+                return
+            signal = {**signal, "taker_fee_rate": fee_rate}
+            trade.signal = signal
+        if signal.get("risk"):
+            risk = signal["risk"]
+            signal = {**signal, "risk": {**risk, "estimated_loss_usdt": trade.qty * strategy.stop_loss_cost(
+                fill, trade.stop_loss, fee_rate, risk["slippage_percent"])}}
+            trade.signal = signal
+        raw = strategy.net_profit_price(trade.side, fill, fee_rate,
+                                        settings.bot_net_take_profit_percent,
+                                        settings.bot_exit_cost_buffer_percent)
+        tick = rules["tick"]
+        target = bybit.away_from(fill, raw, tick)
+        if target <= 0:
+            return
+        if settings.bot_trailing_profit and settings.bot_trailing_distance_percent > 0 and signal.get("floating_tp"):
+            trade.take_profit = target  # reporting milestone, with the exit handled by Bybit's trail
+            trade.signal = {**signal, "tp_fill": fill, "net_tp_percent": settings.bot_net_take_profit_percent}
+            return
+        if signal.get("tp_fill") == fill and trade.take_profit == target and position.get("take_profit") == target:
+            return
+        if position.get("take_profit") != target:
+            try:
+                self.client.set_take_profit(key, secret, trade.symbol, bybit.format_step(target, tick))
+            except ExchangeError as error:
+                if signal.get("tp_error") != error.message:
+                    trade.signal = {**signal, "tp_error": error.message}
+                    record(db, bot.user_id, "tp_update_failed", f"{trade.symbol}: {error.message}", "warning")
+                return
+        if target != trade.take_profit:
+            record(db, bot.user_id, "tp_updated", f"{trade.symbol}: TP updated to {target:g} for average fill {fill:g}.",
+                   trade_id=trade.id, previous=trade.take_profit, target=target, fill=fill)
+        trade.take_profit = target
+        trade.signal = {**signal, "tp_fill": fill, "net_tp_percent": settings.bot_net_take_profit_percent}
+        trade.signal.pop("tp_error", None)
+        trade.signal.pop("floating_tp", None)
+
+    def release_profit_cap(self, db, bot, key, secret, trade):
+        """Remove the fixed TP only after exchange trailing setup succeeded."""
+        if not settings.bot_trailing_profit or not (trade.signal or {}).get("trailing"):
+            return
+        if trade.signal.get("floating_tp"):
+            return
+        try:
+            self.client.set_take_profit(key, secret, trade.symbol, "0")
+        except ExchangeError as error:
+            if trade.signal.get("tp_release_error") != error.message:
+                record(db, bot.user_id, "tp_release_failed", f"{trade.symbol}: {error.message}", "warning")
+                trade.signal = {**trade.signal, "tp_release_error": error.message}
+            return
+        trade.signal = {**trade.signal, "floating_tp": True}
+        trade.signal.pop("tp_release_error", None)
+        record(db, bot.user_id, "profit_trail", f"{trade.symbol}: trailing exit enabled; profit milestone {trade.take_profit:g}.",
+               trade_id=trade.id, milestone=trade.take_profit)
 
     def add_trailing_stop(self, db, bot, key, secret, trade: BotTrade, rules: dict) -> dict | None:
         """Ask Bybit to trail the stop once the trade is in profit. A failure is logged;
@@ -306,14 +421,30 @@ class Engine:
             return None
         tick = rules["tick"]
         distance = max(tick, bybit.round_to_step(trade.entry_price * settings.bot_trailing_distance_percent / 100, tick))
-        move = trade.entry_price * settings.bot_trailing_activate_percent / 100
-        active = bybit.away_from(trade.entry_price, trade.entry_price + move if trade.side == "Buy" else trade.entry_price - move, tick)
+        fee = (trade.signal or {}).get("taker_fee_rate")
+        if fee is None:
+            return None  # sync_fill_target retries the fee lookup
+        lock_price = strategy.net_profit_price(trade.side, trade.entry_price, fee,
+                                               settings.bot_trailing_lock_percent,
+                                               settings.bot_exit_cost_buffer_percent)
+        minimum = trade.entry_price * settings.bot_trailing_activate_percent / 100
+        if trade.side == "Buy":
+            raw = max(lock_price + distance, trade.entry_price + minimum)
+        else:
+            raw = min(lock_price - distance, trade.entry_price - minimum)
+        active = bybit.away_from(trade.entry_price, raw, tick)
+        config = {"distance": distance, "active_price": active, "entry_price": trade.entry_price}
+        if (trade.signal or {}).get("trailing") == config:
+            return config  # let Bybit retain its best price and trail continuously
         try:
             self.client.set_trailing_stop(key, secret, trade.symbol, bybit.format_step(distance, tick), bybit.format_step(active, tick))
         except ExchangeError as error:
             record(db, bot.user_id, "trailing_failed", f"{trade.symbol}: trailing stop not set ({error.message}).", "warning")
             return None
-        return {"distance": distance, "active_price": active}
+        record(db, bot.user_id, "trailing_updated",
+               f"{trade.symbol}: trail activates at {active:g}, distance {distance:g}.",
+               trade_id=trade.id, **config)
+        return config
 
     # ---- managing open trades -----------------------------------------------------
     def manage(self, db, bot: Bot) -> None:
@@ -345,6 +476,14 @@ class Engine:
                     record(db, bot.user_id, "trade_closing",
                            f"Closing {trade.symbol}: {'2-hour limit reached' if reason == 'time_limit' else 'bot stopped'}.",
                            trade_id=trade.id)
+                else:
+                    rules = self.instrument_rules.get(trade.symbol)
+                    self.sync_fill_target(db, bot, key, secret, trade, position, rules)
+                    if rules:
+                        trailing = self.add_trailing_stop(db, bot, key, secret, trade, rules)
+                        if trailing:
+                            trade.signal = {**trade.signal, "trailing": trailing}
+                            self.release_profit_cap(db, bot, key, secret, trade)
                 continue
             self.finish(db, bot, trade, key, secret)
 
@@ -377,12 +516,15 @@ class Engine:
         if trade.exit_price is None:
             return "closed_on_bybit"
         tolerance = abs(trade.take_profit - trade.entry_price) * 0.25
-        if abs(trade.exit_price - trade.take_profit) <= tolerance:
+        if not (trade.signal or {}).get("floating_tp") and abs(trade.exit_price - trade.take_profit) <= tolerance:
             return "take_profit"
         if abs(trade.exit_price - trade.stop_loss) <= tolerance:
             return "stop_loss"
         low, high = sorted((trade.stop_loss, trade.take_profit))
-        if (trade.signal or {}).get("trailing") and low < trade.exit_price < high:
+        if (trade.signal or {}).get("trailing") and (low < trade.exit_price < high or
+                ((trade.signal or {}).get("floating_tp") and
+                 ((trade.side == "Buy" and trade.exit_price >= high) or
+                  (trade.side == "Sell" and trade.exit_price <= low)))):
             return "trailing_stop"
         return "closed_on_bybit"
 

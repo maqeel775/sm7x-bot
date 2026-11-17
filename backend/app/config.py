@@ -2,7 +2,9 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
@@ -37,10 +39,16 @@ class Settings(BaseSettings):
     bot_timezone: str = "Asia/Karachi"  # when "today" starts, for counts and summaries
     bot_universe_size: int = 50  # top USDT perpetuals by 24h volume
     bot_max_positions: int = 2
-    bot_margin_percent: float = 5.0  # of Unified Trading equity, per position
+    bot_margin_percent: float = 5.0  # maximum share of equity as margin per position
+    bot_risk_percent: float = Field(default=0.05, gt=0, le=100)
+    bot_risk_slippage_percent: float = Field(default=0.15, ge=0, lt=100)
     bot_leverage: int = 5
     bot_max_hold_minutes: int = 0  # close positions after this long; 0 = no time limit
     bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
+    bot_trailing_profit: bool = True  # allow gains past the net-profit milestone
+    bot_net_take_profit_percent: float = 0.2  # percent of position notional after modeled costs
+    bot_exit_cost_buffer_percent: float = 0.02  # allowance for slippage and funding, not a guarantee
+    bot_trailing_lock_percent: float = 0.02  # estimated net at initial trailing stop
     bot_take_profit_atr: float = 1.5
     bot_stop_loss_atr: float = 1.0
     # Floors, so a win clearly beats the trading fees whatever the candle range is.
@@ -50,8 +58,9 @@ class Settings(BaseSettings):
     bot_trigger_price: str = "LastPrice"
     # Trailing stop held by Bybit: starts once a trade is this far in profit, then
     # follows the best price at this distance. 0 for the distance turns it off.
-    bot_trailing_activate_percent: float = 0.3
-    bot_trailing_distance_percent: float = 0.3
+    bot_trailing_activate_percent: float = 0.0  # additional minimum; costs determine activation
+    bot_trailing_distance_percent: float = 0.05
+    bot_strategy: Literal["trend_cross", "trend_pullback"] = "trend_cross"
     bot_candle_minutes: int = 1  # signal candles: 1, 3, 5 or 15; scanned after each one closes
     bot_poll_seconds: int = 5
 

@@ -44,7 +44,10 @@ def _today_start() -> datetime:
 def _trade(t: BotTrade) -> dict:
     return {
         "id": t.id, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
-        "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": t.take_profit, "stop_loss": t.stop_loss,
+        "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": None if (t.signal or {}).get("floating_tp") else t.take_profit,
+        "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
+        "trailing": (t.signal or {}).get("trailing"),
+        "risk": (t.signal or {}).get("risk"),
         "pnl": t.pnl, "status": t.status, "exit_reason": t.exit_reason, "network": t.network,
         "opened_at": t.opened_at, "closed_at": t.closed_at,
     }
@@ -53,10 +56,16 @@ def _trade(t: BotTrade) -> dict:
 def _rules() -> dict:
     return {
         "pairs": settings.bot_universe_size, "max_positions": settings.bot_max_positions,
+        "risk_percent": settings.bot_risk_percent,
+        "risk_slippage_percent": settings.bot_risk_slippage_percent,
         "margin_percent": settings.bot_margin_percent, "leverage": settings.bot_leverage,
         "max_hold_minutes": settings.bot_max_hold_minutes, "min_trades_per_day": settings.bot_min_trades_per_day,
+        "net_take_profit_percent": settings.bot_net_take_profit_percent,
+        "exit_cost_buffer_percent": settings.bot_exit_cost_buffer_percent,
+        "trailing_lock_percent": settings.bot_trailing_lock_percent,
+        "trailing_profit": settings.bot_trailing_profit,
         "take_profit_atr": settings.bot_take_profit_atr, "stop_loss_atr": settings.bot_stop_loss_atr,
-        "candle_minutes": settings.bot_candle_minutes,
+        "strategy": settings.bot_strategy, "candle_minutes": settings.bot_candle_minutes,
         "min_take_profit_percent": settings.bot_min_take_profit_percent,
         "min_stop_loss_percent": settings.bot_min_stop_loss_percent,
         "trigger_price": settings.bot_trigger_price,

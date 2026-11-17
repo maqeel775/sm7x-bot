@@ -100,6 +100,45 @@ def evaluate(symbol: str, candles_5m: list[Candle], candles_1h: list[Candle], tu
     return Signal(symbol, side, closes[-1], move, strength, trend, turnover, candles_5m[-1].start)
 
 
+def trend_pullback(symbol: str, candles: list[Candle], hourly: list[Candle],
+                   turnover: float = 0.0, rules: Rules = Rules()) -> Signal | None:
+    """Enter after a rejected 12-bar breakout in the direction of the hourly trend."""
+    if len(candles) < max(13, rules.volume_period + 1, rules.rsi_period + 1, rules.atr_period + 1) or len(hourly) <= rules.trend_period:
+        return None
+    last = candles[-1]
+    width = last.high - last.low
+    if width <= 0:
+        return None
+    prior = candles[-13:-1]
+    floor = min(c.low for c in prior)
+    ceiling = max(c.high for c in prior)
+    location = (last.close - last.low) / width
+    if last.low < floor < last.close and location >= 0.7 and last.close > last.open:
+        side = "Buy"
+    elif last.high > ceiling > last.close and location <= 0.3 and last.close < last.open:
+        side = "Sell"
+    else:
+        return None
+
+    recent = candles[-rules.volume_period - 1:-1]
+    average_volume = sum(c.volume for c in recent) / len(recent)
+    average_range = sum(c.high - c.low for c in recent) / len(recent)
+    wick = min(last.open, last.close) - last.low if side == "Buy" else last.high - max(last.open, last.close)
+    if last.volume < 2 * average_volume or width < 2 * average_range or wick < width / 2:
+        return None
+
+    trend = ema([c.close for c in hourly], rules.trend_period)
+    if side == "Buy" and not hourly[-1].close > trend[-1] > trend[-2]:
+        return None
+    if side == "Sell" and not hourly[-1].close < trend[-1] < trend[-2]:
+        return None
+    closes = [c.close for c in candles]
+    move = atr([c.high for c in candles], [c.low for c in candles], closes, rules.atr_period)
+    if not move:
+        return None
+    return Signal(symbol, side, last.close, move, rsi(closes, rules.rsi_period), trend[-1], turnover, last.start)
+
+
 def exits(signal_side: str, entry: float, atr_value: float, take_profit_atr: float, stop_loss_atr: float,
           min_take_profit_percent: float = 0.0, min_stop_loss_percent: float = 0.0) -> tuple[float, float]:
     """Take-profit and stop-loss prices for a position opened at entry.
@@ -112,3 +151,25 @@ def exits(signal_side: str, entry: float, atr_value: float, take_profit_atr: flo
     if signal_side == "Buy":
         return entry + profit, entry - loss
     return entry - profit, entry + loss
+
+
+def net_profit_price(side: str, entry: float, fee_rate: float, net_percent: float,
+                     buffer_percent: float = 0.0) -> float:
+    """Exit price for net return on entry notional after entry and exit taker fees."""
+    net = (net_percent + buffer_percent) / 100
+    if entry <= 0 or not 0 <= fee_rate < 1 or net < 0:
+        raise ValueError("Invalid entry, fee rate or profit percentage")
+    if side == "Buy":
+        return entry * (1 + fee_rate + net) / (1 - fee_rate)
+    return entry * (1 - fee_rate - net) / (1 + fee_rate)
+
+
+def stop_loss_cost(entry: float, stop: float, fee_rate: float, slippage_percent: float) -> float:
+    """Estimated stop loss per unit including both fees and execution allowance."""
+    from math import isfinite
+
+    if not all(isfinite(v) for v in (entry, stop, fee_rate, slippage_percent)):
+        raise ValueError("Risk inputs must be finite")
+    if entry <= 0 or stop <= 0 or not 0 <= fee_rate < 1 or not 0 <= slippage_percent < 100:
+        raise ValueError("Invalid stop loss risk inputs")
+    return abs(entry - stop) + fee_rate * (entry + stop) + entry * slippage_percent / 100

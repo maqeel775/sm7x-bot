@@ -80,11 +80,12 @@ def _side(side: str) -> str:
 
 
 def opened_text(trade) -> str:
+    profit = f"Trailing profit · Milestone: {_price(trade.take_profit)}" if (trade.signal or {}).get("floating_tp") else f"Take profit: {_price(trade.take_profit)}"
     return (
         f"SM7X opened {_side(trade.side)} {trade.symbol}\n"
         f"Price: {_price(trade.entry_price)}\n"
         f"Size: {trade.qty:g} ({trade.leverage}x, margin {trade.margin:,.2f} USDT)\n"
-        f"Take profit: {_price(trade.take_profit)} · Stop: {_price(trade.stop_loss)}"
+        f"{profit} · Stop: {_price(trade.stop_loss)}"
         + ("" if trade.network == "main site" else f"\n({trade.network})")
     )
 

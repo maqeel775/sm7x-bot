@@ -184,8 +184,8 @@ been none for 12 minutes. Restart it after changing bot settings or code.
 | Pairs | Top 50 USDT perpetuals by 24h volume, reloaded every 6 hours |
 | Signal | 1-hour close above EMA 50 (longs) or below (shorts); 1-minute EMA 9 crosses EMA 21 that way (`BOT_CANDLE_MINUTES`); RSI 50 to 70 (longs) or 30 to 50 (shorts); volume above its 20-candle average |
 | Size | 5% of Unified Trading equity as margin, isolated, 5x leverage |
-| Exits | Take profit 1.5x ATR but at least 0.6% from entry, stop 1x ATR but at least 0.4%; both placed on Bybit with the order and triggered by the last traded price |
-| Trailing stop | Once a trade is 0.3% in profit, Bybit trails the stop 0.3% behind the best price |
+| Exits | Take profit targets 0.20% of position notional after account taker fees and a 0.02% cost allowance; stop 1x ATR but at least 0.4%. Targets use the actual average fill and tick rounding. Excess slippage and funding can reduce realized profit. |
+| Trailing stop | Bybit trails by a fixed price distance equal to 0.05% of entry after fees, cost allowance, trailing distance and a 0.02% net lock are covered (about a 0.20% favorable move at 0.055% fees per side). Failed setup retries on subsequent polls. |
 | Time limit | None by default (`BOT_MAX_HOLD_MINUTES`); positions close by take-profit, stop or trailing stop |
 | Positions | At most 2 open at once, one per pair |
 | Daily target | None by default (`BOT_MIN_TRADES_PER_DAY`); the daily Telegram summary reports the count |
@@ -266,3 +266,16 @@ PG="$(brew --prefix postgresql@17)/bin"
 
 The password in `backend/.env` and `docker-compose.yml` is for local development only.
 Use a different, strong one on a real server.
+
+### Cross-exchange paper experiment
+
+From the backend directory, run `.venv/bin/python -m app.bot.lead_lag --seconds 120 --output quotes.csv.gz`.
+This standalone experiment reads public Binance USDⓈ-M and Bybit linear perpetual quotes for BTC, ETH and SOL.
+The compressed CSV records best bid, ask, available size, exchange time and local receipt time in arrival order.
+Use `.venv/bin/python -m app.bot.lead_lag --replay quotes.csv.gz` to reproduce the report.
+
+The model compares six distinct Binance midpoint updates within two seconds against the Bybit quote observed at the start of that move. Its target assumes Bybit repeats the leader's percentage move. It simulates a 100 USDT entry only if the remaining gap covers modeled fees (0.055% per side) and slippage (0.01% per side) at both signal and fill checks. Each order uses a subsequent Bybit quote after at least 250 ms and checks displayed size. Two slots include pending entries. Exits use the projected target, a 0.15% adverse move or a five-second signal timeout. The report includes closed trades and outstanding orders separately. These are model assumptions; six daily trades is a frequency target to evaluate with full-day captures. This module uses public feeds and runs independently of the dashboard worker.
+
+With `BOT_TRAILING_PROFIT=true`, the worker removes the fixed TP after Bybit accepts the native trailing stop. The 0.20% net target becomes a displayed milestone. The trailing stop can close before or beyond this milestone. A failed setup keeps the fixed TP and retries. The fixed stop still protects the position before trailing activation.
+
+Position sizing uses `BOT_RISK_PERCENT=0.05` of current equity as an estimated stop-loss budget. Quantity is rounded down after allowing for the fixed stop distance, both taker fees and `BOT_RISK_SLIPPAGE_PERCENT=0.15` of entry notional. Margin and exchange order-size limits still cap quantity; an order below the exchange minimum is skipped. Actual gaps, excess slippage and funding can exceed the estimate. Smaller quantity also reduces dollar profits. The dashboard shows the risk estimate from the actual average fill.

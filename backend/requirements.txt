@@ -6,3 +6,4 @@ pydantic-settings~=2.16.3
 argon2-cffi~=25.1.0
 email-validator~=2.4.0
 cryptography~=50.0.2
+websockets~=17.0

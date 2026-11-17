@@ -300,6 +300,7 @@ def _positions(api_key, api_secret):
                 "size": _number(row.get("size")),
                 "entry_price": _number(row.get("avgPrice")),
                 "mark_price": _number(row.get("markPrice")),
+                "take_profit": _number(row.get("takeProfit")),
                 "leverage": row.get("leverage"),
                 "unrealised_pnl": round(_number(row.get("unrealisedPnl")), 2),
             }
@@ -535,6 +536,28 @@ def open_market(api_key: str, api_secret: str, symbol: str, side: str, qty: str,
         "tpTriggerBy": settings.bot_trigger_price, "slTriggerBy": settings.bot_trigger_price,
     })
     return str(result.get("orderId") or "")
+
+
+def taker_fee_rate(api_key: str, api_secret: str, symbol: str) -> float:
+    rows = _get("/v5/account/fee-rate", api_key, api_secret,
+                {"category": "linear", "symbol": symbol}).get("list") or []
+    for row in rows:
+        if row.get("symbol") == symbol:
+            rate = float(row["takerFeeRate"])
+            if 0 <= rate < 1:
+                return rate
+    raise ExchangeError(f"Bybit did not supply a valid taker fee for {symbol}.")
+
+
+def set_take_profit(api_key: str, api_secret: str, symbol: str, target: str) -> None:
+    try:
+        _post("/v5/position/trading-stop", api_key, api_secret, {
+            "category": "linear", "symbol": symbol, "positionIdx": 0, "tpslMode": "Full",
+            "takeProfit": target, "tpTriggerBy": settings.bot_trigger_price,
+        })
+    except ExchangeError as error:
+        if error.code != 34040:  # already set
+            raise
 
 
 def set_trailing_stop(api_key: str, api_secret: str, symbol: str, distance: str, active_price: str) -> None:
