@@ -22,7 +22,7 @@ Verify health and authenticated dashboard data before starting the cloud worker:
     docker compose -f deploy/compose.yml --profile worker up -d worker
 
 The worker profile prevents accidental worker startup during preparation.
-Registration is disabled by the production proxy; existing accounts are migrated.
+Registration is open: anyone who can reach the dashboard can create an account.
 No database, API, or worker ports are published to the internet.
 
 Daily reporting uses **00:00 UTC** (`BOT_TIMEZONE=UTC`, required). The host is
