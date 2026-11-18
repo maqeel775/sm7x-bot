@@ -99,7 +99,7 @@ def minute_exit(p, bar, intrabar='adverse'):
 
 def replay(data, start, end, candidate, slip, intrabar='adverse',
            max_hold_minutes=120, breakout_cooldown_minutes=15,
-           limit_wait_minutes=0, entry_fee=FEE):
+           limit_wait_minutes=0, entry_fee=FEE, stop_min_percent=.4, stop_atr=1.):
     """limit_wait_minutes > 0 enters with a resting limit at the signal close
     (maker, no entry slippage) that fills only if price later trades strictly
     through it before expiry; otherwise entry is at the next minute open."""
@@ -118,7 +118,8 @@ def replay(data, start, end, candidate, slip, intrabar='adverse',
             _, atr, anchor, limit = signal
             direction = 'Buy' if side == 1 else 'Sell'
             try:
-                stop = risk_exits.structural_stop(direction, entry, atr, anchor, 1e-8)
+                stop = risk_exits.structural_stop(direction, entry, atr, anchor, 1e-8,
+                                                     stop_min_percent, stop_atr)
                 policy = risk_exits.policy_snapshot(atr, stop, .15, .02)
                 rr_plan = risk_exits.plan(direction, entry, FEE, 1e-8, policy)
             except ValueError:
