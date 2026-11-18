@@ -62,7 +62,8 @@ class Settings(BaseSettings):
     # follows the best price at this distance. 0 for the distance turns it off.
     bot_trailing_activate_percent: float = 0.0  # additional minimum; costs determine activation
     bot_trailing_distance_percent: float = 0.05
-    bot_strategy: Literal["trend_cross", "trend_pullback"] = "trend_cross"
+    bot_basis_leg_usdt: float = Field(default=25, gt=0, le=100)
+    bot_strategy: Literal["trend_cross", "trend_pullback", "spot_perp"] = "trend_cross"
     bot_candle_minutes: int = 1  # signal candles: 1, 3, 5 or 15; scanned after each one closes
     # Experimental: N (e.g. 15) also requires the last closed N-minute EMA9/EMA21
     # trend and close to agree with the signal side. 0 turns the check off.

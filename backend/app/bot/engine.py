@@ -109,6 +109,10 @@ class Engine:
         with self.session_factory() as db:
             self.guard(db, None, self.poll_telegram, db)
             bots = db.scalars(select(Bot).where(Bot.status.in_(("running", "stopping")))).all()
+            if settings.bot_strategy == "spot_perp":
+                from app.bot import basis
+                basis.cycle(self, db, bots)
+                return
             for bot in bots:
                 self.guard(db, bot, self.manage, db, bot)
 

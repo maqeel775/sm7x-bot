@@ -82,6 +82,7 @@ const statusLine = computed(() => {
       ? 'Closing open positions, then the bot stops.'
       : 'No new trades. Open positions finish by take-profit, stop-loss or the time limit, then the bot stops.'
   }
+  if (b.rules.strategy === 'spot_perp') return `Spot–perpetual arbitrage · Up to ${b.rules.pairs} testnet pairs. Buy spot and short the same coin when the spread covers costs.`
   return 'Monitoring the market and managing your open positions.'
 })
 // The worker scans after every candle; nothing for 12 minutes means it is not running.
@@ -226,7 +227,13 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           </div>
           <span class="text-xs text-sm-muted">Times in UTC · Refreshes every 10s</span>
         </header>
-        <div v-if="bot.open_trades.length" class="overflow-x-auto" tabindex="0" role="region" aria-label="Open positions table">
+        <div v-if="bot.open_trades.length && bot.open_trades.every(t => t.strategy === 'spot_perp')" class="overflow-x-auto p-5">
+          <table class="w-full text-left text-sm tabular-nums">
+            <thead><tr class="text-sm-muted"><th>Pair</th><th>Stage</th><th>Spot quantity</th><th>Perpetual short quantity</th></tr></thead>
+            <tbody><tr v-for="t in bot.open_trades" :key="t.id"><td class="py-4">{{ t.symbol }}</td><td>{{ t.phase?.replace('_', ' ') }}</td><td>{{ t.spot_qty }}</td><td>{{ t.short_qty }}</td></tr></tbody>
+          </table>
+        </div>
+        <div v-else-if="bot.open_trades.length" class="overflow-x-auto" tabindex="0" role="region" aria-label="Open positions table">
           <table class="w-full min-w-[980px] text-sm tabular-nums">
             <thead class="bg-white/[0.025] text-[11px] uppercase tracking-wider text-sm-muted">
               <tr class="text-right">
