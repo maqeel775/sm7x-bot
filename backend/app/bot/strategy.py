@@ -189,3 +189,12 @@ def stop_loss_cost(entry: float, stop: float, fee_rate: float, slippage_percent:
     if entry <= 0 or stop <= 0 or not 0 <= fee_rate < 1 or not 0 <= slippage_percent < 100:
         raise ValueError("Invalid stop loss risk inputs")
     return abs(entry - stop) + fee_rate * (entry + stop) + entry * slippage_percent / 100
+
+
+def spot_reference_side(spot, perp):
+    """At least a 0.5% cross-book dislocation. The order always belongs to the perp."""
+    if perp[0] >= spot[1] * 1.005:
+        return "Sell"
+    if spot[0] >= perp[1] * 1.005:
+        return "Buy"
+    return None

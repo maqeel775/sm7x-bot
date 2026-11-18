@@ -41,13 +41,10 @@ def _today_start() -> datetime:
 
 
 def _trade(t: BotTrade) -> dict:
-    basis = (t.signal or {}).get("strategy") == "spot_perp"
     return {
-        "strategy": "spot_perp" if basis else None, "phase": (t.signal or {}).get("phase"),
-        "spot_qty": (t.signal or {}).get("spot_qty"), "short_qty": (t.signal or {}).get("short_qty"),
         "id": t.id, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
-        "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": None if basis or (t.signal or {}).get("floating_tp") else t.take_profit,
-        "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": None if basis else t.stop_loss,
+        "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": None if (t.signal or {}).get("floating_tp") else t.take_profit,
+        "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
         "trailing": (t.signal or {}).get("trailing"),
         "risk": (t.signal or {}).get("risk"),
         "pnl": t.pnl, "status": t.status, "exit_reason": t.exit_reason, "network": t.network,
@@ -84,7 +81,7 @@ def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get
     bot = _bot(db, user)
     db.commit()
     today = daily_stats(db, user.id)
-    open_trades = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id, BotTrade.status.in_(("pending",) + ACTIVE if settings.bot_strategy == "spot_perp" else ACTIVE))
+    open_trades = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id, BotTrade.status.in_(ACTIVE))
                              .order_by(BotTrade.opened_at)).all()
     events = db.scalars(select(BotEvent).where(BotEvent.user_id == user.id)
                         .order_by(BotEvent.id.desc()).limit(25)).all()

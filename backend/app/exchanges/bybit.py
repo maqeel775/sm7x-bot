@@ -75,6 +75,8 @@ def _get(path: str, api_key: str, api_secret: str, params: dict | None = None) -
 
 def _post(path: str, api_key: str, api_secret: str, body: dict) -> dict:
     """A signed POST with a JSON body (orders, leverage, margin mode)."""
+    if path == "/v5/order/create" and body.get("category") != "linear":
+        raise ExchangeError("SM7X only submits linear perpetual orders.")
     return _request("POST", path, api_key, api_secret, body=body)
 
 
@@ -460,6 +462,16 @@ def top_symbols(count: int, allowed: dict) -> list[dict]:
     ]
     rows.sort(key=lambda row: row["turnover"], reverse=True)
     return rows[:count]
+
+
+def quote_maps():
+    """Public quotes on the configured exchange. Spot is read-only."""
+    def fetch(category):
+        rows = _public("/v5/market/tickers", {"category": category})["list"]
+        return {r["symbol"]: (_number(r.get("bid1Price")), _number(r.get("ask1Price")))
+                for r in rows if 0 < _number(r.get("bid1Price")) <= _number(r.get("ask1Price"))}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return tuple(pool.map(fetch, ("spot", "linear")))
 
 
 def candles(symbol: str, interval: str, limit: int, now_ms: int | None = None) -> list[list[float]]:

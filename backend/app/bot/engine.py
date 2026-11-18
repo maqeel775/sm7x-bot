@@ -109,10 +109,6 @@ class Engine:
         with self.session_factory() as db:
             self.guard(db, None, self.poll_telegram, db)
             bots = db.scalars(select(Bot).where(Bot.status.in_(("running", "stopping")))).all()
-            if settings.bot_strategy == "spot_perp":
-                from app.bot import basis
-                basis.cycle(self, db, bots)
-                return
             for bot in bots:
                 self.guard(db, bot, self.manage, db, bot)
 
@@ -177,6 +173,39 @@ class Engine:
         now_ms = self.now_ms()
         interval = str(max(1, settings.bot_candle_minutes))
         last_hour = (now_ms - GRACE_MS) // HOUR_MS * HOUR_MS - HOUR_MS
+
+        if settings.bot_strategy == "perp_spot_reference":
+            if bybit._site() != "testnet":
+                raise ExchangeError("Spot-reference strategy requires testnet.")
+            spot, perps = self.client.quote_maps()
+            signals = []
+            matched = 0
+            for row in self.universe:
+                symbol = row["symbol"]
+                if symbol not in spot or symbol not in perps or symbol in self.blocked:
+                    continue
+                matched += 1
+                side = strategy.spot_reference_side(spot[symbol], perps[symbol])
+                if not side:
+                    continue
+                bars = to_candles(self.client.candles(symbol, interval, 80, now_ms))
+                if len(bars) < 20 or bars[-1].start != candle:
+                    continue
+                closes = [b.close for b in bars]
+                move = strategy.atr([b.high for b in bars], [b.low for b in bars], closes, 14)
+                if not move:
+                    continue
+                entry = perps[symbol][0 if side == "Buy" else 1]
+                anchor = (min(b.low for b in bars[-5:]) - .1*move if side == "Buy"
+                          else max(b.high for b in bars[-5:]) + .1*move)
+                reference = spot[symbol][0 if side == "Buy" else 1]
+                signals.append(strategy.Signal(symbol,side,entry,move,strategy.rsi(closes,14),
+                                               reference,row["turnover"],candle,anchor,reference))
+            message = (f"Scanned {len(self.universe)} perpetuals; {matched} with spot reference; "
+                       f"{len(signals)} price-gap candidates before risk checks.")
+            record(db,None,"scan",message,candle_start=candle,signals=[s.to_dict() for s in signals])
+            log.info("%s",message)
+            return signals
 
         request_lock = Lock()
         next_request = 0.0

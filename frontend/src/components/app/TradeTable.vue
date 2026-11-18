@@ -4,7 +4,7 @@ const price = (v) => v == null ? '—' : Number(v).toLocaleString('en-US', { max
 const date = (v) => v ? new Date(v).toLocaleDateString('en-GB', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }) : '—'
 const time = (v) => v ? new Date(v).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }) : ''
 const signed = (v) => v == null ? 'Pending' : `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`
-const reasons = { spread_exit: 'Spread exit', take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_bybit: 'Closed on Bybit' }
+const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_bybit: 'Closed on Bybit' }
 </script>
 
 <template>
@@ -29,7 +29,7 @@ const reasons = { spread_exit: 'Spread exit', take_profit: 'Take profit', stop_l
           <th scope="row" class="px-5 py-4 text-left font-normal whitespace-nowrap">
             <div class="flex items-center gap-2">
               <span class="font-bold">{{ trade.symbol }}</span>
-              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" :class="trade.side === 'Buy' ? 'bg-sm-teal/10 text-sm-teal' : 'bg-red-400/10 text-red-300'">{{ trade.strategy === 'spot_perp' ? 'Spot + perp' : trade.side === 'Buy' ? 'Long' : 'Short' }} · {{ trade.leverage }}×</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" :class="trade.side === 'Buy' ? 'bg-sm-teal/10 text-sm-teal' : 'bg-red-400/10 text-red-300'">{{ trade.side === 'Buy' ? 'Long' : 'Short' }} · {{ trade.leverage }}×</span>
             </div>
             <p class="mt-1.5 text-[11px] text-sm-muted">Qty {{ price(trade.qty) }}<span v-if="trade.status === 'closing'" class="ml-2 text-amber-300">Closing</span></p>
           </th>
