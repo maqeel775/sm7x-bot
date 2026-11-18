@@ -70,8 +70,8 @@ export const useTradingStore = defineStore('trading', {
     async loadTrades() {
       return (await api.get('/trades')) || []
     },
-    async loadDailyTrades(day = '', offset = 0) {
-      const params = new URLSearchParams({ offset: String(offset), limit: '100' })
+    async loadDailyTrades(day = '', offset = 0, limit = 100) {
+      const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
       if (day) params.set('day', day)
       return api.get(`/trades/daily?${params}`)
     },

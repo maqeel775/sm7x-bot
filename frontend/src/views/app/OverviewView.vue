@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
 import NavIcon from '@/components/app/NavIcon.vue'
 import TradingChart from '@/components/TradingChart.vue'
+import TradeTable from '@/components/app/TradeTable.vue'
 
 const auth = useAuthStore()
 const trading = useTradingStore()
@@ -124,6 +125,52 @@ watch(
   { immediate: true },
 )
 onBeforeUnmount(() => clearInterval(timer))
+
+// History stays available even after an exchange is disconnected.
+const recentReport = ref(null)
+const recentLoading = ref(false)
+const recentError = ref('')
+let recentRequest = 0
+let active = true
+let midnightTimer
+async function refreshRecentTrades() {
+  const request = ++recentRequest
+  recentLoading.value = true
+  try {
+    const report = await trading.loadDailyTrades('', 0, 5)
+    if (!active || request !== recentRequest) return
+    recentReport.value = report
+    recentError.value = ''
+  } catch {
+    if (active && request === recentRequest) recentError.value = 'Could not load recent trades. Please retry.'
+  } finally {
+    if (active && request === recentRequest) recentLoading.value = false
+  }
+}
+watch(() => auth.accountId, () => {
+  recentReport.value = null
+  recentError.value = ''
+  ++recentRequest
+  if (auth.isLoggedIn) refreshRecentTrades()
+}, { immediate: true })
+const recentTimer = setInterval(() => {
+  if (auth.isLoggedIn && !recentLoading.value) refreshRecentTrades()
+}, REFRESH_MS)
+function scheduleRecentMidnight() {
+  const now = new Date()
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+  midnightTimer = setTimeout(() => {
+    recentReport.value = null
+    if (auth.isLoggedIn) refreshRecentTrades()
+    scheduleRecentMidnight()
+  }, next - now.getTime() + 100)
+}
+scheduleRecentMidnight()
+onBeforeUnmount(() => {
+  active = false
+  clearInterval(recentTimer)
+  clearTimeout(midnightTimer)
+})
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const money = (value) => (value === null || value === undefined ? '—' : usd.format(value))
@@ -427,15 +474,22 @@ const figures = computed(() => {
     </div>
 
     <!-- Recent trades -->
-    <section class="panel">
-      <header class="flex items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
-        <h2 class="text-sm font-bold">Trade history · UTC</h2>
-        <RouterLink :to="{ name: 'trades' }" class="text-xs font-bold text-sm-teal hover:underline">Today and history</RouterLink>
+    <section class="panel overflow-hidden">
+      <header class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
+        <div>
+          <h2 class="text-sm font-bold">Today's latest closed trades · UTC</h2>
+          <p class="mt-1 text-xs text-sm-muted">Latest 5 closures since 00:00 UTC · Net P&amp;L in USDT</p>
+        </div>
+        <RouterLink :to="{ name: 'trades' }" class="text-xs font-bold text-sm-teal hover:underline">View all history</RouterLink>
       </header>
-      <div class="px-6 py-10 text-center">
-        <p class="text-sm font-semibold">Previous days stay in your history</p>
-        <p class="mt-1 text-xs text-sm-muted">Daily counters reset at 00:00 UTC. View closed trades and results by date.</p>
-      </div>
+      <p v-if="recentError" role="alert" class="px-6 py-4 text-sm text-red-200">
+        {{ recentError }}
+        <button type="button" :disabled="recentLoading" class="ml-2 text-sm-teal hover:underline disabled:opacity-50 cursor-pointer" @click="refreshRecentTrades">Retry</button>
+      </p>
+      <TradeTable v-if="recentReport?.trades.length" :trades="recentReport.trades" />
+      <p v-else-if="!recentError" class="px-6 py-6 text-center text-sm text-sm-muted" role="status">
+        {{ recentLoading ? 'Loading recent trades…' : 'No closed trades today. Previous days are in History.' }}
+      </p>
     </section>
   </div>
 </template>
