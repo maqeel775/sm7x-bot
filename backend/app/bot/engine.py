@@ -179,6 +179,7 @@ class Engine:
                 raise ExchangeError("Spot-reference strategy requires testnet.")
             spot, perps = self.client.quote_maps()
             signals = []
+            candle_errors = {}
             matched = 0
             for row in self.universe:
                 symbol = row["symbol"]
@@ -188,7 +189,12 @@ class Engine:
                 side = strategy.spot_reference_side(spot[symbol], perps[symbol])
                 if not side:
                     continue
-                bars = to_candles(self.client.candles(symbol, interval, 80, now_ms))
+                try:
+                    bars = to_candles(self.client.candles(symbol, interval, 80, now_ms))
+                except (ExchangeError, ValueError, TypeError, IndexError) as error:
+                    candle_errors[symbol] = str(error)
+                    log.warning("Skipping candles for %s: %s", symbol, error)
+                    continue
                 if len(bars) < 20 or bars[-1].start != candle:
                     continue
                 closes = [b.close for b in bars]
@@ -203,7 +209,10 @@ class Engine:
                                                reference,row["turnover"],candle,anchor,reference))
             message = (f"Scanned {len(self.universe)} perpetuals; {matched} with spot reference; "
                        f"{len(signals)} price-gap candidates before risk checks.")
-            record(db,None,"scan",message,candle_start=candle,signals=[s.to_dict() for s in signals])
+            if candle_errors:
+                message += f" Candle data unavailable for {', '.join(candle_errors)}."
+            record(db, None, "scan", message, "warning" if candle_errors else "info",
+                   candle_start=candle, candle_errors=candle_errors, signals=[s.to_dict() for s in signals])
             log.info("%s",message)
             return signals
 
@@ -283,8 +292,10 @@ class Engine:
         active = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(TRACKED))).all()
         slots = settings.bot_max_positions - len(active)
         if slots <= 0:
+            counts = Counter(trade.status for trade in active)
             record(db, bot.user_id, "signal_skipped",
-                   f"{len(signals)} signal(s) skipped: {settings.bot_max_positions} positions already open.",
+                   f"{len(signals)} signal(s) skipped. All slots reserved "
+                   f"(open: {counts['open']}, pending: {counts['pending']}, closing: {counts['closing']}).",
                    symbols=[s.symbol for s in signals])
             return
 

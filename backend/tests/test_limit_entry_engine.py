@@ -61,6 +61,26 @@ class LimitEntryEngineTests(unittest.TestCase):
     def later(self, minutes):
         self.engine.clock = lambda: (NOW + timedelta(minutes=minutes)).timestamp()
 
+    def test_candle_failure_skips_only_affected_pair(self):
+        self.engine.universe = [{"symbol": s, "turnover": 100} for s in ("A", "B", "C")]
+        self.client.quote_maps.return_value = (
+            {s: (100, 101) for s in "ABC"}, {s: (103, 104) for s in "ABC"})
+        bars = [[i, 103, 104, 102, 103, 10] for i in range(30)]
+        self.client.candles.side_effect = [bars, ExchangeError("unavailable"), bars]
+        db = Mock()
+        with patch.object(settings, "bot_strategy", "perp_spot_reference"), patch.object(self.engine, "refresh_market"):
+            signals = self.engine.scan(db, 29)
+        self.assertEqual([s.symbol for s in signals], ["A", "C"])
+        self.assertIn("B", db.add.call_args.args[0].data["candle_errors"])
+
+    def test_slot_message_distinguishes_pending_from_open(self):
+        db = Mock()
+        db.scalars.return_value.all.return_value = [SimpleNamespace(status=s) for s in ("open", "pending")]
+        with patch.object(self.engine, "keys", return_value=(None, "", "")), patch.object(settings, "bot_max_positions", 2):
+            self.engine.open_trades(db, self.bot, [SimpleNamespace(symbol="X")])
+        self.assertIn("open: 1, pending: 1, closing: 0", db.add.call_args.args[0].message)
+        self.client.open_limit.assert_not_called()
+
     def test_places_resting_limit_at_signal_close_without_trailing_yet(self):
         trade = self.place()
         self.assertEqual(trade.status, 'pending')
