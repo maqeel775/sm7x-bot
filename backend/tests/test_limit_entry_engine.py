@@ -1,0 +1,194 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from app.bot.engine import Engine
+from app.bot.strategy import Candle, Signal, trend_confirmed
+from app.config import settings
+from app.exchanges import ExchangeError
+
+NOW = datetime(2026, 11, 18, 12, 0, tzinfo=timezone.utc)
+RULES = {'T': dict(max_leverage=5, max_market_qty=1000, qty_step=.001, min_qty=.001, min_notional=5, tick=.01)}
+
+
+def candles(closes):
+    return [Candle(i*900_000, c, c, c, c, 1) for i, c in enumerate(closes)]
+
+
+class TrendConfirmTests(unittest.TestCase):
+    def test_agrees_only_with_the_trend_side(self):
+        rising = candles([100 + i*.1 for i in range(60)])
+        falling = candles([100 - i*.1 for i in range(60)])
+        self.assertTrue(trend_confirmed('Buy', rising))
+        self.assertFalse(trend_confirmed('Sell', rising))
+        self.assertTrue(trend_confirmed('Sell', falling))
+        self.assertFalse(trend_confirmed('Buy', falling))
+
+    def test_missing_data_never_confirms(self):
+        self.assertFalse(trend_confirmed('Buy', candles([100]*5)))
+        self.assertFalse(trend_confirmed('Buy', []))
+
+
+class LimitEntryEngineTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock()
+        self.client.taker_fee_rate.return_value = .00055
+        self.client.open_limit.return_value = 'limit-order'
+        self.client.open_positions.return_value = []
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp())
+        self.engine.instrument_rules = RULES
+        self.engine.tg.opened_text.return_value = 'SM7X opened LONG T'
+        self.bot = SimpleNamespace(user_id=1, status='running')
+        self.patches = [patch.object(settings, 'bot_exit_policy', 'risk_reward_v1'),
+                        patch.object(settings, 'bot_entry_order', 'limit'),
+                        patch.object(settings, 'bot_candle_minutes', 3),
+                        patch('app.exchanges.bybit._site', return_value='testnet')]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def place(self, side='Buy'):
+        signal = Signal('T', side, 100, .5, 55, 95, 10000, 0,
+                        99 if side == 'Buy' else 101, 110 if side == 'Buy' else 90)
+        return self.engine.open_one(Mock(), self.bot, SimpleNamespace(exchange_name='bybit'), '', '', signal, 250, 2.5)
+
+    def later(self, minutes):
+        self.engine.clock = lambda: (NOW + timedelta(minutes=minutes)).timestamp()
+
+    def test_places_resting_limit_at_signal_close_without_trailing_yet(self):
+        trade = self.place()
+        self.assertEqual(trade.status, 'pending')
+        args = self.client.open_limit.call_args.args
+        self.assertEqual(args[3], 'Buy')
+        self.assertEqual(args[5], '100.00')  # limit price = signal close
+        self.client.open_market.assert_not_called()
+        self.client.set_trailing_stop.assert_not_called()
+        self.assertEqual(trade.signal['entry_order']['expires_at'], (NOW + timedelta(minutes=3)).isoformat())
+
+    def test_limit_entries_are_rejected_on_mainnet(self):
+        with patch('app.exchanges.bybit._site', return_value='main site'), \
+             patch.object(settings, 'bot_exit_policy', 'legacy'):
+            with self.assertRaises(ExchangeError):
+                self.place()
+        self.client.open_limit.assert_not_called()
+
+    def test_waits_while_resting_before_deadline(self):
+        trade = self.place()
+        self.client.order_state.return_value = dict(status='New', filled_qty=0, avg_price=0)
+        self.later(1)
+        db = Mock()
+        self.engine.manage_pending(db, self.bot, '', '', trade)
+        self.assertEqual(trade.status, 'pending')
+        self.client.cancel_order.assert_not_called()
+        db.delete.assert_not_called()
+
+    def test_unfilled_order_is_cancelled_at_deadline_and_removed(self):
+        trade = self.place()
+        self.client.order_state.side_effect = [dict(status='New', filled_qty=0, avg_price=0),
+                                               dict(status='Cancelled', filled_qty=0, avg_price=0)]
+        self.later(3)
+        db = Mock()
+        self.engine.manage_pending(db, self.bot, '', '', trade)
+        self.client.cancel_order.assert_called_once()
+        db.delete.assert_called_once_with(trade)
+        self.engine.tg.send.assert_not_called()
+
+    def test_fill_opens_trade_registers_trail_and_restarts_hold_clock(self):
+        trade = self.place()
+        self.client.order_state.return_value = dict(status='Filled', filled_qty=trade.qty, avg_price=100)
+        self.later(2)
+        self.engine.manage_pending(Mock(), self.bot, '', '', trade)
+        self.assertEqual(trade.status, 'open')
+        self.assertEqual(trade.opened_at, NOW + timedelta(minutes=2))
+        self.client.cancel_order.assert_not_called()
+        self.client.set_trailing_stop.assert_called_once()
+        self.engine.tg.send.assert_called_once()
+
+    def test_partial_fill_keeps_only_filled_size_after_cancel(self):
+        trade = self.place()
+        self.client.order_state.side_effect = [dict(status='PartiallyFilled', filled_qty=.004, avg_price=100),
+                                               dict(status='PartiallyFilledCanceled', filled_qty=.004, avg_price=100)]
+        self.later(3)
+        self.engine.manage_pending(Mock(), self.bot, '', '', trade)
+        self.client.cancel_order.assert_called_once()
+        self.assertEqual(trade.status, 'open')
+        self.assertEqual(trade.qty, .004)
+        self.assertAlmostEqual(trade.margin, 100*.004/trade.leverage)
+
+    def test_stopping_bot_cancels_resting_order_immediately(self):
+        trade = self.place()
+        self.client.order_state.side_effect = [dict(status='New', filled_qty=0, avg_price=0),
+                                               dict(status='Cancelled', filled_qty=0, avg_price=0)]
+        self.bot.status = 'stopping'
+        db = Mock()
+        self.engine.manage_pending(db, self.bot, '', '', trade)
+        self.client.cancel_order.assert_called_once()
+        db.delete.assert_called_once_with(trade)
+
+    def test_order_missing_from_bybit_waits_then_gives_up(self):
+        trade = self.place()
+        self.client.order_state.return_value = None
+        db = Mock()
+        self.later(4)
+        self.engine.manage_pending(db, self.bot, '', '', trade)
+        db.delete.assert_not_called()
+        self.later(9)
+        self.engine.manage_pending(db, self.bot, '', '', trade)
+        db.delete.assert_called_once_with(trade)
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+class ScanConfirmTests(unittest.TestCase):
+    def scan(self, higher_closes, confirm=15):
+        client = Mock()
+        engine = Engine(client=client, clock=lambda: NOW.timestamp())
+        engine.universe, engine.refreshed_at = [{'symbol': 'T', 'turnover': 1}], NOW.timestamp()
+        candle = engine.closed_candle_start()
+        last_hour = (int(NOW.timestamp()*1000) - 3000) // 3_600_000 * 3_600_000 - 3_600_000
+
+        def bars(symbol, interval, limit, now_ms):
+            if interval == '60':
+                return [[last_hour, 1, 1, 1, 1, 1]]
+            if interval == str(confirm):
+                return [[i, c, c, c, c, 1] for i, c in enumerate(higher_closes)]
+            return [[candle, 1, 1, 1, 1, 1]]
+        client.candles.side_effect = bars
+        signal = Signal('T', 'Buy', 100, .5, 55, 95, 1, candle)
+        with patch.object(settings, 'bot_trend_confirm_minutes', confirm), \
+             patch.object(settings, 'bot_exit_policy', 'legacy'), \
+             patch('app.bot.strategy.evaluate', return_value=signal):
+            return engine.scan(Mock(), candle), client
+
+    def test_signal_kept_when_higher_trend_agrees(self):
+        signals, _ = self.scan([100 + i*.1 for i in range(60)])
+        self.assertEqual([s.symbol for s in signals], ['T'])
+
+    def test_signal_dropped_when_higher_trend_disagrees(self):
+        signals, _ = self.scan([100 - i*.1 for i in range(60)])
+        self.assertEqual(signals, [])
+
+    def test_check_off_makes_no_extra_request(self):
+        signals, client = self.scan([], confirm=0)
+        self.assertEqual(len(signals), 1)
+        self.assertNotIn('0', [c.args[1] for c in client.candles.call_args_list])
+
+
+class MissingOrderTests(LimitEntryEngineTests):
+    def test_missing_order_with_visible_position_becomes_trade(self):
+        trade = self.place()
+        self.client.order_state.return_value = None
+        self.client.open_positions.return_value = [dict(symbol='T', side='Buy', size=.004, entry_price=100,
+                                                        take_profit=0)]
+        self.later(9)
+        db = Mock()
+        self.engine.manage_pending(db, self.bot, '', '', trade)
+        db.delete.assert_not_called()
+        self.assertEqual(trade.status, 'open')
+        self.assertEqual(trade.qty, .004)

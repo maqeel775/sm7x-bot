@@ -58,6 +58,7 @@ def _rules() -> dict:
         "risk_percent": settings.bot_risk_percent,
         "risk_slippage_percent": settings.bot_risk_slippage_percent,
         "exit_policy": settings.bot_exit_policy,
+        "entry_order": settings.bot_entry_order, "trend_confirm_minutes": settings.bot_trend_confirm_minutes,
         "margin_percent": settings.bot_margin_percent, "leverage": settings.bot_leverage,
         "max_hold_minutes": settings.bot_max_hold_minutes, "min_trades_per_day": settings.bot_min_trades_per_day,
         "net_take_profit_percent": settings.bot_net_take_profit_percent,
@@ -158,7 +159,7 @@ def stop_bot(data: StopRequest, user: User = Depends(get_current_user), db: Sess
     finish by take-profit, stop-loss or the time limit; then the bot is stopped."""
     bot = _bot(db, user)
     active = db.scalar(select(func.count()).select_from(BotTrade)
-                       .where(BotTrade.user_id == user.id, BotTrade.status.in_(ACTIVE))) or 0
+                       .where(BotTrade.user_id == user.id, BotTrade.status.in_(("pending",) + ACTIVE))) or 0
     if active == 0:
         bot.status, bot.stopped_at = "stopped", datetime.now(timezone.utc)
         message = "Bot stopped."

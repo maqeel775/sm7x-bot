@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     bot_trailing_distance_percent: float = 0.05
     bot_strategy: Literal["trend_cross", "trend_pullback"] = "trend_cross"
     bot_candle_minutes: int = 1  # signal candles: 1, 3, 5 or 15; scanned after each one closes
+    # Experimental: N (e.g. 15) also requires the last closed N-minute EMA9/EMA21
+    # trend and close to agree with the signal side. 0 turns the check off.
+    bot_trend_confirm_minutes: int = Field(default=0, ge=0, le=240)
+    # Experimental (testnet): "limit" enters with a GTC limit at the signal close
+    # that is cancelled after one signal candle if it has not filled.
+    bot_entry_order: Literal["market", "limit"] = "market"
     bot_poll_seconds: int = 5
 
     # Telegram notifications. Create a bot with @BotFather and paste its token here.

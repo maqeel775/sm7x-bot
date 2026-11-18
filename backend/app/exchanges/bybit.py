@@ -572,6 +572,44 @@ def set_trailing_stop(api_key: str, api_secret: str, symbol: str, distance: str,
             raise
 
 
+def open_limit(api_key: str, api_secret: str, symbol: str, side: str, qty: str, price: str,
+               take_profit: str, stop_loss: str, link_id: str) -> str:
+    """Good-till-cancelled limit order with exchange-held TP and SL that apply once filled.
+    Rests as a maker order; if the price is already through the limit it fills at once."""
+    result = _post("/v5/order/create", api_key, api_secret, {
+        "category": "linear", "symbol": symbol, "side": side, "orderType": "Limit", "qty": qty,
+        "price": price, "timeInForce": "GTC", "positionIdx": 0, "orderLinkId": link_id,
+        "takeProfit": take_profit, "stopLoss": stop_loss, "tpslMode": "Full",
+        "tpOrderType": "Market", "slOrderType": "Market",
+        "tpTriggerBy": settings.bot_trigger_price, "slTriggerBy": settings.bot_trigger_price,
+    })
+    return str(result.get("orderId") or "")
+
+
+def order_state(api_key: str, api_secret: str, symbol: str, link_id: str) -> dict | None:
+    """status (Bybit orderStatus), filled_qty and avg_price of one order, or None if Bybit has no record."""
+    params = {"category": "linear", "symbol": symbol, "orderLinkId": link_id}
+    rows = _get("/v5/order/realtime", api_key, api_secret, params).get("list") or []
+    if not rows:  # finished orders can drop out of the real-time list
+        rows = _get("/v5/order/history", api_key, api_secret, params).get("list") or []
+    for row in rows:
+        if row.get("orderLinkId") == link_id:
+            return {"status": str(row.get("orderStatus") or ""),
+                    "filled_qty": _number(row.get("cumExecQty")),
+                    "avg_price": _number(row.get("avgPrice"))}
+    return None
+
+
+def cancel_order(api_key: str, api_secret: str, symbol: str, link_id: str) -> None:
+    """Cancel an open order. An order that already finished is not an error."""
+    try:
+        _post("/v5/order/cancel", api_key, api_secret,
+              {"category": "linear", "symbol": symbol, "orderLinkId": link_id})
+    except ExchangeError as error:
+        if error.code != 110001:  # order does not exist or is too late to cancel
+            raise
+
+
 def close_market(api_key: str, api_secret: str, symbol: str, position_side: str, qty: str, link_id: str) -> str:
     """Close a position with a reduce-only market order on the other side."""
     result = _post("/v5/order/create", api_key, api_secret, {

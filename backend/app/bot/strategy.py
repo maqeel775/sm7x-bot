@@ -143,6 +143,18 @@ def trend_pullback(symbol: str, candles: list[Candle], hourly: list[Candle],
     return Signal(symbol, side, last.close, move, rsi(closes, rules.rsi_period), trend[-1], turnover, last.start)
 
 
+def trend_confirmed(side: str, candles: list[Candle], fast: int = 9, slow: int = 21) -> bool:
+    """True when the last closed higher-timeframe candle's EMA(fast)/EMA(slow) trend
+    and close both agree with the signal side. Missing data never confirms."""
+    closes = [c.close for c in candles]
+    quick, steady = ema(closes, fast), ema(closes, slow)
+    if not closes or quick[-1] is None or steady[-1] is None:
+        return False
+    if side == "Buy":
+        return quick[-1] > steady[-1] and closes[-1] > steady[-1]
+    return quick[-1] < steady[-1] and closes[-1] < steady[-1]
+
+
 def exits(signal_side: str, entry: float, atr_value: float, take_profit_atr: float, stop_loss_atr: float,
           min_take_profit_percent: float = 0.0, min_stop_loss_percent: float = 0.0) -> tuple[float, float]:
     """Take-profit and stop-loss prices for a position opened at entry.

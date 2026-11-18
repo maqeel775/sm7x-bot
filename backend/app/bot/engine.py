@@ -39,6 +39,9 @@ HOUR_MS = 60 * 60_000
 REFRESH_SECONDS = 6 * 60 * 60  # how often the pair list and trading rules are reloaded
 CLOSE_CHECKS = 6  # cycles to wait for Bybit's closed-PnL record before giving up on the figure
 ACTIVE = ("open", "closing")
+# A resting limit entry is tracked too: it holds a slot and its symbol until it fills or expires.
+TRACKED = ("pending",) + ACTIVE
+FINISHED_ORDER = ("Filled", "Cancelled", "PartiallyFilledCanceled", "Rejected", "Deactivated")
 
 
 def aware(moment: datetime | None) -> datetime | None:
@@ -206,8 +209,19 @@ class Engine:
             signal = evaluate(symbol, recent, hour, row["turnover"], self.rules)
             if settings.bot_exit_policy == 'risk_reward_v1':
                 signal = risk_exits.with_structure(signal, recent, hour)
+            confirm = settings.bot_trend_confirm_minutes
+            if signal is not None and confirm:
+                # Only signals pay for the extra request; closed candles only.
+                try:
+                    higher = candles(symbol, str(confirm))
+                except ExchangeError as error:
+                    return error.message, None
+                if not strategy.trend_confirmed(signal.side, higher):
+                    unconfirmed.append(symbol)
+                    return "evaluated", None
             return "evaluated", signal
 
+        unconfirmed: list[str] = []
         pairs = [row for row in self.universe if row["symbol"] not in self.blocked]
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(check, pairs))
@@ -216,8 +230,11 @@ class Engine:
         signals = [signal for _, signal in results if signal is not None]
         signals.sort(key=lambda signal: signal.turnover, reverse=True)
         message = f"Evaluated {evaluated}/{len(pairs)} pairs: {len(signals)} signal(s)."
+        if unconfirmed:
+            message += f" {len(unconfirmed)} not confirmed by the {settings.bot_trend_confirm_minutes}m trend."
         record(db, None, "scan", message, "warning" if counts else "info",
-               candle_start=candle, evaluated=evaluated, skipped=dict(counts), signals=[s.to_dict() for s in signals])
+               candle_start=candle, evaluated=evaluated, skipped=dict(counts), signals=[s.to_dict() for s in signals],
+               unconfirmed=sorted(unconfirmed))
         log.info("%s Skipped: %s", message, dict(counts))
         return signals
 
@@ -228,7 +245,7 @@ class Engine:
         if bybit._site() == "main site" and not settings.bot_live_trading:
             raise ExchangeError("The bot does not trade on Bybit's main site until BOT_LIVE_TRADING=true is set in backend/.env.")
         connection, key, secret = self.keys(db, bot.user_id)
-        active = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(ACTIVE))).all()
+        active = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(TRACKED))).all()
         slots = settings.bot_max_positions - len(active)
         if slots <= 0:
             record(db, bot.user_id, "signal_skipped",
@@ -275,7 +292,8 @@ class Engine:
             held.add(signal.symbol)
             bot.last_error = None
             db.commit()
-            self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
+            if trade.status == "open":  # a resting limit is announced once it fills
+                self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
             db.commit()
 
     def open_one(self, db, bot, connection, key, secret, signal, margin, risk_budget) -> BotTrade | None:
@@ -331,28 +349,47 @@ class Engine:
         margin = qty * signal.price / leverage
         risk = {"budget_usdt": risk_budget, "estimated_loss_usdt": qty * unit_risk,
                 "slippage_percent": settings.bot_risk_slippage_percent}
+        limit = settings.bot_entry_order == "limit"
+        if limit and bybit._site() != "testnet":
+            raise ExchangeError("Limit entries are an experimental testnet-only option.")
         self.client.set_leverage(key, secret, signal.symbol, leverage)
         link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
-        order_id = self.client.open_market(
-            key, secret, signal.symbol, signal.side,
-            bybit.format_step(qty, rules["qty_step"]),
-            bybit.format_step(take_profit, rules["tick"]),
-            bybit.format_step(stop_loss, rules["tick"]),
-            link_id,
-        )
+        sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
+                 bybit.format_step(stop_loss, rules["tick"]))
+        entry_order = None
+        if limit:
+            order_id = self.client.open_limit(key, secret, signal.symbol, signal.side, sizes[0],
+                                              bybit.format_step(signal.price, rules["tick"]), sizes[1], sizes[2], link_id)
+            wait = max(1, settings.bot_candle_minutes)
+            entry_order = {"type": "limit", "price": signal.price,
+                           "expires_at": (self.now() + timedelta(minutes=wait)).isoformat()}
+        else:
+            order_id = self.client.open_market(key, secret, signal.symbol, signal.side, *sizes, link_id)
         trade = BotTrade(
             user_id=bot.user_id, exchange_name=connection.exchange_name, network=bybit._site(),
             symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=margin,
             entry_price=signal.price, take_profit=take_profit, stop_loss=stop_loss,
-            status="open", order_id=order_id, order_link_id=link_id, signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
+            status="pending" if limit else "open", order_id=order_id, order_link_id=link_id,
+            signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
                     "tp_floor_pct": settings.bot_min_take_profit_percent, "taker_fee_rate": fee_rate, "risk": risk,
-                    **({'exit_policy': exit_policy} if exit_policy else {})}, opened_at=self.now(),
+                    **({'exit_policy': exit_policy} if exit_policy else {}),
+                    **({'entry_order': entry_order} if entry_order else {})}, opened_at=self.now(),
         )
         db.add(trade)
         db.commit()  # Keep the accepted order recoverable if a later exchange read fails.
-        # Use Bybit's real fill price and size when the position is already visible.
+        if limit:
+            record(db, bot.user_id, "order_placed",
+                   f"Limit {'long' if signal.side == 'Buy' else 'short'} {signal.symbol} at {signal.price:g}, "
+                   f"waiting up to {max(1, settings.bot_candle_minutes)} min for a fill.",
+                   trade_id=trade.id, order_id=order_id, qty=qty, signal=signal.to_dict())
+            return trade
+        self.after_fill(db, bot, key, secret, trade, rules)
+        return trade
+
+    def after_fill(self, db, bot, key, secret, trade: BotTrade, rules: dict) -> None:
+        """Size the exits to Bybit's real fill, register the trail and announce the trade."""
         for position in self.client.open_positions(key, secret):
-            if position["symbol"] == signal.symbol and position["side"] == signal.side:
+            if position["symbol"] == trade.symbol and position["side"] == trade.side:
                 self.sync_fill_target(db, bot, key, secret, trade, position, rules)
         trailing = self.add_trailing_stop(db, bot, key, secret, trade, rules)
         if trailing:
@@ -360,10 +397,54 @@ class Engine:
             self.release_profit_cap(db, bot, key, secret, trade)
         db.flush()
         record(db, bot.user_id, "trade_opened",
-               f"Opened {'long' if signal.side == 'Buy' else 'short'} {signal.symbol} at {trade.entry_price:g}.",
-               trade_id=trade.id, order_id=order_id, qty=trade.qty, leverage=leverage, margin=margin,
-               take_profit=trade.take_profit, stop_loss=stop_loss, signal=signal.to_dict())
-        return trade
+               f"Opened {'long' if trade.side == 'Buy' else 'short'} {trade.symbol} at {trade.entry_price:g}.",
+               trade_id=trade.id, order_id=trade.order_id, qty=trade.qty, leverage=trade.leverage,
+               margin=trade.margin, take_profit=trade.take_profit, stop_loss=trade.stop_loss,
+               signal={k: v for k, v in (trade.signal or {}).items() if k in strategy.Signal.__dataclass_fields__})
+
+    def manage_pending(self, db, bot: Bot, key: str, secret: str, trade: BotTrade) -> None:
+        """Wait for a resting limit entry; cancel it after one signal candle.
+        A partial fill becomes a normal trade for the filled size."""
+        order = self.client.order_state(key, secret, trade.symbol, trade.order_link_id)
+        expires = datetime.fromisoformat(trade.signal["entry_order"]["expires_at"])
+        due = self.now() >= expires or bot.status == "stopping"
+        status = order["status"] if order else None
+        if status not in FINISHED_ORDER and due:
+            self.client.cancel_order(key, secret, trade.symbol, trade.order_link_id)
+            order = self.client.order_state(key, secret, trade.symbol, trade.order_link_id)
+            status = order["status"] if order else None
+        if order is None:
+            if self.now() < expires + timedelta(minutes=5):
+                return  # a brand-new order can lag in Bybit's lists
+            # No order record: trust the position itself rather than orphan a fill.
+            position = next((p for p in self.client.open_positions(key, secret)
+                             if p["symbol"] == trade.symbol and p["side"] == trade.side and p["size"] > 0), None)
+            order = {"status": "Unknown", "filled_qty": position["size"] if position else 0.0,
+                     "avg_price": position["entry_price"] if position else 0.0}
+            filled = order["filled_qty"]
+        elif status in FINISHED_ORDER:
+            filled = order["filled_qty"]
+        else:
+            return  # still resting (or partly filled) before the deadline
+        if filled <= 0:
+            record(db, bot.user_id, "order_expired",
+                   f"{trade.symbol}: limit entry at {trade.entry_price:g} did not fill; no position opened.",
+                   order_status=status, order_id=trade.order_id)
+            db.delete(trade)
+            return
+        trade.status, trade.qty, trade.opened_at = "open", filled, self.now()  # hold time starts at the fill
+        if order.get("avg_price"):
+            trade.entry_price = order["avg_price"]
+        trade.margin = trade.entry_price * trade.qty / trade.leverage
+        rules = self.instrument_rules.get(trade.symbol)
+        if rules:
+            self.after_fill(db, bot, key, secret, trade, rules)
+        else:
+            record(db, bot.user_id, "trade_opened",
+                   f"Opened {'long' if trade.side == 'Buy' else 'short'} {trade.symbol} at {trade.entry_price:g}.",
+                   trade_id=trade.id, qty=trade.qty)
+        db.commit()
+        self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
 
     def sync_fill_target(self, db, bot, key, secret, trade, position, rules):
         """Apply the entry rule's profit distance to the exchange's average fill."""
@@ -491,7 +572,7 @@ class Engine:
 
     # ---- managing open trades -----------------------------------------------------
     def manage(self, db, bot: Bot) -> None:
-        trades = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(ACTIVE))).all()
+        trades = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(TRACKED))).all()
         if not trades:
             if bot.status == "stopping":
                 bot.status, bot.stopped_at, bot.close_positions = "stopped", self.now(), False
@@ -500,6 +581,9 @@ class Engine:
         _, key, secret = self.keys(db, bot.user_id)
         positions = {p["symbol"]: p for p in self.client.open_positions(key, secret)}
         for trade in trades:
+            if trade.status == "pending":
+                self.manage_pending(db, bot, key, secret, trade)
+                continue
             position = positions.get(trade.symbol)
             if position and position["side"] == trade.side and position["size"] > 0:
                 trade.close_checks = 0
