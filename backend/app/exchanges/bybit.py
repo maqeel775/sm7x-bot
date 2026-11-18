@@ -262,13 +262,7 @@ STABLECOINS = {"USDT", "USDC", "USD"}
 
 def _spot_prices() -> dict:
     """Last price in USDT for every spot pair quoted in USDT (public, no key needed)."""
-    url = settings.bybit_base_url.rstrip("/") + "/v5/market/tickers?category=spot"
-    request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "SM7X/0.1"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            rows = json.loads(response.read()).get("result", {}).get("list") or []
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, AttributeError):
-        raise ExchangeError("Could not load Bybit prices to value the Funding balance.", 502) from None
+    rows = _public("/v5/market/tickers", {"category": "spot"}).get("list") or []
     return {row["symbol"][:-4]: _number(row.get("lastPrice")) for row in rows if str(row.get("symbol", "")).endswith("USDT")}
 
 
