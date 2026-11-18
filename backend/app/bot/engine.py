@@ -361,7 +361,7 @@ class Engine:
             order_id = self.client.open_limit(key, secret, signal.symbol, signal.side, sizes[0],
                                               bybit.format_step(signal.price, rules["tick"]), sizes[1], sizes[2], link_id)
             wait = max(1, settings.bot_candle_minutes)
-            entry_order = {"type": "limit", "price": signal.price,
+            entry_order = {"type": "limit", "time_in_force": "PostOnly", "price": signal.price,
                            "expires_at": (self.now() + timedelta(minutes=wait)).isoformat()}
         else:
             order_id = self.client.open_market(key, secret, signal.symbol, signal.side, *sizes, link_id)
@@ -391,6 +391,7 @@ class Engine:
         for position in self.client.open_positions(key, secret):
             if position["symbol"] == trade.symbol and position["side"] == trade.side:
                 self.sync_fill_target(db, bot, key, secret, trade, position, rules)
+        self.capture_entry_fees(db, key, secret, trade)
         trailing = self.add_trailing_stop(db, bot, key, secret, trade, rules)
         if trailing:
             trade.signal = {**trade.signal, "trailing": trailing}
@@ -427,9 +428,10 @@ class Engine:
         else:
             return  # still resting (or partly filled) before the deadline
         if filled <= 0:
-            record(db, bot.user_id, "order_expired",
+            record(db, bot.user_id, "order_cancelled" if not due else "order_expired",
                    f"{trade.symbol}: limit entry at {trade.entry_price:g} did not fill; no position opened.",
-                   order_status=status, order_id=trade.order_id)
+                   order_status=status, order_id=trade.order_id,
+                   reject_reason=order.get("reject_reason"), cancel_type=order.get("cancel_type"))
             db.delete(trade)
             return
         trade.status, trade.qty, trade.opened_at = "open", filled, self.now()  # hold time starts at the fill
@@ -445,6 +447,28 @@ class Engine:
                    trade_id=trade.id, qty=trade.qty)
         db.commit()
         self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
+
+    def capture_entry_fees(self, db, key, secret, trade):
+        # Keep risk estimates conservative. Actual fees are audit data, not another
+        # deduction from Bybit's already-net closedPnl.
+        if (trade.signal or {}).get("entry_fees", {}).get("complete"):
+            return
+        try:
+            fills = self.client.entry_executions(key, secret, trade.symbol, trade.order_link_id)
+        except ExchangeError as error:
+            log.warning("Entry fee lookup for trade %s failed: %s", trade.id, error.message)
+            return  # management continues; next cycle retries delayed exchange data
+        if not fills:
+            return
+        totals = {}
+        for fill in fills:
+            currency = fill["fee_currency"]
+            totals[currency] = totals.get(currency, 0.0) + fill["fee"]
+        complete = sum(f["qty"] for f in fills) >= trade.qty * (1 - 1e-8)
+        trade.signal = {**trade.signal, "entry_fees": {
+            "fills": fills, "totals": totals, "complete": complete,
+            "all_maker": all(f["is_maker"] is True for f in fills),
+        }}
 
     def sync_fill_target(self, db, bot, key, secret, trade, position, rules):
         """Apply the entry rule's profit distance to the exchange's average fill."""
@@ -584,6 +608,7 @@ class Engine:
             if trade.status == "pending":
                 self.manage_pending(db, bot, key, secret, trade)
                 continue
+            self.capture_entry_fees(db, key, secret, trade)
             position = positions.get(trade.symbol)
             if position and position["side"] == trade.side and position["size"] > 0:
                 trade.close_checks = 0

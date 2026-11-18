@@ -12,6 +12,7 @@ from app.exchanges import ExchangeError
 class RiskExitTests(unittest.TestCase):
     def open(self, side='Buy', anchor=None, limit=None, site='testnet'):
         client = Mock()
+        client.entry_executions.return_value = []
         client.taker_fee_rate.return_value = .00055
         client.open_market.return_value = 'order'
         client.open_positions.return_value = []
@@ -84,6 +85,7 @@ class RiskExitTests(unittest.TestCase):
 
     def test_existing_legacy_position_keeps_legacy_exits_after_enable(self):
         client = Mock()
+        client.entry_executions.return_value = []
         engine = Engine(client=client)
         trade = SimpleNamespace(id=1, symbol='T', side='Buy', entry_price=100,
                                 signal={'taker_fee_rate': .00055, 'floating_tp': True})

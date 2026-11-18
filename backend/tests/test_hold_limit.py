@@ -13,8 +13,9 @@ class HoldLimitTests(unittest.TestCase):
         now = datetime(2026, 11, 18, tzinfo=timezone.utc)
         trade = SimpleNamespace(id=1, symbol="TESTUSDT", side="Sell", status=status,
                                 opened_at=now-timedelta(seconds=seconds), close_checks=0,
-                                stop_loss=101, signal={})
+                                stop_loss=101, signal={}, order_link_id="test")
         client = Mock()
+        client.entry_executions.return_value = []
         client.open_positions.return_value = ([dict(symbol=trade.symbol, side="Sell", size=2,
                                                    unrealised_pnl=-1)] if present else [])
         engine = Engine(client=client, clock=lambda: now.timestamp())

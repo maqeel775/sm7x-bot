@@ -36,6 +36,7 @@ class LimitEntryEngineTests(unittest.TestCase):
         self.client.taker_fee_rate.return_value = .00055
         self.client.open_limit.return_value = 'limit-order'
         self.client.open_positions.return_value = []
+        self.client.entry_executions.return_value = []
         self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp())
         self.engine.instrument_rules = RULES
         self.engine.tg.opened_text.return_value = 'SM7X opened LONG T'
@@ -95,6 +96,17 @@ class LimitEntryEngineTests(unittest.TestCase):
         self.engine.manage_pending(db, self.bot, '', '', trade)
         self.client.cancel_order.assert_called_once()
         db.delete.assert_called_once_with(trade)
+        self.engine.tg.send.assert_not_called()
+
+    def test_postonly_rejection_releases_slot_without_open_alert(self):
+        trade = self.place()
+        self.client.order_state.return_value = dict(status='Cancelled', filled_qty=0, avg_price=0,
+                                                    reject_reason='EC_PostOnlyWillTakeLiquidity')
+        db = Mock()
+        self.engine.manage_pending(db, self.bot, '', '', trade)
+        db.delete.assert_called_once_with(trade)
+        self.client.cancel_order.assert_not_called()
+        self.client.open_market.assert_not_called()
         self.engine.tg.send.assert_not_called()
 
     def test_fill_opens_trade_registers_trail_and_restarts_hold_clock(self):

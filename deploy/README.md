@@ -123,10 +123,17 @@ tracked files on the server. Make changes locally, commit, and push to GitHub.
 request is made only for pairs that already produced a signal. Scan messages
 report how many signals the check removed. Set it to `0` to turn it off.
 
-`BOT_ENTRY_ORDER=limit` enters with a good-till-cancelled limit at the signal
+`BOT_ENTRY_ORDER=limit` enters with a PostOnly limit at the signal
 close, with TP and SL attached. If it has not filled after one signal candle
 (`BOT_CANDLE_MINUTES`), it is cancelled. A partial fill becomes a normal trade
 for the filled size. The two-hour hold limit counts from the fill. A resting
 order holds a position slot and its symbol, and stopping the bot cancels it.
 Limit entries are rejected on Bybit's main site. Set `market` to revert.
 Neither option has passed validation (see `reports/improve-research-2026-11-18.md`).
+
+PostOnly entries that would take liquidity are cancelled, with the exchange reason
+recorded in bot events. There is no market fallback. Partial fills remain managed.
+Actual entry execution IDs, maker/taker flags and fees by currency are saved in
+`BotTrade.signal.entry_fees`; incomplete data is retried while the trade is tracked.
+Closed P&L remains Bybit's net figure; recorded entry fees are not deducted twice.
+Sizing and exit targets retain conservative taker-fee estimates.

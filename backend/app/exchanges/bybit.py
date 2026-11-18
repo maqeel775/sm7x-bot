@@ -574,11 +574,10 @@ def set_trailing_stop(api_key: str, api_secret: str, symbol: str, distance: str,
 
 def open_limit(api_key: str, api_secret: str, symbol: str, side: str, qty: str, price: str,
                take_profit: str, stop_loss: str, link_id: str) -> str:
-    """Good-till-cancelled limit order with exchange-held TP and SL that apply once filled.
-    Rests as a maker order; if the price is already through the limit it fills at once."""
+    """Post-only limit with exchange-held TP/SL. Crossing orders are cancelled by Bybit."""
     result = _post("/v5/order/create", api_key, api_secret, {
         "category": "linear", "symbol": symbol, "side": side, "orderType": "Limit", "qty": qty,
-        "price": price, "timeInForce": "GTC", "positionIdx": 0, "orderLinkId": link_id,
+        "price": price, "timeInForce": "PostOnly", "positionIdx": 0, "orderLinkId": link_id,
         "takeProfit": take_profit, "stopLoss": stop_loss, "tpslMode": "Full",
         "tpOrderType": "Market", "slOrderType": "Market",
         "tpTriggerBy": settings.bot_trigger_price, "slTriggerBy": settings.bot_trigger_price,
@@ -596,8 +595,23 @@ def order_state(api_key: str, api_secret: str, symbol: str, link_id: str) -> dic
         if row.get("orderLinkId") == link_id:
             return {"status": str(row.get("orderStatus") or ""),
                     "filled_qty": _number(row.get("cumExecQty")),
-                    "avg_price": _number(row.get("avgPrice"))}
+                    "avg_price": _number(row.get("avgPrice")),
+                    "reject_reason": row.get("rejectReason"), "cancel_type": row.get("cancelType")}
     return None
+
+
+def entry_executions(api_key: str, api_secret: str, symbol: str, link_id: str) -> list[dict]:
+    """Actual entry fills, deduplicated across pages; fees are exchange-reported."""
+    rows = _pages("/v5/execution/list", api_key, api_secret,
+                  {"category": "linear", "orderLinkId": link_id, "limit": 100})
+    return list({row["execId"]: {
+        "id": row["execId"], "qty": _number(row.get("execQty")),
+        "price": _number(row.get("execPrice")), "fee": _number(row["execFee"]),
+        "fee_currency": row.get("feeCurrency") or "USDT", "is_maker": row.get("isMaker"),
+        "fee_rate": row.get("feeRate"), "time": row.get("execTime"),
+    } for row in rows if row.get("execId") and row.get("orderLinkId") == link_id
+        and row.get("symbol") == symbol and row.get("execType") == "Trade"
+        and row.get("execFee") not in (None, "")}.values())
 
 
 def cancel_order(api_key: str, api_secret: str, symbol: str, link_id: str) -> None:

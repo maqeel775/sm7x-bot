@@ -17,6 +17,7 @@ class RiskSizingTests(unittest.TestCase):
 
     def open(self, side="Buy", atr=1, minimum=0.001, step=0.001, max_qty=1000, margin=250):
         client = Mock()
+        client.entry_executions.return_value = []
         client.taker_fee_rate.return_value = .00055
         client.open_market.return_value = "test-order"
         client.open_positions.return_value = []
