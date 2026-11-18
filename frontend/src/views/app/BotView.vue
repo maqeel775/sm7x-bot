@@ -76,13 +76,13 @@ const statusText = computed(() => ({ running: 'Running', stopping: 'Stopping', s
 const statusLine = computed(() => {
   const b = bot.value
   if (!trading.hasExchange) return 'The bot needs a connected exchange before it can start.'
-  if (!b || b.status === 'stopped') return 'Start the bot when you want it to begin trading with the rules on the right.'
+  if (!b || b.status === 'stopped') return 'Start automated trading when you are ready.'
   if (b.status === 'stopping') {
     return b.close_positions
       ? 'Closing open positions, then the bot stops.'
       : 'No new trades. Open positions finish by take-profit, stop-loss or the time limit, then the bot stops.'
   }
-  return `Checking the market after every ${b.rules.candle_minutes || 1}-minute candle and trading when the rules match.`
+  return 'Monitoring the market and managing your open positions.'
 })
 // The worker scans after every candle; nothing for 12 minutes means it is not running.
 const workerQuiet = computed(() => {
@@ -100,7 +100,6 @@ const time = (v) => new Date(v).toLocaleTimeString([], { timeZone: 'UTC', hour: 
 const dateTime = (v) =>
   new Date(v).toLocaleString([], { timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC'
 const hasTimeLimit = computed(() => (bot.value?.rules.max_hold_minutes || 0) > 0)
-const hasTarget = computed(() => (bot.value?.rules.min_trades_per_day || 0) > 0)
 // Time left before the time limit closes it, or how long it has been open when there is no limit.
 function timeLeft(trade) {
   const opened = new Date(trade.opened_at).getTime()
@@ -111,48 +110,14 @@ function timeLeft(trade) {
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
 }
 
-const rules = computed(() => {
-  const r = bot.value?.rules
-  if (!r) return []
-  return [
-    ['Daily reset', '00:00 UTC. Previous days remain in Trades → History. Open positions carry over.'],
-    ['Pairs', `Top ${r.pairs} USDT perpetuals by 24h volume`],
-    ['Signal', r.strategy === 'trend_pullback'
-      ? `1h trend (EMA 50) + ${r.candle_minutes}m high-volume rejection of a 12-bar high or low`
-      : `1h trend (EMA 50) + ${r.candle_minutes || 1}m EMA 9/21 cross, RSI and volume check`],
-    ['Size', `Sized for ${r.risk_percent}% estimated equity loss at stop, including fees and ${r.risk_slippage_percent}% slippage allowance. Margin up to ${r.margin_percent}%, isolated, ${r.leverage}x`],
-    [
-      'Exits',
-      r.exit_policy === 'risk_reward_v1'
-        ? 'New testnet entries: fixed TP targets 1.5× estimated stop loss after modeled costs. Stop beyond the recent swing with ATR/percentage floors. Skip entries without target room.'
-        : (r.trailing_profit
-        ? `Trailing exit with an uncapped profit target; ${r.net_take_profit_percent}% net milestone; `
-        : `Take profit targets ${r.net_take_profit_percent}% of position value after fees + ${r.exit_cost_buffer_percent}% cost allowance; `) +
-        `stop ${r.stop_loss_atr}× ATR (at least ${r.min_stop_loss_percent ?? 0}%), ` +
-        `triggered by ${r.trigger_price === 'MarkPrice' ? 'mark price' : r.trigger_price === 'IndexPrice' ? 'index price' : 'last price'}`,
-    ],
-    [
-      'Trailing stop',
-      r.exit_policy === 'risk_reward_v1'
-        ? 'Starts after estimated net profit reaches one risk unit. Volatility-based distance; fixed TP stays active. Existing positions retain their saved rules.'
-        : r.trailing_distance_percent > 0
-        ? `After fees, cost allowance and ${r.trailing_lock_percent}% net are covered, follows the best price by ${r.trailing_distance_percent}% of entry price`
-        : 'Off',
-    ],
-    ['Time limit', r.max_hold_minutes > 0 ? `${r.max_hold_minutes / 60} hours per position` : 'None: positions close by take-profit or stop'],
-    ['Positions', `At most ${r.max_positions} open at once`],
-    ...(r.min_trades_per_day > 0 ? [['Daily target', `${r.min_trades_per_day} trades (alert if fewer)`]] : []),
-  ]
-})
 const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 'text-red-300' }
 </script>
 
 <template>
-  <div class="grid lg:grid-cols-3 gap-5 items-start">
-    <div class="lg:col-span-2 space-y-5">
+  <div class="space-y-5">
       <!-- Status and controls -->
       <section class="panel">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5 p-6 lg:p-7">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 p-5 sm:p-6">
           <div>
             <p class="flex items-center gap-2 text-xs font-semibold text-sm-muted">
               <span
@@ -168,10 +133,10 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
               </span>
             </p>
             <h2 class="mt-2 text-2xl font-extrabold tracking-tight">{{ statusText }}</h2>
-            <p class="mt-2 text-sm text-sm-muted leading-relaxed max-w-md">{{ statusLine }}</p>
+            <p class="mt-2 text-sm text-sm-muted leading-relaxed max-w-xl">{{ statusLine }}</p>
           </div>
 
-          <div class="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
             <RouterLink
               v-if="!trading.hasExchange"
               :to="{ name: 'exchanges' }"
@@ -203,17 +168,17 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                 type="button"
                 :disabled="busy"
                 class="h-11 px-5 rounded-lg border text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
-                :class="confirmClose ? 'border-red-900/60 bg-red-900/25 text-red-200' : 'border-sm-line text-sm-muted hover:text-white'"
+                :class="confirmClose ? 'border-red-900/60 bg-red-900/25 text-red-200' : 'border-red-400/20 text-red-300 hover:bg-red-400/10'"
                 @click="stopAndClose"
               >
-                {{ confirmClose ? 'Confirm: close all positions now' : 'Stop and close positions now' }}
+                {{ confirmClose ? 'Confirm: close all positions now' : 'Stop & close positions' }}
               </button>
             </template>
           </div>
         </div>
 
         <p v-if="bot && !bot.live_allowed" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-amber-300">
-          Live trading is switched off on the server. The bot runs on Bybit testnet only until BOT_LIVE_TRADING=true is set.
+          Live trading is unavailable. This bot is currently limited to Bybit testnet.
         </p>
         <p v-if="actionError" role="alert" class="px-6 py-3 border-t border-red-900/50 bg-red-900/20 text-xs font-semibold text-red-200">
           {{ actionError }}
@@ -226,116 +191,112 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           <template v-if="bot.last_scan.signals.length"> ({{ bot.last_scan.signals.join(', ') }})</template>
         </p>
         <p v-if="workerQuiet" role="alert" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-amber-300">
-          The bot worker does not seem to be running. Start it from the backend folder with: python -m app.bot
+          The bot has not reported a recent market scan. Check the server connection before starting new trades.
         </p>
         <p v-if="bot?.status === 'stopped' && trading.hasExchange" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
-          Starting switches your Bybit account to isolated margin, so each position can lose at most its own margin.
+          Starting enables automated trading on your connected Bybit account using isolated margin.
         </p>
       </section>
 
       <!-- Today -->
-      <section v-if="bot" class="panel" aria-label="Today">
-        <dl class="grid grid-cols-3">
-          <div class="px-6 py-5 border-r border-sm-line">
-            <dt class="text-xs font-semibold text-sm-muted">Trades today</dt>
-            <dd class="mt-2 text-2xl font-extrabold tabular-nums">
-              {{ bot.today.trades }}<span v-if="hasTarget" class="text-base text-sm-muted"> / {{ bot.today.target }}</span>
-            </dd>
-          </div>
-          <div class="px-6 py-5 border-r border-sm-line">
-            <dt class="text-xs font-semibold text-sm-muted">Profit today</dt>
-            <dd class="mt-2 text-2xl font-extrabold tabular-nums" :class="tone(bot.today.pnl)">{{ signed(bot.today.pnl) }}</dd>
-          </div>
-          <div class="px-6 py-5">
-            <dt class="text-xs font-semibold text-sm-muted">Open positions</dt>
-            <dd class="mt-2 text-2xl font-extrabold tabular-nums">
-              {{ bot.open_trades.length }}<span class="text-base text-sm-muted"> / {{ bot.rules.max_positions }}</span>
-            </dd>
-          </div>
-        </dl>
+      <section v-if="bot" aria-label="Today in UTC" class="grid sm:grid-cols-3 gap-3">
+        <div class="panel p-5">
+          <p class="text-xs font-semibold text-sm-muted">Trades today</p>
+          <p class="mt-2 text-3xl font-extrabold tabular-nums">{{ bot.today.trades }}</p>
+          <p class="mt-2 text-xs text-sm-muted">Entries since 00:00 UTC</p>
+        </div>
+        <div class="panel p-5">
+          <p class="text-xs font-semibold text-sm-muted">Net P&amp;L today</p>
+          <p class="mt-2 text-3xl font-extrabold tabular-nums" :class="tone(bot.today.pnl)">{{ signed(bot.today.pnl) }}</p>
+          <p class="mt-2 text-xs text-sm-muted">Realized on closed trades · UTC</p>
+        </div>
+        <div class="panel p-5">
+          <p class="text-xs font-semibold text-sm-muted">Open positions</p>
+          <p class="mt-2 text-3xl font-extrabold tabular-nums">{{ bot.open_trades.length }}</p>
+          <p class="mt-2 text-xs text-sm-muted">Currently managed by the bot</p>
+        </div>
       </section>
 
       <!-- Open positions -->
-      <section v-if="bot && bot.open_trades.length" class="panel overflow-hidden">
-        <header class="px-6 py-4 border-b border-sm-line">
-          <h2 class="text-sm font-bold">Open positions</h2>
+      <section v-if="bot" class="panel overflow-hidden">
+        <header class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-sm-line">
+          <div class="flex items-center gap-3">
+            <h2 class="text-sm font-bold">Open positions</h2>
+            <span class="rounded-md bg-sm-teal/10 px-2 py-1 text-xs font-bold text-sm-teal tabular-nums">{{ bot.open_trades.length }}</span>
+          </div>
+          <span class="text-xs text-sm-muted">Times in UTC · Refreshes every 10s</span>
         </header>
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm tabular-nums">
-            <thead class="text-xs text-sm-muted">
-              <tr class="text-left">
-                <th class="px-6 py-3 font-semibold">Pair</th>
-                <th class="px-3 py-3 font-semibold text-right">Entry</th>
-                <th class="px-3 py-3 font-semibold text-right">Take profit</th>
-                <th class="px-3 py-3 font-semibold text-right">Stop</th>
-                <th class="px-3 py-3 font-semibold text-right">Margin</th>
-                <th class="px-6 py-3 font-semibold text-right">{{ hasTimeLimit ? 'Time left' : 'Open for' }}</th>
+        <div v-if="bot.open_trades.length" class="overflow-x-auto" tabindex="0" role="region" aria-label="Open positions table">
+          <table class="w-full min-w-[980px] text-sm tabular-nums">
+            <thead class="bg-white/[0.025] text-[11px] uppercase tracking-wider text-sm-muted">
+              <tr class="text-right">
+                <th scope="col" class="px-5 py-3 text-left font-semibold">Position</th>
+                <th scope="col" class="px-4 py-3 font-semibold">Entry price</th>
+                <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Take profit</th>
+                <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Stop loss</th>
+                <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Trailing stop</th>
+                <th scope="col" class="px-4 py-3 font-semibold">Margin</th>
+                <th scope="col" class="px-5 py-3 font-semibold whitespace-nowrap">{{ hasTimeLimit ? 'Time left' : 'Open for' }}</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-sm-line border-t border-sm-line">
-              <tr v-for="trade in bot.open_trades" :key="trade.id">
-                <td class="px-6 py-3 font-semibold whitespace-nowrap">
-                  {{ trade.symbol }}
-                  <span class="ml-2 text-xs font-bold" :class="trade.side === 'Buy' ? 'text-sm-teal' : 'text-red-300'">
-                    {{ trade.side === 'Buy' ? 'Long' : 'Short' }} {{ trade.leverage }}x
-                  </span>
-                  <span v-if="trade.status === 'closing'" class="ml-2 text-xs text-amber-300">closing</span>
+            <tbody class="divide-y divide-sm-line">
+              <tr v-for="trade in bot.open_trades" :key="trade.id" class="hover:bg-white/[0.025] transition-colors">
+                <th scope="row" class="px-5 py-5 text-left font-normal whitespace-nowrap">
+                  <p class="font-bold text-white">{{ trade.symbol }}</p>
+                  <div class="mt-2 flex items-center gap-2 text-[11px]">
+                    <span class="rounded px-2 py-0.5 font-bold" :class="trade.side === 'Buy' ? 'bg-sm-teal/10 text-sm-teal' : 'bg-red-400/10 text-red-300'">{{ trade.side === 'Buy' ? 'Long' : 'Short' }} · {{ trade.leverage }}×</span>
+                    <span v-if="trade.status === 'closing'" class="text-amber-300">Closing</span>
+                  </div>
+                  <p class="mt-2 text-[11px] text-sm-muted">{{ dateTime(trade.opened_at) }}</p>
+                </th>
+                <td class="px-4 py-5 text-right whitespace-nowrap">
+                  <p class="font-medium">{{ price(trade.entry_price) }}</p>
+                  <p class="mt-2 text-[11px] text-sm-muted">Qty {{ price(trade.qty) }}</p>
                 </td>
-                <td class="px-3 py-3 text-right">{{ price(trade.entry_price) }}</td>
-                <td class="px-3 py-3 text-right text-sm-teal">
-                  {{ trade.floating_tp ? 'Trailing exit' : price(trade.take_profit) }}
-                  <span v-if="trade.floating_tp" class="block text-xs text-sm-muted">Milestone {{ price(trade.profit_milestone) }}</span>
+                <td class="px-4 py-5 text-right whitespace-nowrap">
+                  <p class="font-semibold text-sm-teal">{{ trade.floating_tp ? 'Trailing exit' : price(trade.take_profit) }}</p>
+                  <p v-if="trade.floating_tp" class="mt-2 text-[11px] text-sm-muted">Milestone {{ price(trade.profit_milestone) }}</p>
                 </td>
-                <td class="px-3 py-3 text-right text-red-300">{{ price(trade.stop_loss) }}
-                  <span v-if="trade.trailing" class="block mt-1 text-xs text-sm-muted">
-                    Trail starts {{ price(trade.trailing.active_price) }} · gap {{ price(trade.trailing.distance) }}
-                  </span>
+                <td class="px-4 py-5 text-right whitespace-nowrap font-semibold text-red-300">{{ price(trade.stop_loss) }}</td>
+                <td class="px-4 py-5 text-right whitespace-nowrap">
+                  <template v-if="trade.trailing">
+                    <p class="font-medium">{{ price(trade.trailing.active_price) }}</p>
+                    <p class="mt-2 text-[11px] text-sm-muted">Activation · Gap {{ price(trade.trailing.distance) }}</p>
+                  </template>
+                  <span v-else class="text-sm-muted">—</span>
                 </td>
-                <td class="px-3 py-3 text-right">{{ usd.format(trade.margin) }}
-                  <span v-if="trade.risk" class="block text-xs text-sm-muted">Est. stop loss {{ usd.format(trade.risk.estimated_loss_usdt) }}</span>
+                <td class="px-4 py-5 text-right whitespace-nowrap">
+                  <p class="font-medium">{{ usd.format(trade.margin) }}</p>
+                  <p v-if="trade.risk" class="mt-2 text-[11px] text-sm-muted">Est. risk {{ usd.format(trade.risk.estimated_loss_usdt) }}</p>
                 </td>
-                <td class="px-6 py-3 text-right">{{ timeLeft(trade) }}</td>
+                <td class="px-5 py-5 text-right whitespace-nowrap">
+                  <span class="inline-flex rounded-md border border-sm-line bg-white/[0.03] px-3 py-1.5 text-xs font-semibold">{{ timeLeft(trade) }}</span>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
+        <div v-else class="px-5 py-10 text-center">
+          <p class="text-sm font-semibold">No open positions</p>
+          <p class="mt-1 text-xs text-sm-muted">New bot positions will appear here.</p>
+        </div>
       </section>
 
+      <div class="grid xl:grid-cols-3 gap-5 items-start">
       <!-- Activity -->
-      <section v-if="bot" class="panel">
+      <section v-if="bot" class="panel xl:col-span-2 overflow-hidden">
         <header class="flex items-center justify-between px-6 py-4 border-b border-sm-line">
           <h2 class="text-sm font-bold">Activity</h2>
           <RouterLink :to="{ name: 'trades' }" class="text-xs font-bold text-sm-teal hover:underline">All trades</RouterLink>
         </header>
-        <ul v-if="bot.events.length" class="divide-y divide-sm-line">
-          <li v-for="event in bot.events" :key="event.id" class="flex items-start gap-4 px-6 py-3 text-sm">
-            <span class="w-24 shrink-0 text-xs text-sm-muted tabular-nums pt-0.5">{{ dateTime(event.created_at) }}</span>
+        <ul v-if="bot.events.length" class="divide-y divide-sm-line max-h-[400px] overflow-y-auto">
+          <li v-for="event in bot.events" :key="event.id" class="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-3 text-xs leading-relaxed">
+            <span class="sm:w-36 shrink-0 text-[11px] text-sm-muted tabular-nums pt-0.5">{{ dateTime(event.created_at) }}</span>
             <span :class="levelClass[event.level] || 'text-gray-300'">{{ event.message }}</span>
           </li>
         </ul>
         <p v-else class="px-6 py-10 text-center text-sm text-sm-muted">Nothing yet. Activity appears here once the bot starts.</p>
       </section>
-    </div>
-
-    <aside class="space-y-5">
-      <!-- Rules -->
-      <section class="panel">
-        <header class="px-6 py-4 border-b border-sm-line">
-          <h2 class="text-sm font-bold">Rules</h2>
-        </header>
-        <dl class="p-6 space-y-3 text-sm">
-          <div v-for="[label, value] in rules" :key="label">
-            <dt class="text-xs font-semibold text-sm-muted">{{ label }}</dt>
-            <dd class="mt-0.5">{{ value }}</dd>
-          </div>
-        </dl>
-        <p class="px-6 py-4 border-t border-sm-line text-xs text-sm-muted leading-relaxed">
-          Fixed and trailing stops are held by Bybit and work while the bot is offline.
-          <template v-if="bot?.rules?.exit_policy === 'risk_reward_v1'">New entries keep a fixed TP alongside delayed trailing. Experimental testnet rules do not guarantee profit.</template>
-          <template v-else>Trailing profit releases the fixed TP after the exchange accepts the trail.</template>
-        </p>
-      </section>
-
       <!-- Telegram -->
       <section class="panel">
         <header class="px-6 py-4 border-b border-sm-line">
@@ -345,7 +306,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           <p class="text-sm-muted leading-relaxed">A message for every trade opened and closed: pair, price and profit or loss, plus a daily summary.</p>
           <template v-if="bot && !bot.telegram.configured">
             <p class="text-xs text-amber-300 leading-relaxed">
-              Not set up on the server yet: TELEGRAM_BOT_TOKEN is empty in backend/.env.
+              Telegram alerts are not available yet.
             </p>
           </template>
           <template v-else-if="bot && bot.telegram.linked">
@@ -368,6 +329,6 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           <p v-if="telegramMessage" class="text-xs text-sm-muted leading-relaxed">{{ telegramMessage }}</p>
         </div>
       </section>
-    </aside>
+      </div>
   </div>
 </template>
