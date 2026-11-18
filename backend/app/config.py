@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     bot_max_hold_minutes: int = Field(default=120, ge=0)  # 0 disables the time limit
     bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
     bot_trailing_profit: bool = True  # allow gains past the net-profit milestone
+    # Experimental policy applies only to new testnet positions; saved per trade.
+    bot_exit_policy: Literal["legacy", "risk_reward_v1"] = "legacy"
     bot_net_take_profit_percent: float = 0.2  # percent of position notional after modeled costs
     bot_exit_cost_buffer_percent: float = 0.02  # allowance for slippage and funding, not a guarantee
     bot_trailing_lock_percent: float = 0.02  # estimated net at initial trailing stop

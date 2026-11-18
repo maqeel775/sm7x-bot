@@ -58,6 +58,7 @@ def _rules() -> dict:
         "pairs": settings.bot_universe_size, "max_positions": settings.bot_max_positions,
         "risk_percent": settings.bot_risk_percent,
         "risk_slippage_percent": settings.bot_risk_slippage_percent,
+        "exit_policy": settings.bot_exit_policy,
         "margin_percent": settings.bot_margin_percent, "leverage": settings.bot_leverage,
         "max_hold_minutes": settings.bot_max_hold_minutes, "min_trades_per_day": settings.bot_min_trades_per_day,
         "net_take_profit_percent": settings.bot_net_take_profit_percent,

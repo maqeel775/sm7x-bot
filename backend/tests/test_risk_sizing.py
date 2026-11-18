@@ -10,6 +10,11 @@ from app.config import settings
 
 
 class RiskSizingTests(unittest.TestCase):
+    def setUp(self):
+        policy = patch.object(settings, 'bot_exit_policy', 'legacy')
+        policy.start()
+        self.addCleanup(policy.stop)
+
     def open(self, side="Buy", atr=1, minimum=0.001, step=0.001, max_qty=1000, margin=250):
         client = Mock()
         client.taker_fee_rate.return_value = .00055

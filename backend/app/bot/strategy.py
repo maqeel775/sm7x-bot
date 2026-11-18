@@ -48,6 +48,8 @@ class Signal:
     trend_ema: float
     turnover: float  # 24h turnover in USDT, used to rank signals
     candle_start: int
+    structure_stop: float | None = None
+    target_limit: float | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -59,6 +61,8 @@ class Signal:
             "trend_ema": round(self.trend_ema, 8),
             "turnover": round(self.turnover, 2),
             "candle_start": self.candle_start,
+            "structure_stop": self.structure_stop,
+            "target_limit": self.target_limit,
         }
 
 

@@ -122,7 +122,9 @@ const rules = computed(() => {
     ['Size', `Sized for ${r.risk_percent}% estimated equity loss at stop, including fees and ${r.risk_slippage_percent}% slippage allowance. Margin up to ${r.margin_percent}%, isolated, ${r.leverage}x`],
     [
       'Exits',
-      (r.trailing_profit
+      r.exit_policy === 'risk_reward_v1'
+        ? 'New testnet entries: fixed TP targets 1.5× estimated stop loss after modeled costs. Stop beyond the recent swing with ATR/percentage floors. Skip entries without target room.'
+        : (r.trailing_profit
         ? `Trailing exit with an uncapped profit target; ${r.net_take_profit_percent}% net milestone; `
         : `Take profit targets ${r.net_take_profit_percent}% of position value after fees + ${r.exit_cost_buffer_percent}% cost allowance; `) +
         `stop ${r.stop_loss_atr}× ATR (at least ${r.min_stop_loss_percent ?? 0}%), ` +
@@ -130,7 +132,9 @@ const rules = computed(() => {
     ],
     [
       'Trailing stop',
-      r.trailing_distance_percent > 0
+      r.exit_policy === 'risk_reward_v1'
+        ? 'Starts after estimated net profit reaches one risk unit. Volatility-based distance; fixed TP stays active. Existing positions retain their saved rules.'
+        : r.trailing_distance_percent > 0
         ? `After fees, cost allowance and ${r.trailing_lock_percent}% net are covered, follows the best price by ${r.trailing_distance_percent}% of entry price`
         : 'Off',
     ],
@@ -325,7 +329,9 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           </div>
         </dl>
         <p class="px-6 py-4 border-t border-sm-line text-xs text-sm-muted leading-relaxed">
-          Fixed and trailing stops are held by Bybit and work while the bot is offline. Trailing profit releases the fixed TP after the exchange accepts the trail.
+          Fixed and trailing stops are held by Bybit and work while the bot is offline.
+          <template v-if="bot?.rules?.exit_policy === 'risk_reward_v1'">New entries keep a fixed TP alongside delayed trailing. Experimental testnet rules do not guarantee profit.</template>
+          <template v-else>Trailing profit releases the fixed TP after the exchange accepts the trail.</template>
         </p>
       </section>
 

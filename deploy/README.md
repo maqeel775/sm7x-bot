@@ -72,6 +72,27 @@ market close on its first management cycle after the deadline; downtime, API
 failures, or execution delays can extend this. This limits duration, not loss:
 fees and market slippage still apply. Keep this setting in `deploy/.env.backend`.
 
+`BOT_EXIT_POLICY=risk_reward_v1` enables an experimental **testnet-only** policy
+for new entries. Each trade saves its policy parameters; existing legacy trades
+keep their old exit management. This does not change the entry timeframe,
+two-position maximum, risk budget, or two-hour holding limit.
+
+The stop uses the last five closed entry candles' extreme plus 0.1 ATR, with
+existing ATR/percentage floors. Quantity shrinks for wider stops. Fixed exchange
+TP targets 1.5 times estimated stop cost after modeled fees/execution allowance.
+The preceding 20 closed hourly candles' high/low must leave room for that target
+before entry. Trailing starts at one net risk unit; distance is 0.75 ATR capped
+at half estimated unit risk, with a 0.05% floor and exchange tick rounding.
+TP is retained even when trailing registration succeeds. Actual fills can alter
+estimated risk/target; targets are recalculated without loosening the original
+SL. Execution costs, gaps and funding can exceed modeled allowances.
+
+This policy is an evaluation, not a profitable strategy claim. Set
+`BOT_EXIT_POLICY=legacy` and recreate the worker to revert **new entries**;
+already-open risk_reward_v1 trades keep their saved rules. Keep the new code
+running until those trades close: rolling the image back to code unaware of
+their saved policy could replace their exits with legacy settings.
+
 Backups are stored in `/home/ubuntu/sm7x-backups/<UTC timestamp>/`. On activation
 failure the script attempts to restore the previous app images/configuration
 and dashboard; it never automatically restores the database. Review schema

@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
-from app.bot import strategy, telegram
+from app.bot import strategy, telegram, risk_exits
 from app.bot.strategy import Candle, Rules
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
@@ -203,7 +203,10 @@ class Engine:
             if not recent or recent[-1].start != candle:
                 return "missing signal candle", None
             evaluate = strategy.trend_pullback if settings.bot_strategy == "trend_pullback" else strategy.evaluate
-            return "evaluated", evaluate(symbol, recent, hour, row["turnover"], self.rules)
+            signal = evaluate(symbol, recent, hour, row["turnover"], self.rules)
+            if settings.bot_exit_policy == 'risk_reward_v1':
+                signal = risk_exits.with_structure(signal, recent, hour)
+            return "evaluated", signal
 
         pairs = [row for row in self.universe if row["symbol"] not in self.blocked]
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -290,6 +293,25 @@ class Engine:
         # Rounded away from the entry, so neither lands on the entry price itself.
         take_profit = bybit.away_from(signal.price, take_profit, rules["tick"])
         stop_loss = bybit.away_from(signal.price, stop_loss, rules["tick"])
+        exit_policy = None
+        if settings.bot_exit_policy == 'risk_reward_v1':
+            if bybit._site() != 'testnet':
+                raise ExchangeError('risk_reward_v1 is an experimental testnet-only policy.')
+            try:
+                stop_loss = risk_exits.structural_stop(signal.side, signal.price, signal.atr,
+                    signal.structure_stop, rules['tick'], settings.bot_min_stop_loss_percent,
+                    settings.bot_stop_loss_atr)
+                exit_policy = risk_exits.policy_snapshot(signal.atr, stop_loss,
+                    settings.bot_risk_slippage_percent, settings.bot_exit_cost_buffer_percent)
+                take_profit = risk_exits.plan(signal.side, signal.price, fee_rate, rules['tick'], exit_policy)['target']
+            except ValueError as error:
+                record(db, bot.user_id, 'signal_skipped', f'{signal.symbol}: {error}', signal=signal.to_dict())
+                return None
+            if not risk_exits.has_target_room(signal.side, take_profit, signal.target_limit):
+                record(db, bot.user_id, 'signal_skipped',
+                       f'{signal.symbol}: insufficient room for fee-aware 1.5R target.',
+                       target=take_profit, target_limit=signal.target_limit, signal=signal.to_dict())
+                return None
         if stop_loss <= 0 or take_profit <= 0:
             return None
 
@@ -323,7 +345,8 @@ class Engine:
             symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=margin,
             entry_price=signal.price, take_profit=take_profit, stop_loss=stop_loss,
             status="open", order_id=order_id, order_link_id=link_id, signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
-                    "tp_floor_pct": settings.bot_min_take_profit_percent, "taker_fee_rate": fee_rate, "risk": risk}, opened_at=self.now(),
+                    "tp_floor_pct": settings.bot_min_take_profit_percent, "taker_fee_rate": fee_rate, "risk": risk,
+                    **({'exit_policy': exit_policy} if exit_policy else {})}, opened_at=self.now(),
         )
         db.add(trade)
         db.commit()  # Keep the accepted order recoverable if a later exchange read fails.
@@ -372,9 +395,15 @@ class Engine:
                                         settings.bot_exit_cost_buffer_percent)
         tick = rules["tick"]
         target = bybit.away_from(fill, raw, tick)
+        if signal.get('exit_policy'):
+            try:
+                target = risk_exits.plan(trade.side, fill, fee_rate, tick, signal['exit_policy'])['target']
+            except ValueError as error:
+                record(db, bot.user_id, 'exit_plan_failed', f'{trade.symbol}: {error}', 'warning', trade_id=trade.id)
+                return  # preserve accepted exchange SL/TP; never loosen SL after a fill
         if target <= 0:
             return
-        if settings.bot_trailing_profit and settings.bot_trailing_distance_percent > 0 and signal.get("floating_tp"):
+        if not signal.get('exit_policy') and settings.bot_trailing_profit and settings.bot_trailing_distance_percent > 0 and signal.get("floating_tp"):
             trade.take_profit = target  # reporting milestone, with the exit handled by Bybit's trail
             trade.signal = {**signal, "tp_fill": fill, "net_tp_percent": settings.bot_net_take_profit_percent}
             return
@@ -392,12 +421,18 @@ class Engine:
             record(db, bot.user_id, "tp_updated", f"{trade.symbol}: TP updated to {target:g} for average fill {fill:g}.",
                    trade_id=trade.id, previous=trade.take_profit, target=target, fill=fill)
         trade.take_profit = target
-        trade.signal = {**signal, "tp_fill": fill, "net_tp_percent": settings.bot_net_take_profit_percent}
+        net_percent = settings.bot_net_take_profit_percent
+        if signal.get('exit_policy'):
+            sign = 1 if trade.side == 'Buy' else -1
+            net_percent = (sign*(target-fill)-fee_rate*(target+fill))/fill*100
+        trade.signal = {**signal, "tp_fill": fill, "net_tp_percent": net_percent}
         trade.signal.pop("tp_error", None)
         trade.signal.pop("floating_tp", None)
 
     def release_profit_cap(self, db, bot, key, secret, trade):
         """Remove the fixed TP only after exchange trailing setup succeeded."""
+        if (trade.signal or {}).get('exit_policy'):
+            return  # risk-reward trades retain a real exchange TP alongside trailing
         if not settings.bot_trailing_profit or not (trade.signal or {}).get("trailing"):
             return
         if trade.signal.get("floating_tp"):
@@ -433,6 +468,14 @@ class Engine:
         else:
             raw = min(lock_price - distance, trade.entry_price - minimum)
         active = bybit.away_from(trade.entry_price, raw, tick)
+        if (trade.signal or {}).get('exit_policy'):
+            try:
+                plan = risk_exits.plan(trade.side, trade.entry_price, fee, tick, trade.signal['exit_policy'])
+            except ValueError:
+                return None
+            if not plan['trail_enabled']:
+                return None
+            distance, active = plan['distance'], plan['activation']
         config = {"distance": distance, "active_price": active, "entry_price": trade.entry_price}
         if (trade.signal or {}).get("trailing") == config:
             return config  # let Bybit retain its best price and trail continuously
