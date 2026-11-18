@@ -15,6 +15,34 @@ def day_bounds(day: date | None = None, now: datetime | None = None):
 
 def daily_stats(db, user_id, day=None):
     start, end = day_bounds(day)
+    return period_stats(db, user_id, start, end)
+
+
+def report_bounds(period, today, date_from=None, date_to=None):
+    """Inclusive calendar dates; SQL upper bound is the following UTC midnight."""
+    if period == 'today':
+        first = last = today
+    elif period == 'yesterday':
+        first = last = today - timedelta(days=1)
+    elif period == 'week':
+        first, last = today - timedelta(days=today.weekday()), today
+    elif period == 'last_month':
+        last = today.replace(day=1) - timedelta(days=1)
+        first = last.replace(day=1)
+    elif period == 'custom':
+        if not date_from or not date_to:
+            raise ValueError('Choose both a start and an end date.')
+        first, last = date_from, date_to
+    else:
+        raise ValueError('Choose a valid history period.')
+    if first > last:
+        raise ValueError('Start date must be on or before end date.')
+    if last > today:
+        raise ValueError('Choose today or an earlier UTC date.')
+    return day_bounds(first)[0], day_bounds(last)[1]
+
+
+def period_stats(db, user_id, start, end):
     opened = db.scalar(select(func.count()).select_from(BotTrade).where(
         BotTrade.user_id == user_id, BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
     row = db.execute(select(
@@ -27,7 +55,8 @@ def daily_stats(db, user_id, day=None):
     ).where(BotTrade.user_id == user_id, BotTrade.status == 'closed',
             BotTrade.closed_at >= start, BotTrade.closed_at < end)).one()
     closed, known, wins, losses, profit, loss, net = row
-    return dict(day=start.date().isoformat(), timezone='UTC', trades=opened,
+    return dict(day=start.date().isoformat(), date_from=start.date().isoformat(),
+                date_to=(end-timedelta(days=1)).date().isoformat(), timezone='UTC', trades=opened,
                 closed=closed, wins=wins, losses=losses, pending_pnl=closed-known,
                 profit=round(float(profit), 2), loss=round(float(loss), 2),
                 pnl=round(float(net), 2), win_rate=round(wins/known*100, 1) if known else None,

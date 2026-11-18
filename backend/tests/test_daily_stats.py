@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.models import BotTrade, ExchangeConnection
-from app.bot.statistics import daily_stats, day_bounds
-from app.routers.bot import daily_trade_history
+from app.bot.statistics import daily_stats, day_bounds, report_bounds
+from app.routers.bot import daily_trade_history, trade_report
+from fastapi import HTTPException
 from app.routers.exchanges import exchange_summary
 
 
@@ -95,6 +96,68 @@ class DailyStatsTests(unittest.TestCase):
         self.assertEqual(result['profit_today'], 3)
         self.assertEqual(result['trades_today'], 1)
         self.assertEqual(client.account_summary.call_args.args[2], int(self.start.timestamp()*1000))
+
+    def test_report_presets_follow_utc_calendar_boundaries(self):
+        cases = [
+            ('yesterday', date(2026, 1, 1), '2025-12-31', '2026-01-01'),
+            ('week', date(2026, 11, 18), '2026-11-16', '2026-11-19'),
+            ('week', date(2026, 11, 16), '2026-11-16', '2026-11-17'),
+            ('last_month', date(2026, 1, 10), '2025-12-01', '2026-01-01'),
+            ('last_month', date(2024, 3, 15), '2024-02-01', '2024-03-01'),
+        ]
+        for preset, today, first, end in cases:
+            with self.subTest(preset=preset, today=today):
+                bounds = report_bounds(preset, today)
+                self.assertEqual(tuple(x.date().isoformat() for x in bounds), (first, end))
+                self.assertTrue(all(x.tzinfo == timezone.utc for x in bounds))
+
+    def test_report_custom_range_includes_entire_end_date(self):
+        first = self.start - timedelta(days=2)
+        self.trade(first-timedelta(hours=1), first-timedelta(microseconds=1), 999)
+        a = self.trade(first-timedelta(hours=1), first, 3)
+        b = self.trade(first, self.start-timedelta(microseconds=1), -2)
+        self.trade(first, self.start, 999)
+        self.trade(first, first+timedelta(hours=1), 999, user_id=2)
+        carried = self.trade(first-timedelta(days=1))
+        with patch('app.routers.bot._today_start', return_value=self.start):
+            report = trade_report('custom', first.date(), date(2026,11,17), 25, 0, self.user, self.db)
+        self.assertEqual({t['id'] for t in report['trades']}, {a.id, b.id})
+        self.assertEqual(report['stats']['pnl'], 1)
+        self.assertEqual(report['stats']['win_rate'], 50)
+        self.assertEqual(report['stats']['date_to'], '2026-11-17')
+        self.assertEqual([t['id'] for t in report['open_trades']], [carried.id])
+
+    def test_week_report_totals_cover_all_pages_and_dates(self):
+        for i in range(30):
+            stamp = self.start-timedelta(days=i % 3)+timedelta(minutes=i)
+            self.trade(stamp, stamp+timedelta(seconds=1), 1)
+        with patch('app.routers.bot._today_start', return_value=self.start):
+            first = trade_report('week', None, None, 25, 0, self.user, self.db)
+            last = trade_report('week', None, None, 25, 25, self.user, self.db)
+        self.assertEqual((first['stats']['closed'], first['stats']['pnl']), (30, 30))
+        self.assertEqual((len(first['trades']), len(last['trades'])), (25, 5))
+        self.assertTrue(first['has_more'])
+        self.assertFalse(last['has_more'])
+        self.assertFalse({t['id'] for t in first['trades']} & {t['id'] for t in last['trades']})
+
+    def test_report_rejects_invalid_dates_and_periods(self):
+        cases = [('unknown', None, None), ('custom', None, None),
+                 ('custom', date(2026,11,18), date(2026,11,17)),
+                 ('custom', date(2026,11,18), date(2026,11,19))]
+        with patch('app.routers.bot._today_start', return_value=self.start):
+            for preset, first, last in cases:
+                with self.subTest(preset=preset, first=first, last=last):
+                    with self.assertRaises(HTTPException) as caught:
+                        trade_report(preset, first, last, 25, 0, self.user, self.db)
+                    self.assertEqual(caught.exception.status_code, 400)
+
+    def test_empty_previous_month_has_zero_totals(self):
+        self.trade(self.start, self.start+timedelta(minutes=1), 5)
+        with patch('app.routers.bot._today_start', return_value=self.start):
+            report = trade_report('last_month', None, None, 25, 0, self.user, self.db)
+        self.assertEqual((report['stats']['closed'], report['stats']['pnl']), (0, 0))
+        self.assertIsNone(report['stats']['win_rate'])
+        self.assertEqual(report['trades'], [])
 
 
 if __name__ == '__main__':

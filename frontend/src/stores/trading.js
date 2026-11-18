@@ -75,6 +75,14 @@ export const useTradingStore = defineStore('trading', {
       if (day) params.set('day', day)
       return api.get(`/trades/daily?${params}`)
     },
+    async loadTradeReport(period = 'today', dateFrom = '', dateTo = '', offset = 0) {
+      const params = new URLSearchParams({ period, offset: String(offset), limit: '25' })
+      if (period === 'custom') {
+        params.set('date_from', dateFrom)
+        params.set('date_to', dateTo)
+      }
+      return api.get(`/trades/report?${params}`)
+    },
     async linkTelegram() {
       return api.post('/telegram/link')
     },

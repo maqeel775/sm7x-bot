@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.bot import telegram
-from app.bot.statistics import day_bounds, daily_stats, history_days
+from app.bot.statistics import day_bounds, daily_stats, history_days, period_stats, report_bounds
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
 from app.database import get_db
@@ -225,6 +225,26 @@ def daily_trade_history(day: date | None = None, limit: int = Query(default=100,
                 open_trades=[_trade(t) for t in opened], trades=[_trade(t) for t in closed],
                 days=history_days(db, user.id, today), offset=offset, limit=limit,
                 has_more=offset+len(closed)<stats['closed'])
+
+
+@router.get('/trades/report')
+def trade_report(period: str = 'today', date_from: date | None = None, date_to: date | None = None,
+                 limit: int = Query(default=25, ge=1, le=200), offset: int = Query(default=0, ge=0),
+                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    today = _today_start().date()
+    try:
+        start, end = report_bounds(period, today, date_from, date_to)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    stats = period_stats(db, user.id, start, end)
+    closed = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+        BotTrade.status == 'closed', BotTrade.closed_at >= start, BotTrade.closed_at < end)
+        .order_by(BotTrade.closed_at.desc(), BotTrade.id.desc()).offset(offset).limit(limit)).all()
+    opened = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+        BotTrade.status.in_(ACTIVE)).order_by(BotTrade.opened_at)).all()
+    return dict(today=today.isoformat(), timezone='UTC', period=period, stats=stats,
+                open_trades=[_trade(t) for t in opened], trades=[_trade(t) for t in closed],
+                offset=offset, limit=limit, has_more=offset+len(closed)<stats['closed'])
 
 
 @router.post("/telegram/link")
