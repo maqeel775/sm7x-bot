@@ -68,6 +68,8 @@ class Engine:
         self.refreshed_at = 0.0
         self.last_scanned_candle: int | None = None
         self.telegram_offset = 0
+        self.telegram_poll_after = 0.0
+        self.telegram_poll_failures = 0
         self.telegram_problem: str | None = None
         # Pairs Bybit will not let this account trade (for example stock contracts that
         # need a signed agreement). Left out of scans until the worker restarts.
@@ -722,7 +724,22 @@ class Engine:
     def poll_telegram(self, db) -> None:
         if not self.tg.configured():
             return
-        for update in self.tg.updates(self.telegram_offset):
+        if self.clock() < self.telegram_poll_after:
+            return
+        try:
+            updates = self.tg.updates(self.telegram_offset)
+        except telegram.TelegramError as error:
+            self.telegram_poll_failures += 1
+            delay = min(300, 15 * 2 ** min(self.telegram_poll_failures - 1, 5))
+            self.telegram_poll_after = self.clock() + delay
+            if self.telegram_poll_failures == 1:
+                record(db, None, "telegram_unavailable", f"Telegram polling unavailable: {error}. Retrying with backoff.", "warning")
+            return
+        if self.telegram_poll_failures:
+            record(db, None, "telegram_recovered", "Telegram polling connection recovered.")
+        self.telegram_poll_failures = 0
+        self.telegram_poll_after = self.clock() + 15
+        for update in updates:
             self.telegram_offset = max(self.telegram_offset, int(update.get("update_id", 0)) + 1)
             message = update.get("message") or {}
             text = str(message.get("text") or "").strip()

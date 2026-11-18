@@ -23,7 +23,7 @@ def configured() -> bool:
     return bool(settings.telegram_bot_token.strip())
 
 
-def _call(method: str, params: dict | None = None) -> dict | list:
+def _call(method: str, params: dict | None = None, *, timeout: float = TIMEOUT_SECONDS) -> dict | list:
     token = settings.telegram_bot_token.strip()
     if not token:
         raise TelegramError("Telegram is not set up: TELEGRAM_BOT_TOKEN is empty.")
@@ -34,7 +34,7 @@ def _call(method: str, params: dict | None = None) -> dict | list:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             data = json.loads(response.read())
     except urllib.error.HTTPError as error:
         try:
@@ -63,7 +63,7 @@ def send(chat_id: str, text: str) -> None:
 
 def updates(offset: int) -> list[dict]:
     """New messages to the bot since offset (no waiting)."""
-    result = _call("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["message"]})
+    result = _call("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["message"]}, timeout=3)
     return result if isinstance(result, list) else []
 
 
