@@ -5,7 +5,7 @@ change what the worker should do and report what it has done.
 """
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -14,6 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.bot import telegram
+from app.bot.statistics import day_bounds, daily_stats, history_days
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
 from app.database import get_db
@@ -36,9 +37,7 @@ def _bot(db: Session, user: User) -> Bot:
 
 
 def _today_start() -> datetime:
-    zone = ZoneInfo(settings.bot_timezone)
-    local = datetime.now(zone)
-    return datetime.combine(local.date(), datetime.min.time(), zone).astimezone(timezone.utc)
+    return day_bounds()[0]
 
 
 def _trade(t: BotTrade) -> dict:
@@ -80,13 +79,9 @@ def _rules() -> dict:
 def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     bot = _bot(db, user)
     db.commit()
-    start = _today_start()
+    today = daily_stats(db, user.id)
     open_trades = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id, BotTrade.status.in_(ACTIVE))
                              .order_by(BotTrade.opened_at)).all()
-    trades_today = db.scalar(select(func.count()).select_from(BotTrade)
-                             .where(BotTrade.user_id == user.id, BotTrade.opened_at >= start)) or 0
-    pnl_today = db.scalar(select(func.coalesce(func.sum(BotTrade.pnl), 0.0))
-                          .where(BotTrade.user_id == user.id, BotTrade.closed_at >= start)) or 0.0
     events = db.scalars(select(BotEvent).where(BotEvent.user_id == user.id)
                         .order_by(BotEvent.id.desc()).limit(25)).all()
     link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user.id))
@@ -106,7 +101,7 @@ def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get
         "network": network,
         "live_allowed": network != "main site" or settings.bot_live_trading,
         "rules": _rules(),
-        "today": {"trades": trades_today, "target": settings.bot_min_trades_per_day, "pnl": round(float(pnl_today), 2)},
+        "today": {**today, "target": settings.bot_min_trades_per_day},
         "open_trades": [_trade(t) for t in open_trades],
         "events": [{"id": e.id, "kind": e.kind, "level": e.level, "message": e.message, "created_at": e.created_at} for e in events],
         "telegram": {
@@ -209,6 +204,27 @@ def trade_history(limit: int = Query(default=200, ge=1, le=1000),
     trades = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id)
                         .order_by(BotTrade.opened_at.desc()).limit(limit)).all()
     return [_trade(t) for t in trades]
+
+
+@router.get('/trades/daily')
+def daily_trade_history(day: date | None = None, limit: int = Query(default=100, ge=1, le=200),
+                        offset: int = Query(default=0, ge=0),
+                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    today = _today_start().date()
+    selected = day or today
+    if selected > today:
+        raise HTTPException(400, 'Choose today or an earlier UTC date.')
+    start, end = day_bounds(selected)
+    stats = daily_stats(db, user.id, selected)
+    closed = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+        BotTrade.status == 'closed', BotTrade.closed_at >= start, BotTrade.closed_at < end)
+        .order_by(BotTrade.closed_at.desc(), BotTrade.id.desc()).offset(offset).limit(limit)).all()
+    opened = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+        BotTrade.status.in_(ACTIVE)).order_by(BotTrade.opened_at)).all()
+    return dict(today=today.isoformat(), timezone='UTC', stats=stats,
+                open_trades=[_trade(t) for t in opened], trades=[_trade(t) for t in closed],
+                days=history_days(db, user.id, today), offset=offset, limit=limit,
+                has_more=offset+len(closed)<stats['closed'])
 
 
 @router.post("/telegram/link")

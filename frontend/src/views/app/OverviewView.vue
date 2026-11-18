@@ -157,12 +157,12 @@ const figures = computed(() => {
       label: 'Bot profit today',
       value: signedMoney(s.profit_today),
       valueClass: s.profit_today === null ? '' : tone(s.profit_today),
-      note: 'Bot trades closed since midnight',
+      note: 'Closed since 00:00 UTC',
     },
     {
       label: 'Bot trades today',
       value: s.trades_today === null ? '—' : String(s.trades_today),
-      note: 'Opened by the bot since midnight',
+      note: 'Opened since 00:00 UTC',
     },
   ]
 })
@@ -429,12 +429,12 @@ const figures = computed(() => {
     <!-- Recent trades -->
     <section class="panel">
       <header class="flex items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
-        <h2 class="text-sm font-bold">Recent trades</h2>
-        <RouterLink :to="{ name: 'trades' }" class="text-xs font-bold text-sm-teal hover:underline">All trades</RouterLink>
+        <h2 class="text-sm font-bold">Trade history · UTC</h2>
+        <RouterLink :to="{ name: 'trades' }" class="text-xs font-bold text-sm-teal hover:underline">Today and history</RouterLink>
       </header>
       <div class="px-6 py-10 text-center">
-        <p class="text-sm font-semibold">No trades yet</p>
-        <p class="mt-1 text-xs text-sm-muted">Trades your bot places will be listed here.</p>
+        <p class="text-sm font-semibold">Previous days stay in your history</p>
+        <p class="mt-1 text-xs text-sm-muted">Daily counters reset at 00:00 UTC. View closed trades and results by date.</p>
       </div>
     </section>
   </div>

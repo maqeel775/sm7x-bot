@@ -1,113 +1,102 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useTradingStore } from '@/stores/trading'
+import TradeTable from '@/components/app/TradeTable.vue'
 
 const trading = useTradingStore()
-const trades = ref([])
-const loading = ref(true)
+const report = ref(null)
+const mode = ref('today')
+const selectedDay = ref('')
+const page = ref(0)
+const loading = ref(false)
 const error = ref('')
+let requestId = 0
+let active = true
+let midnightTimer
 
-onMounted(async () => {
+async function refresh() {
+  const id = ++requestId
+  loading.value = true
   try {
-    trades.value = await trading.loadTrades()
+    const next = await trading.loadDailyTrades(mode.value === 'history' ? selectedDay.value : '', page.value * 100)
+    if (!active || id !== requestId) return
+    if (mode.value === 'today' && report.value && next.today !== report.value.today && page.value) {
+      page.value = 0
+      return
+    }
+    report.value = next
+    error.value = ''
   } catch (err) {
-    error.value = err.data?.detail ? err.message : 'Cannot reach the server. Is the backend running?'
+    if (active && id === requestId) error.value = err.data?.detail ? err.message : 'Could not load trades. Please retry.'
   } finally {
-    loading.value = false
+    if (active && id === requestId) loading.value = false
   }
+}
+watch([mode, selectedDay, page], refresh, { immediate: true })
+const timer = setInterval(() => { if (!loading.value) refresh() }, 15000)
+function scheduleMidnight() {
+  const now = new Date()
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+  midnightTimer = setTimeout(() => { refresh(); scheduleMidnight() }, next - now.getTime() + 100)
+}
+scheduleMidnight()
+onBeforeUnmount(() => { active = false; clearInterval(timer); clearTimeout(midnightTimer) })
+
+const yesterday = computed(() => {
+  const day = report.value?.today || new Date().toISOString().slice(0, 10)
+  return new Date(new Date(`${day}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10)
 })
-
-const closed = computed(() => trades.value.filter((t) => t.status === 'closed' && t.pnl !== null))
-const totalPnl = computed(() => closed.value.reduce((sum, t) => sum + t.pnl, 0))
-const winRate = computed(() =>
-  closed.value.length ? Math.round((closed.value.filter((t) => t.pnl > 0).length / closed.value.length) * 100) : null,
-)
-
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
-const signed = (v) => (v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + usd.format(v))
-const tone = (v) => (v > 0 ? 'text-sm-teal' : v < 0 ? 'text-red-300' : '')
-const price = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 8 }))
-const when = (v) => new Date(v).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-const reasons = {
-  take_profit: 'Take profit',
-  stop_loss: 'Stop loss',
-  time_limit: 'Time limit',
-  trailing_stop: 'Trailing stop',
-  stopped: 'Bot stopped',
-  closed_on_bybit: 'Closed on Bybit',
+function chooseMode(value) {
+  page.value = 0
+  if (value === 'history' && !selectedDay.value) selectedDay.value = report.value?.days[0]?.day || yesterday.value
+  mode.value = value
 }
-function result(t) {
-  if (t.status === 'open') return 'Open'
-  if (t.status === 'closing') return 'Closing'
-  return reasons[t.exit_reason] || 'Closed'
-}
-function held(t) {
-  if (!t.closed_at) return ''
-  const minutes = Math.round((new Date(t.closed_at) - new Date(t.opened_at)) / 60000)
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
-}
+function chooseDate(value) { selectedDay.value = value; page.value = 0 }
+const stats = computed(() => report.value?.stats)
+const signed = (v) => `${v > 0 ? '+' : ''}${Number(v || 0).toFixed(2)}`
+const cards = computed(() => !stats.value ? [] : [
+  ['Entries', stats.value.trades], ['Closed trades', stats.value.closed],
+  ['Winning P&L · USDT', signed(stats.value.profit)], ['Losing P&L · USDT', signed(stats.value.loss)],
+  ['Net P&L · USDT', signed(stats.value.pnl)], ['Win rate', stats.value.win_rate == null ? '—' : `${stats.value.win_rate}%`],
+])
 </script>
 
 <template>
   <div class="space-y-5">
-    <section v-if="closed.length" class="panel" aria-label="Totals">
-      <dl class="grid grid-cols-3">
-        <div class="px-6 py-5 border-r border-sm-line">
-          <dt class="text-xs font-semibold text-sm-muted">Closed trades</dt>
-          <dd class="mt-2 text-2xl font-extrabold tabular-nums">{{ closed.length }}</dd>
+    <p class="text-sm text-sm-muted">Daily stats reset at 00:00 UTC. Closed trades stay in History. Positions held across midnight remain open; their realized P&amp;L counts on the day they close.</p>
+    <p v-if="error" role="alert" class="text-sm text-red-200">{{ error }}</p>
+    <section class="panel overflow-hidden">
+      <header class="px-5 py-4 border-b border-sm-line"><h2 class="font-bold">Open positions · all dates</h2></header>
+      <TradeTable v-if="report?.open_trades.length" :trades="report.open_trades" />
+      <p v-else class="px-5 py-6 text-sm text-sm-muted">{{ loading && !report ? 'Loading positions…' : 'No open bot positions.' }}</p>
+    </section>
+    <section class="panel overflow-hidden">
+      <header class="flex flex-wrap items-center gap-3 px-5 py-4 border-b border-sm-line">
+        <div class="flex gap-2" aria-label="Trade period">
+          <button v-for="tab in [['today', 'Today · UTC'], ['history', 'History']]" :key="tab[0]" type="button" :aria-pressed="mode === tab[0]" class="px-4 py-2 rounded-lg text-sm font-bold border cursor-pointer" :class="mode === tab[0] ? 'border-sm-teal text-sm-teal' : 'border-sm-line text-sm-muted'" @click="chooseMode(tab[0])">{{ tab[1] }}</button>
         </div>
-        <div class="px-6 py-5 border-r border-sm-line">
-          <dt class="text-xs font-semibold text-sm-muted">Total profit</dt>
-          <dd class="mt-2 text-2xl font-extrabold tabular-nums" :class="tone(totalPnl)">{{ signed(totalPnl) }}</dd>
-        </div>
-        <div class="px-6 py-5">
-          <dt class="text-xs font-semibold text-sm-muted">Winning trades</dt>
-          <dd class="mt-2 text-2xl font-extrabold tabular-nums">{{ winRate }}%</dd>
+        <label v-if="mode === 'history'" class="text-xs text-sm-muted flex items-center gap-2">UTC date
+          <input type="date" :value="selectedDay" :max="yesterday" class="bg-black border border-sm-line rounded-lg p-2 text-white" @change="chooseDate($event.target.value || yesterday)" />
+        </label>
+        <button type="button" :disabled="loading" class="ml-auto text-sm text-sm-teal disabled:opacity-50 cursor-pointer" @click="refresh">{{ loading ? 'Updating…' : 'Refresh' }}</button>
+      </header>
+      <div v-if="mode === 'history' && report?.days.length" class="flex gap-2 flex-wrap px-5 py-3 border-b border-sm-line" aria-label="Recent history dates">
+        <button v-for="day in report.days.slice(0, 7)" :key="day.day" class="text-xs rounded-lg border px-3 py-2 cursor-pointer" :class="day.day === selectedDay ? 'border-sm-teal text-sm-teal' : 'border-sm-line text-sm-muted'" @click="chooseDate(day.day)">{{ day.day }} · {{ signed(day.pnl) }} USDT</button>
+      </div>
+      <p v-if="stats" class="px-5 pt-4 text-xs text-sm-muted">{{ stats.day }} · 00:00–24:00 UTC · Entries count by opening date; P&amp;L and closed trades count by closing date.</p>
+      <dl class="grid grid-cols-2 lg:grid-cols-3">
+        <div v-for="[label, value] in cards" :key="label" class="px-5 py-4">
+          <dt class="text-xs text-sm-muted">{{ label }}</dt><dd class="mt-1 text-xl font-bold tabular-nums">{{ value }}</dd>
         </div>
       </dl>
-    </section>
-
-    <section class="panel overflow-hidden">
-      <div v-if="trades.length" class="overflow-x-auto">
-        <table class="w-full text-sm tabular-nums">
-          <thead>
-            <tr class="border-b border-sm-line text-left text-xs text-sm-muted">
-              <th scope="col" class="px-6 py-3 font-semibold whitespace-nowrap">Opened</th>
-              <th scope="col" class="px-3 py-3 font-semibold">Pair</th>
-              <th scope="col" class="px-3 py-3 font-semibold text-right">Size</th>
-              <th scope="col" class="px-3 py-3 font-semibold text-right">Entry</th>
-              <th scope="col" class="px-3 py-3 font-semibold text-right">Exit</th>
-              <th scope="col" class="px-3 py-3 font-semibold">Result</th>
-              <th scope="col" class="px-6 py-3 font-semibold text-right">Profit</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-sm-line">
-            <tr v-for="t in trades" :key="t.id">
-              <td class="px-6 py-3 whitespace-nowrap text-sm-muted">{{ when(t.opened_at) }}</td>
-              <td class="px-3 py-3 font-semibold whitespace-nowrap">
-                {{ t.symbol }}
-                <span class="ml-1 text-xs font-bold" :class="t.side === 'Buy' ? 'text-sm-teal' : 'text-red-300'">
-                  {{ t.side === 'Buy' ? 'Long' : 'Short' }} {{ t.leverage }}x
-                </span>
-              </td>
-              <td class="px-3 py-3 text-right">{{ t.qty }}</td>
-              <td class="px-3 py-3 text-right">{{ price(t.entry_price) }}</td>
-              <td class="px-3 py-3 text-right">{{ price(t.exit_price) }}</td>
-              <td class="px-3 py-3 whitespace-nowrap">
-                {{ result(t) }}<span v-if="held(t)" class="text-xs text-sm-muted"> · {{ held(t) }}</span>
-              </td>
-              <td class="px-6 py-3 text-right font-semibold" :class="tone(t.pnl)">{{ signed(t.pnl) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <p v-else-if="loading" class="px-6 py-14 text-center text-sm text-sm-muted">Loading trades</p>
-      <p v-else-if="error" role="alert" class="px-6 py-14 text-center text-sm text-red-200">{{ error }}</p>
-      <div v-else class="px-6 py-14 text-center">
-        <p class="text-sm font-semibold">No trades yet</p>
-        <p class="mt-1 text-xs text-sm-muted">Every trade your bot opens and closes will be listed here.</p>
-      </div>
+      <p v-if="stats?.pending_pnl" class="px-5 pb-3 text-xs text-amber-300">P&amp;L is pending for {{ stats.pending_pnl }} closed trade(s); totals include known results.</p>
+      <TradeTable v-if="report?.trades.length" :trades="report.trades" />
+      <p v-else class="px-5 py-10 text-center text-sm text-sm-muted">{{ loading ? 'Loading trades…' : 'No closed trades for this UTC date.' }}</p>
+      <footer v-if="page || report?.has_more" class="px-5 py-4 border-t border-sm-line flex justify-between items-center text-sm">
+        <button :disabled="page === 0 || loading" class="text-sm-teal disabled:opacity-40 cursor-pointer" @click="page--">Previous</button>
+        <span class="text-sm-muted">Page {{ page + 1 }}</span>
+        <button :disabled="!report?.has_more || loading" class="text-sm-teal disabled:opacity-40 cursor-pointer" @click="page++">Next</button>
+      </footer>
     </section>
   </div>
 </template>

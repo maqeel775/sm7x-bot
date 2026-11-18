@@ -25,6 +25,16 @@ The worker profile prevents accidental worker startup during preparation.
 Registration is disabled by the production proxy; existing accounts are migrated.
 No database, API, or worker ports are published to the internet.
 
+Daily reporting uses **00:00 UTC** (`BOT_TIMEZONE=UTC`, required). The host is
+UTC with NTP synchronization. Overview, Bot, daily summaries and Trades share
+the UTC calendar day; old clients' local-midnight query parameters are ignored.
+Stats reset by querying a new date window, without deleting or editing trades.
+Entries count on their opening date; realized P&L counts on the closing date.
+Open positions carry across midnight and remain managed normally. Trades has
+Today and date-wise History views with complete daily totals and paged records.
+On deployment from the former Asia/Karachi setting, save the old environment
+and replace BOT_TIMEZONE before restarting both API and worker.
+
 Deployed on 2026-11-17 at https://92.5.3.130 (Oracle ephemeral public IP).
 The existing account and encrypted exchange connection were migrated. The cloud
 worker runs on Bybit testnet; live-money trading remains disabled. Local bot

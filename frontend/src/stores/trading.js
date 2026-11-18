@@ -42,10 +42,9 @@ export const useTradingStore = defineStore('trading', {
       }
       return saved
     },
-    // Asks the exchange for live figures. "Today" starts at the user's local midnight.
+    // The server defines "today" from 00:00 UTC, independent of browser location.
     async loadSummary(id) {
-      const dayStart = new Date().setHours(0, 0, 0, 0)
-      const summary = await api.get(`/exchanges/${id}/summary?day_start=${dayStart}`)
+      const summary = await api.get(`/exchanges/${id}/summary`)
       this.summaries = { ...this.summaries, [id]: summary }
       return summary
     },
@@ -70,6 +69,11 @@ export const useTradingStore = defineStore('trading', {
     },
     async loadTrades() {
       return (await api.get('/trades')) || []
+    },
+    async loadDailyTrades(day = '', offset = 0) {
+      const params = new URLSearchParams({ offset: String(offset), limit: '100' })
+      if (day) params.set('day', day)
+      return api.get(`/trades/daily?${params}`)
     },
     async linkTelegram() {
       return api.post('/telegram/link')

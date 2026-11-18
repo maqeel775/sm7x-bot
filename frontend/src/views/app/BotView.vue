@@ -96,9 +96,9 @@ const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' 
 const signed = (v) => (v > 0 ? '+' : '') + usd.format(v)
 const tone = (v) => (v > 0 ? 'text-sm-teal' : v < 0 ? 'text-red-300' : 'text-white')
 const price = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 8 }))
-const time = (v) => new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const time = (v) => new Date(v).toLocaleTimeString([], { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }) + ' UTC'
 const dateTime = (v) =>
-  new Date(v).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  new Date(v).toLocaleString([], { timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC'
 const hasTimeLimit = computed(() => (bot.value?.rules.max_hold_minutes || 0) > 0)
 const hasTarget = computed(() => (bot.value?.rules.min_trades_per_day || 0) > 0)
 // Time left before the time limit closes it, or how long it has been open when there is no limit.
@@ -115,6 +115,7 @@ const rules = computed(() => {
   const r = bot.value?.rules
   if (!r) return []
   return [
+    ['Daily reset', '00:00 UTC. Previous days remain in Trades → History. Open positions carry over.'],
     ['Pairs', `Top ${r.pairs} USDT perpetuals by 24h volume`],
     ['Signal', r.strategy === 'trend_pullback'
       ? `1h trend (EMA 50) + ${r.candle_minutes}m high-volume rejection of a 12-bar high or low`

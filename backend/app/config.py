@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     # Bot (see app/bot). Every rule number can be changed here without new code.
     # Must be true before the bot will trade on Bybit's main site (real money).
     bot_live_trading: bool = False
-    bot_timezone: str = "Asia/Karachi"  # when "today" starts, for counts and summaries
+    bot_timezone: Literal["UTC"] = "UTC"  # all daily reporting rolls over at 00:00 UTC
     bot_universe_size: int = 50  # top USDT perpetuals by 24h volume
     bot_max_positions: int = 2
     bot_margin_percent: float = 5.0  # maximum share of equity as margin per position

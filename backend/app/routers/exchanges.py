@@ -1,8 +1,8 @@
 """Exchange routes: list, connect (save and verify an API key), account summary, disconnect."""
 
 import logging
-import time
 from datetime import datetime, timezone
+from app.bot.statistics import day_bounds, daily_stats
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, func, select
@@ -104,14 +104,13 @@ def connect_exchange(
 @router.get("/{connection_id}/summary")
 def exchange_summary(
     connection_id: int,
-    day_start: int | None = Query(default=None, description="Start of the user's day, ms since epoch"),
+    day_start: int | None = Query(default=None, description="Legacy parameter; ignored. Daily stats use 00:00 UTC."),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Live figures from the exchange: account, balance, positions, today's profit and trades.
 
-    day_start is the user's local midnight, so "today" matches their clock. It is
-    limited to the last 48 hours; without it the last 24 hours are used.
+    The server defines today as the UTC calendar day, regardless of browser time.
     """
     connection = db.scalar(
         select(ExchangeConnection).where(
@@ -125,10 +124,9 @@ def exchange_summary(
     if client is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{connection.exchange_name} is not available yet.")
 
-    now_ms = int(time.time() * 1000)
-    day_ms = 24 * 60 * 60 * 1000
-    if day_start is None or not (now_ms - 2 * day_ms <= day_start <= now_ms):
-        day_start = now_ms - day_ms
+    # The server owns the UTC day. Ignore old clients' local-midnight parameter.
+    start, _ = day_bounds()
+    day_start = int(start.timestamp()*1000)
 
     try:
         api_key = decrypt(connection.api_key_encrypted)
@@ -148,7 +146,6 @@ def exchange_summary(
         # A failed live read is reported as a gateway problem (502); the message says
         # whether the key or Bybit is at fault.
         raise HTTPException(error.status if error.status >= 500 else 502, error.message) from None
-    since = datetime.fromtimestamp(day_start / 1000, timezone.utc)
     bot_open = db.scalars(select(BotTrade).where(
         BotTrade.user_id == user.id, BotTrade.status.in_(("open", "closing")))).all()
     mine = {(t.symbol, t.side) for t in bot_open}
@@ -157,10 +154,10 @@ def exchange_summary(
         summary["unrealised_pnl"] = round(sum(p["unrealised_pnl"] for p in summary["positions"]), 2)
     else:
         summary["unrealised_pnl"] = None
-    summary["trades_today"] = db.scalar(select(func.count()).select_from(BotTrade).where(
-        BotTrade.user_id == user.id, BotTrade.opened_at >= since)) or 0
-    summary["profit_today"] = round(float(db.scalar(select(func.coalesce(func.sum(BotTrade.pnl), 0.0)).where(
-        BotTrade.user_id == user.id, BotTrade.closed_at >= since)) or 0.0), 2)
+    today = daily_stats(db, user.id)
+    summary['today'] = today
+    summary["trades_today"] = today['trades']
+    summary["profit_today"] = today['pnl']
     summary["figures_cover"] = "bot"
     summary["connection_id"] = connection.id
     return summary
