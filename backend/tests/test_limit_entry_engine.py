@@ -34,6 +34,7 @@ class LimitEntryEngineTests(unittest.TestCase):
     def setUp(self):
         self.client = Mock()
         self.client.taker_fee_rate.return_value = .00055
+        self.client.entry_quote.return_value = {'bid': 99.9, 'ask': 100.1}
         self.client.open_limit.return_value = 'limit-order'
         self.client.open_positions.return_value = []
         self.client.entry_executions.return_value = []
@@ -69,6 +70,15 @@ class LimitEntryEngineTests(unittest.TestCase):
         self.client.open_market.assert_not_called()
         self.client.set_trailing_stop.assert_not_called()
         self.assertEqual(trade.signal['entry_order']['expires_at'], (NOW + timedelta(minutes=3)).isoformat())
+
+    def test_quote_observes_without_repricing_or_blocking(self):
+        trade = self.place()
+        self.assertEqual(trade.signal['entry_order']['quote']['bid'], 99.9)
+        self.assertEqual(self.client.open_limit.call_args.args[5], '100.00')
+        self.client.entry_quote.side_effect = ExchangeError('quote timed out')
+        trade = self.place()
+        self.assertEqual(trade.signal['entry_order']['quote'], {'error': 'quote timed out'})
+        self.assertEqual(trade.status, 'pending')
 
     def test_limit_entries_are_rejected_on_mainnet(self):
         with patch('app.exchanges.bybit._site', return_value='main site'), \

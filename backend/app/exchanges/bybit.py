@@ -8,6 +8,7 @@ hex in X-BAPI-SIGN.
 import hashlib
 import hmac
 import json
+import math
 import time
 import urllib.error
 import urllib.parse
@@ -97,17 +98,17 @@ def _request(method: str, path: str, api_key: str, api_secret: str, params: dict
     return _send(urllib.request.Request(url, data=data, method=method, headers=headers))
 
 
-def _public(path: str, params: dict | None = None) -> dict:
+def _public(path: str, params: dict | None = None, *, timeout=TIMEOUT_SECONDS) -> dict:
     """An unsigned GET for public market data (prices, candles, instruments)."""
     query = urllib.parse.urlencode(params or {})
     url = settings.bybit_base_url.rstrip("/") + path + (f"?{query}" if query else "")
-    return _send(urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "SM7X/0.1"}))
+    return _send(urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "SM7X/0.1"}), timeout=timeout)
 
 
-def _send(request: urllib.request.Request) -> dict:
+def _send(request: urllib.request.Request, *, timeout=TIMEOUT_SECONDS) -> dict:
     http_status = 200
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read()
     except urllib.error.HTTPError as error:
         http_status = error.code
@@ -262,7 +263,7 @@ def _spot_prices() -> dict:
     url = settings.bybit_base_url.rstrip("/") + "/v5/market/tickers?category=spot"
     request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "SM7X/0.1"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             rows = json.loads(response.read()).get("result", {}).get("list") or []
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, AttributeError):
         raise ExchangeError("Could not load Bybit prices to value the Funding balance.", 502) from None
@@ -570,6 +571,19 @@ def set_trailing_stop(api_key: str, api_secret: str, symbol: str, distance: str,
     except ExchangeError as error:
         if error.code != 34040:  # "not modified": already set the same way
             raise
+
+
+def entry_quote(symbol: str) -> dict:
+    """Capture the top of the testnet order book immediately before submission."""
+    book = _public("/v5/market/orderbook", {"category": "linear", "symbol": symbol, "limit": 1}, timeout=1)
+    try:
+        bid, ask = float(book["b"][0][0]), float(book["a"][0][0])
+        ts = int(book["ts"])
+        if book.get("s") != symbol or not 0 < bid < ask or not math.isfinite(ask) or ts <= 0:
+            raise ValueError
+    except (ValueError, TypeError, IndexError, KeyError, OverflowError):
+        raise ExchangeError("Invalid top-of-book snapshot.") from None
+    return {"bid": bid, "ask": ask, "exchange_ms": ts, "received_ms": time.time_ns() // 1_000_000}
 
 
 def open_limit(api_key: str, api_secret: str, symbol: str, side: str, qty: str, price: str,

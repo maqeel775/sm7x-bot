@@ -360,10 +360,14 @@ class Engine:
                  bybit.format_step(stop_loss, rules["tick"]))
         entry_order = None
         if limit:
+            try:
+                quote = self.client.entry_quote(signal.symbol)
+            except ExchangeError as error:
+                quote = {"error": error.message}
             order_id = self.client.open_limit(key, secret, signal.symbol, signal.side, sizes[0],
                                               bybit.format_step(signal.price, rules["tick"]), sizes[1], sizes[2], link_id)
             wait = max(1, settings.bot_candle_minutes)
-            entry_order = {"type": "limit", "time_in_force": "PostOnly", "price": signal.price,
+            entry_order = {"quote": quote, "type": "limit", "time_in_force": "PostOnly", "price": signal.price,
                            "expires_at": (self.now() + timedelta(minutes=wait)).isoformat()}
         else:
             order_id = self.client.open_market(key, secret, signal.symbol, signal.side, *sizes, link_id)
@@ -383,7 +387,7 @@ class Engine:
             record(db, bot.user_id, "order_placed",
                    f"Limit {'long' if signal.side == 'Buy' else 'short'} {signal.symbol} at {signal.price:g}, "
                    f"waiting up to {max(1, settings.bot_candle_minutes)} min for a fill.",
-                   trade_id=trade.id, order_id=order_id, qty=qty, signal=signal.to_dict())
+                   trade_id=trade.id, order_id=order_id, qty=qty, signal=signal.to_dict(), quote=quote)
             return trade
         self.after_fill(db, bot, key, secret, trade, rules)
         return trade
