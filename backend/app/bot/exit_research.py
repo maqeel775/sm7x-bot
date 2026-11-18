@@ -98,55 +98,80 @@ def minute_exit(p, bar, intrabar='adverse'):
 
 
 def replay(data, start, end, candidate, slip, intrabar='adverse',
-           max_hold_minutes=120, breakout_cooldown_minutes=15):
-    if max_hold_minutes <= 0 or breakout_cooldown_minutes < 0:
-        raise ValueError('Hold limit must be positive and cooldown nonnegative')
-    positions, closed, cooldown = {}, [], {}
-    hold_minutes, time_exits = [], 0
+           max_hold_minutes=120, breakout_cooldown_minutes=15,
+           limit_wait_minutes=0, entry_fee=FEE):
+    """limit_wait_minutes > 0 enters with a resting limit at the signal close
+    (maker, no entry slippage) that fills only if price later trades strictly
+    through it before expiry; otherwise entry is at the next minute open."""
+    if max_hold_minutes <= 0 or breakout_cooldown_minutes < 0 or limit_wait_minutes < 0:
+        raise ValueError('Hold limit must be positive; cooldown and limit wait nonnegative')
+    positions, pending, closed, cooldown = {}, {}, [], {}
+    hold_minutes, time_exits, expired = [], 0, 0
     equity, peak, drawdown = 5000., 5000., 0.
+    signal_key = ('risk_reward' if candidate == 'cross_risk_reward_v1' else
+                  'breakout' if candidate.startswith('breakout') else 'cross')
+
+    def open_position(signal, entry, t):
+        side, risk = signal[:2]
+        rr_plan = None
+        if candidate == 'cross_risk_reward_v1':
+            _, atr, anchor, limit = signal
+            direction = 'Buy' if side == 1 else 'Sell'
+            try:
+                stop = risk_exits.structural_stop(direction, entry, atr, anchor, 1e-8)
+                policy = risk_exits.policy_snapshot(atr, stop, .15, .02)
+                rr_plan = risk_exits.plan(direction, entry, FEE, 1e-8, policy)
+            except ValueError:
+                return None
+            if not risk_exits.has_target_room(direction, rr_plan['target'], limit):
+                return None
+            risk = abs(entry-stop)
+        qty = min(2.5/stop_loss_cost(entry, entry-side*risk, FEE, .15), 1250/entry)
+        p = dict(side=side, entry=entry, qty=qty, stop=side*entry-risk,
+                 target=None, activation=None, distance=0., active=False,
+                 time=t, funding=0.)
+        if rr_plan:
+            p.update(target=side*rr_plan['target'], distance=rr_plan['distance'],
+                     activation=side*rr_plan['activation'] if rr_plan['trail_enabled'] else None)
+        elif candidate == 'cross_tight_trail':
+            p['distance'] = entry*.0005
+            lock = net_profit_price('Buy' if side == 1 else 'Sell', entry, FEE, .02, .02)
+            p['activation'] = side*lock+p['distance']
+        else:
+            p['target'] = side*entry+1.5*risk
+            if candidate == 'cross_delayed_trail':
+                p['activation'], p['distance'] = side*entry+risk, .5*risk
+        return p
+
     for t in range(start, end, MINUTE):
         for s, p in positions.items():
             d = data[s]
             p['funding'] -= p['side']*p['qty']*d['rows'][t][1]*d['rates'].get(t, 0)
-        # Signals use only candles closed by t; entries at the next minute open.
+        # Signals use only candles closed by t.
         for s in SYMBOLS:
-            d = data[s]
-            signal_key = ('risk_reward' if candidate == 'cross_risk_reward_v1' else
-                          'breakout' if candidate.startswith('breakout') else 'cross')
-            signals = d[signal_key]
-            if t not in signals or s in positions or len(positions) >= 2 or t < cooldown.get(s, 0):
+            signals = data[s][signal_key]
+            if (t not in signals or s in positions or s in pending
+                    or len(positions)+len(pending) >= 2 or t < cooldown.get(s, 0)):
                 continue
-            side, risk = signals[t][:2]
-            entry = d['rows'][t][1]*(1+side*slip)
-            rr_plan = None
-            if candidate == 'cross_risk_reward_v1':
-                _, atr, anchor, limit = signals[t]
-                direction = 'Buy' if side == 1 else 'Sell'
-                try:
-                    stop = risk_exits.structural_stop(direction, entry, atr, anchor, 1e-8)
-                    policy = risk_exits.policy_snapshot(atr, stop, .15, .02)
-                    rr_plan = risk_exits.plan(direction, entry, FEE, 1e-8, policy)
-                except ValueError:
-                    continue
-                if not risk_exits.has_target_room(direction, rr_plan['target'], limit):
-                    continue
-                risk = abs(entry-stop)
-            qty = min(2.5/stop_loss_cost(entry, entry-side*risk, FEE, .15), 1250/entry)
-            p = dict(side=side, entry=entry, qty=qty, stop=side*entry-risk,
-                     target=None, activation=None, distance=0., active=False,
-                     time=t, funding=0.)
-            if rr_plan:
-                p.update(target=side*rr_plan['target'], distance=rr_plan['distance'],
-                         activation=side*rr_plan['activation'] if rr_plan['trail_enabled'] else None)
-            elif candidate == 'cross_tight_trail':
-                p['distance'] = entry*.0005
-                lock = net_profit_price('Buy' if side == 1 else 'Sell', entry, FEE, .02, .02)
-                p['activation'] = side*lock+p['distance']
+            if limit_wait_minutes:
+                pending[s] = dict(signal=signals[t], price=data[s]['rows'][t-MINUTE][4],
+                                  expires=t+limit_wait_minutes*MINUTE)
             else:
-                p['target'] = side*entry+1.5*risk
-                if candidate == 'cross_delayed_trail':
-                    p['activation'], p['distance'] = side*entry+risk, .5*risk
-            positions[s] = p
+                p = open_position(signals[t], data[s]['rows'][t][1]*(1+signals[t][0]*slip), t)
+                if p:
+                    positions[s] = p
+        for s, order in list(pending.items()):
+            _, _, high, low, _, _ = data[s]['rows'][t]
+            side, price = order['signal'][0], order['price']
+            # Strictly through the price: a touch alone does not prove a queue fill.
+            if (side == 1 and low < price) or (side == -1 and high > price):
+                del pending[s]
+                p = open_position(order['signal'], price, t)
+                if p:
+                    positions[s] = p  # same-minute exits are then checked adversely
+            elif t+MINUTE >= order['expires']:
+                del pending[s]
+                expired += 1
         for s, p in list(positions.items()):
             bar = data[s]['rows'][t]
             # Time barrier fires at the open, not after another minute's range.
@@ -161,24 +186,27 @@ def replay(data, start, end, candidate, slip, intrabar='adverse',
             if x is None:
                 continue
             price = p['side']*x*(1-p['side']*slip)
-            pnl = p['qty']*(p['side']*(price-p['entry'])-FEE*(price+p['entry']))+p['funding']
+            pnl = p['qty']*(p['side']*(price-p['entry'])-FEE*price-entry_fee*p['entry'])+p['funding']
             closed.append(pnl)
             hold_minutes.append((t-p['time'])/MINUTE)
             equity += pnl
             del positions[s]
             cooldown[s] = t+breakout_cooldown_minutes*MINUTE if candidate.startswith('breakout') else t+MINUTE
         marked = equity + sum(p['qty']*(p['side']*(data[s]['rows'][t][4]-p['entry'])
-                             - FEE*(p['entry']+data[s]['rows'][t][4]))+p['funding']
+                             - entry_fee*p['entry']-FEE*data[s]['rows'][t][4])+p['funding']
                              for s, p in positions.items())
         peak, drawdown = max(peak, marked), max(drawdown, peak-marked)
     wins, losses = [x for x in closed if x>0], [x for x in closed if x<=0]
-    return dict(trades=len(closed), win_rate=round(100*len(wins)/len(closed), 2) if closed else 0,
-                net=round(sum(closed), 4), avg_win=round(mean(wins), 4) if wins else 0,
-                avg_loss=round(mean(losses), 4) if losses else 0,
-                profit_factor=round(sum(wins)/-sum(losses), 3) if sum(losses) else None,
-                max_marked_drawdown=round(drawdown, 4), time_exits=time_exits,
-                avg_hold_minutes=round(mean(hold_minutes), 2) if hold_minutes else 0,
-                expectancy=round(mean(closed), 4) if closed else 0)
+    result = dict(trades=len(closed), win_rate=round(100*len(wins)/len(closed), 2) if closed else 0,
+                  net=round(sum(closed), 4), avg_win=round(mean(wins), 4) if wins else 0,
+                  avg_loss=round(mean(losses), 4) if losses else 0,
+                  profit_factor=round(sum(wins)/-sum(losses), 3) if sum(losses) else None,
+                  max_marked_drawdown=round(drawdown, 4), time_exits=time_exits,
+                  avg_hold_minutes=round(mean(hold_minutes), 2) if hold_minutes else 0,
+                  expectancy=round(mean(closed), 4) if closed else 0)
+    if limit_wait_minutes:
+        result['unfilled_limits'] = expired
+    return result
 
 
 def main():
