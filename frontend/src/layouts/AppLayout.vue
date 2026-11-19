@@ -174,15 +174,14 @@ async function logout() {
   pointer-events: none;
   right: 0;
   bottom: 0;
-  width: min(calc(100vw - 16rem), 1100px);
-  height: min(56vh, 560px);
-  background: url('@/assets/earth-starlight.webp') center 65% / 100% auto no-repeat;
-  mask-image: linear-gradient(to right, transparent, black 24%), linear-gradient(to bottom, transparent, black 28%);
-  mask-composite: intersect;
-  opacity: .56;
+  width: min(80vw, 540px);
+  aspect-ratio: 1080 / 390;
+  background: url("@/assets/earth-brand-horizon.webp") bottom right / contain no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 30%);
+  opacity: .72;
 }
-@media (max-width: 1023px) {
-  .dashboard-canvas::before { width: 100%; height: 42vh; opacity: .42; }
+@media (max-width: 700px) {
+  .dashboard-canvas::before { width: 90vw; opacity: .48; }
 }
 @media print { .dashboard-canvas::before { display: none; } }
 </style>
