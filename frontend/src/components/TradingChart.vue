@@ -59,17 +59,10 @@ onMounted(async () => {
       class="pointer-events-none absolute inset-0 grid place-items-center mix-blend-lighten select-none"
       aria-hidden="true"
     >
-      <div class="flex items-center gap-3.5">
-        <div class="grid grid-cols-3 gap-1 w-[52px] h-[52px]">
-          <span
-            v-for="n in 9"
-            :key="n"
-            class="rounded-[2px]"
-            :class="n % 2 === 1 ? 'bg-[#0f5f48]' : 'bg-[#3a423e]'"
-          ></span>
-        </div>
-        <span class="text-[64px] font-serif font-black tracking-widest leading-none text-[#3a423e]">
-          SM<span class="text-[#0f5f48]">7X</span>
+      <div class="flex items-center gap-3.5 opacity-25">
+        <img src="@/assets/brand.svg" width="52" height="52" alt="" />
+        <span class="text-[64px] font-semibold tracking-[1px] leading-none text-[#eaf6f4]" style="font-family: Fraunces, serif">
+          SM<span class="text-[#2dd4bf]">7</span>X
         </span>
       </div>
     </div>
