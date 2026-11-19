@@ -175,8 +175,8 @@ class Engine:
         last_hour = (now_ms - GRACE_MS) // HOUR_MS * HOUR_MS - HOUR_MS
 
         if settings.bot_strategy == "perp_spot_reference":
-            if bybit._site() != "testnet":
-                raise ExchangeError("Spot-reference strategy requires testnet.")
+            if bybit._site() == "main site":
+                raise ExchangeError("Spot-reference strategy runs on testnet or demo trading only.")
             spot, perps = self.client.quote_maps()
             signals = []
             candle_errors = {}
@@ -359,8 +359,8 @@ class Engine:
         stop_loss = bybit.away_from(signal.price, stop_loss, rules["tick"])
         exit_policy = None
         if settings.bot_exit_policy in risk_exits.VERSIONS:
-            if bybit._site() != 'testnet':
-                raise ExchangeError(f'{settings.bot_exit_policy} is an experimental testnet-only policy.')
+            if bybit._site() == 'main site':
+                raise ExchangeError(f'{settings.bot_exit_policy} is experimental: testnet or demo trading only.')
             try:
                 stop_loss = risk_exits.structural_stop(signal.side, signal.price, signal.atr,
                     signal.structure_stop, rules['tick'], settings.bot_min_stop_loss_percent,
@@ -406,8 +406,8 @@ class Engine:
         risk = {"budget_usdt": risk_budget, "estimated_loss_usdt": qty * unit_risk,
                 "slippage_percent": settings.bot_risk_slippage_percent}
         limit = settings.bot_entry_order == "limit"
-        if limit and bybit._site() != "testnet":
-            raise ExchangeError("Limit entries are an experimental testnet-only option.")
+        if limit and bybit._site() == "main site":
+            raise ExchangeError("Limit entries are experimental: testnet or demo trading only.")
         self.client.set_leverage(key, secret, signal.symbol, leverage)
         link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
         sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),

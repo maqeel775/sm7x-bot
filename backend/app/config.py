@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     # Bybit main site. Use https://api-testnet.bybit.com for testnet keys,
     # or https://api-demo.bybit.com for demo trading keys.
     bybit_base_url: str = "https://api.bybit.com"
+    # Demo trading cannot query fee rates; this standard taker rate is used instead.
+    bybit_demo_taker_fee: float = Field(default=0.00055, ge=0, lt=0.01)
     # Overview balance: False shows the Funding account (local/testing),
     # True shows the Unified Trading account (live).
     show_unified_trading_balance: bool = False
@@ -46,7 +48,7 @@ class Settings(BaseSettings):
     bot_max_hold_minutes: int = Field(default=120, ge=0)  # 0 disables the time limit
     bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
     bot_trailing_profit: bool = True  # allow gains past the net-profit milestone
-    # Experimental policy applies only to new testnet positions; saved per trade.
+    # Experimental policies apply to new testnet / demo-trading positions; saved per trade.
     bot_exit_policy: Literal["legacy", "risk_reward_v1", "risk_reward_v2"] = "legacy"
     # risk_reward_v2 only: TP distance in R (net, after fees) and trailing distance caps.
     bot_reward_risk: float = Field(default=1.0, gt=0, le=5)

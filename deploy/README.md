@@ -120,6 +120,14 @@ false to restore the strict two-hour close.
 order or leverage change when its stop would be more than that percent from the
 entry, e.g. a structural stop behind a thin-market wick. 0 turns it off.
 
+Bybit demo trading (`BYBIT_BASE_URL=https://api-demo.bybit.com`, demo-account API
+key) uses mainnet prices and liquidity with simulated funds. The experimental exit
+policies, limit entries and the spot-reference strategy run there as on testnet;
+the main site still refuses them. Demo has no fee-rate endpoint, so
+`BYBIT_DEMO_TAKER_FEE` (0.00055) is used, and no Funding wallet, so set
+`SHOW_UNIFIED_TRADING_BALANCE=true`. Stop the bot and close testnet positions
+before switching: testnet positions are not visible through the demo domain.
+
 This policy is an evaluation, not a profitable strategy claim. Set
 `BOT_EXIT_POLICY=legacy` and recreate the worker to revert **new entries**;
 already-open risk_reward_v1 trades keep their saved rules. Keep the new code

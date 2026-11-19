@@ -546,8 +546,15 @@ def open_market(api_key: str, api_secret: str, symbol: str, side: str, qty: str,
 
 
 def taker_fee_rate(api_key: str, api_secret: str, symbol: str) -> float:
-    rows = _get("/v5/account/fee-rate", api_key, api_secret,
-                {"category": "linear", "symbol": symbol}).get("list") or []
+    try:
+        rows = _get("/v5/account/fee-rate", api_key, api_secret,
+                    {"category": "linear", "symbol": symbol}).get("list") or []
+    except ExchangeError:
+        # Bybit's demo trading service does not list /v5/account/fee-rate.
+        # Demo accounts pay the standard non-VIP taker rate.
+        if _site() == "demo trading":
+            return settings.bybit_demo_taker_fee
+        raise
     for row in rows:
         if row.get("symbol") == symbol:
             rate = float(row["takerFeeRate"])
