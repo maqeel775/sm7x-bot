@@ -381,6 +381,13 @@ class Engine:
                 return None
         if stop_loss <= 0 or take_profit <= 0:
             return None
+        stop_percent = abs(signal.price - stop_loss) / signal.price * 100
+        if settings.bot_max_stop_percent > 0 and stop_percent > settings.bot_max_stop_percent:
+            record(db, bot.user_id, 'signal_skipped',
+                   f'{signal.symbol}: stop {stop_percent:.2f}% from entry is beyond the '
+                   f'{settings.bot_max_stop_percent:g}% limit.',
+                   stop_loss=stop_loss, stop_percent=round(stop_percent, 3), signal=signal.to_dict())
+            return None
 
         unit_risk = strategy.stop_loss_cost(signal.price, stop_loss, fee_rate,
                                              settings.bot_risk_slippage_percent)

@@ -193,3 +193,41 @@ class TakeProfitStepTests(unittest.TestCase):
                                      dict(entry_price=100, size=2, take_profit=stepped), {'tick': TICK})
         self.assertEqual(trade.take_profit, stepped)
         self.client.set_take_profit.assert_not_called()
+
+
+class MaxStopDistanceTests(unittest.TestCase):
+    def open(self, anchor, limit_percent=2.5, side='Buy'):
+        client = Mock()
+        client.entry_executions.return_value = []
+        client.taker_fee_rate.return_value = FEE
+        client.open_market.return_value = 'order'
+        client.open_positions.return_value = []
+        engine = Engine(client=client)
+        engine.instrument_rules = {'T': dict(max_leverage=5, max_market_qty=1000, qty_step=.001,
+                                             min_qty=.001, min_notional=5, tick=TICK)}
+        target = 120 if side == 'Buy' else 80
+        signal = Signal('T', side, 100, .5, 55, 95, 10000, 0, anchor, target)
+        db = Mock()
+        with patch.object(settings, 'bot_exit_policy', 'risk_reward_v2'), \
+             patch.object(settings, 'bot_max_stop_percent', limit_percent), \
+             patch('app.exchanges.bybit._site', return_value='testnet'):
+            trade = engine.open_one(db, SimpleNamespace(user_id=1), SimpleNamespace(exchange_name='bybit'),
+                                    '', '', signal, 250, 2.5)
+        return trade, client
+
+    def test_wick_stop_beyond_limit_skips_before_any_order(self):
+        for side, anchor in (('Buy', 93), ('Sell', 107)):  # ~7% stops, like the SUI testnet wick
+            with self.subTest(side=side):
+                trade, client = self.open(anchor, side=side)
+                self.assertIsNone(trade)
+                client.set_leverage.assert_not_called()
+                client.open_market.assert_not_called()
+
+    def test_normal_stop_still_trades(self):
+        trade, client = self.open(98.8)  # 1.2% stop
+        self.assertIsNotNone(trade)
+        client.open_market.assert_called_once()
+
+    def test_zero_disables_the_limit(self):
+        trade, _ = self.open(93, limit_percent=0)
+        self.assertIsNotNone(trade)

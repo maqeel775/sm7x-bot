@@ -116,6 +116,10 @@ logged once as `hold_extended`; its TP / trailing stop decide the exit. Losing,
 fee-negative or fee-unknown positions are still closed at the limit. Set it to
 false to restore the strict two-hour close.
 
+`BOT_MAX_STOP_PERCENT=2.5` (default, every policy) skips a signal before any
+order or leverage change when its stop would be more than that percent from the
+entry, e.g. a structural stop behind a thin-market wick. 0 turns it off.
+
 This policy is an evaluation, not a profitable strategy claim. Set
 `BOT_EXIT_POLICY=legacy` and recreate the worker to revert **new entries**;
 already-open risk_reward_v1 trades keep their saved rules. Keep the new code

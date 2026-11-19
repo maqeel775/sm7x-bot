@@ -14,6 +14,10 @@ class RiskSizingTests(unittest.TestCase):
         policy = patch.object(settings, 'bot_exit_policy', 'legacy')
         policy.start()
         self.addCleanup(policy.stop)
+        # Sizing is checked with wide stops here; the stop-distance cap has its own tests.
+        cap = patch.object(settings, 'bot_max_stop_percent', 0)
+        cap.start()
+        self.addCleanup(cap.stop)
 
     def open(self, side="Buy", atr=1, minimum=0.001, step=0.001, max_qty=1000, margin=250):
         client = Mock()

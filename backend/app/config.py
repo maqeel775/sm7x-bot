@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # At the time limit, keep a position open while its net unrealised P&L (after
     # both fees) is positive; its trailing stop / TP then decide the exit.
     bot_hold_while_in_profit: bool = True
+    # Skip a signal when its stop would sit further than this percent from entry
+    # (e.g. a stop placed behind a thin-market wick). 0 turns the check off.
+    bot_max_stop_percent: float = Field(default=2.5, ge=0, le=50)
     bot_net_take_profit_percent: float = 0.2  # percent of position notional after modeled costs
     bot_exit_cost_buffer_percent: float = 0.02  # allowance for slippage and funding, not a guarantee
     bot_trailing_lock_percent: float = 0.02  # estimated net at initial trailing stop
