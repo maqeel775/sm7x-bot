@@ -37,7 +37,7 @@ and replace BOT_TIMEZONE before restarting both API and worker.
 
 Deployed on 2026-11-17 at https://92.5.3.130 (Oracle ephemeral public IP).
 The existing account and encrypted exchange connection were migrated. The cloud
-worker runs on Bybit testnet; live-money trading remains disabled. Local bot
+worker runs on Bybit Demo Trading; live-money trading remains disabled. Local bot
 records were stopped and local worker/API/frontend processes shut down.
 
 Host nginx uses `host-nginx.conf`; Certbot 5.10 lives at `/opt/certbot`.
@@ -125,8 +125,7 @@ key) uses mainnet prices and liquidity with simulated funds. The experimental ex
 policies, limit entries and the spot-reference strategy run there as on testnet;
 the main site still refuses them. Demo has no fee-rate endpoint, so
 `BYBIT_DEMO_TAKER_FEE` (0.00055) is used, and no Funding wallet, so set
-`SHOW_UNIFIED_TRADING_BALANCE=true`. Stop the bot and close testnet positions
-before switching: testnet positions are not visible through the demo domain.
+`SHOW_UNIFIED_TRADING_BALANCE=true`. The production API and worker use the Demo endpoint and the sm7x_demo trading tables. Dashboard logins are shared. Historical testnet keys, trades and bot states stay in the public schema.
 
 This policy is an evaluation, not a profitable strategy claim. Set
 `BOT_EXIT_POLICY=legacy` and recreate the worker to revert **new entries**;

@@ -179,7 +179,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
         </div>
 
         <p v-if="bot && !bot.live_allowed" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-amber-300">
-          Live trading is unavailable. This bot is currently limited to Bybit testnet.
+          Live trading is unavailable. Connect a Bybit Demo Trading account to use simulated funds.
         </p>
         <p v-if="actionError" role="alert" class="px-6 py-3 border-t border-red-900/50 bg-red-900/20 text-xs font-semibold text-red-200">
           {{ actionError }}

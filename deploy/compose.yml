@@ -1,3 +1,9 @@
+x-demo-env: &demo_env
+  BYBIT_BASE_URL: https://api-demo.bybit.com
+  PGOPTIONS: "-c search_path=sm7x_demo,public"
+  BOT_LIVE_TRADING: "false"
+  SHOW_UNIFIED_TRADING_BALANCE: "true"
+
 services:
   db:
     image: postgres:17
@@ -16,6 +22,7 @@ services:
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
     env_file: .env.backend
+    environment: *demo_env
     command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --proxy-headers]
     depends_on:
       db:
@@ -26,26 +33,12 @@ services:
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
     env_file: .env.backend
+    environment: *demo_env
     command: [python, -m, app.bot]
     profiles: [worker]
     depends_on:
       db:
         condition: service_healthy
-  demo-api:
-    extends: {service: api}
-    profiles: [demo]
-    image: deploy-api:latest
-    environment: &demo_env
-      BYBIT_BASE_URL: https://api-demo.bybit.com
-      PGOPTIONS: "-c search_path=sm7x_demo,public"
-      BOT_LIVE_TRADING: "false"
-      SHOW_UNIFIED_TRADING_BALANCE: "true"
-      TELEGRAM_POLL_ENABLED: "false"
-  demo-worker:
-    extends: {service: worker}
-    profiles: [demo]
-    image: deploy-worker:latest
-    environment: *demo_env
   web:
     image: nginx:stable-alpine
     restart: unless-stopped
