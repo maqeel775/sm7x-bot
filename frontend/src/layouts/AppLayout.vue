@@ -175,14 +175,14 @@ async function logout() {
   right: 0;
   bottom: 0;
   width: min(calc(100vw - 16rem), 1100px);
-  height: min(38vh, 400px);
-  background: url('@/assets/globe.jpg') center bottom / 100% auto no-repeat;
+  height: min(56vh, 560px);
+  background: url('@/assets/earth-starlight.webp') center 65% / 100% auto no-repeat;
   mask-image: linear-gradient(to right, transparent, black 24%), linear-gradient(to bottom, transparent, black 28%);
   mask-composite: intersect;
-  opacity: .36;
+  opacity: .56;
 }
 @media (max-width: 1023px) {
-  .dashboard-canvas::before { width: 100%; height: 32vh; opacity: .25; }
+  .dashboard-canvas::before { width: 100%; height: 42vh; opacity: .42; }
 }
 @media print { .dashboard-canvas::before { display: none; } }
 </style>
