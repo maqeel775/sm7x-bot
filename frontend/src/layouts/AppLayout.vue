@@ -113,7 +113,7 @@ async function logout() {
         </button>
       </header>
 
-      <main class="flex-1 px-5 lg:px-10 pt-6 lg:pt-9 pb-28 lg:pb-12">
+      <main class="dashboard-canvas flex-1 px-5 lg:px-10 pt-6 lg:pt-9 pb-28 lg:pb-12">
         <div class="mx-auto max-w-6xl">
           <div class="flex flex-wrap items-center justify-between gap-3 mb-6 lg:mb-8">
             <div>
@@ -161,3 +161,28 @@ async function logout() {
     <RiskWarningModal v-if="auth.riskWarningPending" @accept="auth.acceptRiskWarning()" @logout="logout" />
   </div>
 </template>
+
+<style scoped>
+.dashboard-canvas {
+  position: relative;
+  isolation: isolate;
+}
+.dashboard-canvas::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  right: 0;
+  bottom: 0;
+  width: min(calc(100vw - 16rem), 1100px);
+  height: min(38vh, 400px);
+  background: url('@/assets/globe.jpg') center bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 24%), linear-gradient(to bottom, transparent, black 28%);
+  mask-composite: intersect;
+  opacity: .36;
+}
+@media (max-width: 1023px) {
+  .dashboard-canvas::before { width: 100%; height: 32vh; opacity: .25; }
+}
+@media print { .dashboard-canvas::before { display: none; } }
+</style>
