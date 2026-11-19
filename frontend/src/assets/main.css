@@ -53,3 +53,21 @@ body {
     box-shadow: 0 0 0 3px rgba(0, 229, 160, 0.16);
   }
 }
+
+/* Primary buttons match the website's teal "Submit application" button. */
+:is(button, a).bg-sm-teal.text-black {
+  background: linear-gradient(120deg, #2dd4bf, #5eead4);
+  color: #04110e;
+  font-family: 'Sora', var(--font-sans);
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s,
+    opacity 0.2s;
+}
+:is(button, a).bg-sm-teal.text-black:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px rgba(45, 212, 191, 0.25);
+}
