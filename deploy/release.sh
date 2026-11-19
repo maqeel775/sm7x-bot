@@ -52,7 +52,7 @@ trap 'false' INT TERM
 # Build with the old services still running. Secrets never enter the Node container.
 sudo docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$repo/frontend:/app" -w /app node:24-bookworm-slim \
-    sh -ec 'npm ci --no-audit --no-fund && npm run build -- --outDir .deploy-dist'
+    sh -ec 'npm ci --no-audit --no-fund && npm run build -- --outDir .deploy-dist && VITE_API_BASE=/demo/api npm run build -- --base=/demo/ --outDir .deploy-dist/demo'
 test -s frontend/.deploy-dist/index.html
 "${dc[@]}" build api worker
 
@@ -77,6 +77,9 @@ if [[ "$worker_was_running" == true ]]; then
     sleep 5
     test "$(sudo docker inspect --format '{{.State.Running}}:{{.RestartCount}}' deploy-worker-1)" = 'true:0'
 fi
+# Both dashboards use the same authenticated sessions. Trading state is isolated.
+"${dc[@]}" --profile demo run --rm --no-deps -T demo-api python - < deploy/demo_schema.py
+"${dc[@]}" --profile demo up -d --no-deps --no-build --force-recreate demo-api demo-worker
 mkdir -p /home/ubuntu/.sm7x-deployed
 cp deploy/{compose.yml,nginx.conf} /home/ubuntu/.sm7x-deployed/
 git rev-parse HEAD > /home/ubuntu/.sm7x-deployed/commit

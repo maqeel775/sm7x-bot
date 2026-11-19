@@ -842,7 +842,7 @@ class Engine:
             record(db, user_id, "telegram_failed", f"Telegram message not sent: {error}", "warning", text=text, **data)
 
     def poll_telegram(self, db) -> None:
-        if not self.tg.configured():
+        if not settings.telegram_poll_enabled or not self.tg.configured():
             return
         if self.clock() < self.telegram_poll_after:
             return

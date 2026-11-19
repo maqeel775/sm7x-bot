@@ -31,6 +31,21 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  demo-api:
+    extends: {service: api}
+    profiles: [demo]
+    image: deploy-api:latest
+    environment: &demo_env
+      BYBIT_BASE_URL: https://api-demo.bybit.com
+      PGOPTIONS: "-c search_path=sm7x_demo,public"
+      BOT_LIVE_TRADING: "false"
+      SHOW_UNIFIED_TRADING_BALANCE: "true"
+      TELEGRAM_POLL_ENABLED: "false"
+  demo-worker:
+    extends: {service: worker}
+    profiles: [demo]
+    image: deploy-worker:latest
+    environment: *demo_env
   web:
     image: nginx:stable-alpine
     restart: unless-stopped

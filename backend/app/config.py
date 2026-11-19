@@ -90,6 +90,7 @@ class Settings(BaseSettings):
 
     # Telegram notifications. Create a bot with @BotFather and paste its token here.
     telegram_bot_token: str = ""
+    telegram_poll_enabled: bool = True
 
     @property
     def cors_origin_list(self) -> list[str]:
