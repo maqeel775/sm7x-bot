@@ -251,7 +251,7 @@ class Engine:
                 return "missing signal candle", None
             evaluate = strategy.trend_pullback if settings.bot_strategy == "trend_pullback" else strategy.evaluate
             signal = evaluate(symbol, recent, hour, row["turnover"], self.rules)
-            if settings.bot_exit_policy == 'risk_reward_v1':
+            if settings.bot_exit_policy in risk_exits.VERSIONS:
                 signal = risk_exits.with_structure(signal, recent, hour)
             confirm = settings.bot_trend_confirm_minutes
             if signal is not None and confirm:
@@ -358,22 +358,25 @@ class Engine:
         take_profit = bybit.away_from(signal.price, take_profit, rules["tick"])
         stop_loss = bybit.away_from(signal.price, stop_loss, rules["tick"])
         exit_policy = None
-        if settings.bot_exit_policy == 'risk_reward_v1':
+        if settings.bot_exit_policy in risk_exits.VERSIONS:
             if bybit._site() != 'testnet':
-                raise ExchangeError('risk_reward_v1 is an experimental testnet-only policy.')
+                raise ExchangeError(f'{settings.bot_exit_policy} is an experimental testnet-only policy.')
             try:
                 stop_loss = risk_exits.structural_stop(signal.side, signal.price, signal.atr,
                     signal.structure_stop, rules['tick'], settings.bot_min_stop_loss_percent,
                     settings.bot_stop_loss_atr)
                 exit_policy = risk_exits.policy_snapshot(signal.atr, stop_loss,
-                    settings.bot_risk_slippage_percent, settings.bot_exit_cost_buffer_percent)
+                    settings.bot_risk_slippage_percent, settings.bot_exit_cost_buffer_percent,
+                    settings.bot_exit_policy, settings.bot_reward_risk,
+                    settings.bot_trail_atr, settings.bot_trail_risk,
+                    settings.bot_tp_trail_steps, settings.bot_tp_step_risk)
                 take_profit = risk_exits.plan(signal.side, signal.price, fee_rate, rules['tick'], exit_policy)['target']
             except ValueError as error:
                 record(db, bot.user_id, 'signal_skipped', f'{signal.symbol}: {error}', signal=signal.to_dict())
                 return None
             if not risk_exits.has_target_room(signal.side, take_profit, signal.target_limit):
                 record(db, bot.user_id, 'signal_skipped',
-                       f'{signal.symbol}: insufficient room for fee-aware 1.5R target.',
+                       f"{signal.symbol}: insufficient room for fee-aware {exit_policy['reward_risk']:g}R target.",
                        target=take_profit, target_limit=signal.target_limit, signal=signal.to_dict())
                 return None
         if stop_loss <= 0 or take_profit <= 0:
@@ -552,7 +555,8 @@ class Engine:
         target = bybit.away_from(fill, raw, tick)
         if signal.get('exit_policy'):
             try:
-                target = risk_exits.plan(trade.side, fill, fee_rate, tick, signal['exit_policy'])['target']
+                target = risk_exits.plan(trade.side, fill, fee_rate, tick, signal['exit_policy'],
+                                         signal.get('tp_steps', 0))['target']
             except ValueError as error:
                 record(db, bot.user_id, 'exit_plan_failed', f'{trade.symbol}: {error}', 'warning', trade_id=trade.id)
                 return  # preserve accepted exchange SL/TP; never loosen SL after a fill
@@ -669,7 +673,17 @@ class Engine:
                 if bot.status == "stopping" and bot.close_positions:
                     reason = "stopped"
                 elif settings.bot_max_hold_minutes > 0 and held >= settings.bot_max_hold_minutes:
-                    reason = "time_limit"
+                    net = self.net_open_profit(trade, position)
+                    if settings.bot_hold_while_in_profit and net is not None and net > 0:
+                        # In profit after both fees: let the trailing stop / TP close it.
+                        if not (trade.signal or {}).get("hold_extended"):
+                            trade.signal = {**(trade.signal or {}), "hold_extended": self.now().isoformat()}
+                            record(db, bot.user_id, "hold_extended",
+                                   f"{trade.symbol}: {settings.bot_max_hold_minutes}-minute limit reached in profit "
+                                   f"({net:+.2f} USDT after fees); trailing stop keeps managing it.",
+                                   trade_id=trade.id, net_pnl=round(net, 4))
+                    else:
+                        reason = "time_limit"
                 if reason:
                     step = (self.instrument_rules.get(trade.symbol) or {}).get("qty_step") or 0.001
                     self.client.close_market(key, secret, trade.symbol, trade.side,
@@ -687,8 +701,59 @@ class Engine:
                         if trailing:
                             trade.signal = {**trade.signal, "trailing": trailing}
                             self.release_profit_cap(db, bot, key, secret, trade)
+                            self.step_take_profit(db, bot, key, secret, trade, position, rules)
                 continue
             self.finish(db, bot, trade, key, secret)
+
+    def step_take_profit(self, db, bot, key, secret, trade: BotTrade, position: dict, rules: dict) -> None:
+        """risk_reward_v2: once the trailing stop is live and the trade is net positive,
+        move the fixed TP out one step whenever price is within a step of it, at most
+        tp_trail_steps times. Afterwards the TP stays where it is."""
+        signal = trade.signal or {}
+        policy = signal.get("exit_policy") or {}
+        fee, mark = signal.get("taker_fee_rate"), position.get("mark_price")
+        if policy.get("version") != "risk_reward_v2" or fee is None or not mark or mark <= 0:
+            return
+        steps = signal.get("tp_steps", 0)
+        if steps >= policy.get("tp_trail_steps", settings.bot_tp_trail_steps):
+            return
+        if "tp_step_risk" not in policy:
+            policy = {**policy, "tp_step_risk": settings.bot_tp_step_risk}
+        tick = rules["tick"]
+        try:
+            now = risk_exits.plan(trade.side, trade.entry_price, fee, tick, policy, steps)
+            ahead = risk_exits.plan(trade.side, trade.entry_price, fee, tick, policy, steps + 1)
+        except ValueError:
+            return
+        sign = 1 if trade.side == "Buy" else -1
+        net = self.net_open_profit(trade, position)
+        if sign * (mark - now["activation"]) < 0 or net is None or net <= 0:
+            return  # trailing not live yet, or fees not covered
+        if sign * (now["target"] - mark) > sign * (ahead["target"] - now["target"]):
+            return  # price not yet within one step of the TP
+        try:
+            self.client.set_take_profit(key, secret, trade.symbol, bybit.format_step(ahead["target"], tick))
+        except ExchangeError as error:
+            record(db, bot.user_id, "tp_update_failed", f"{trade.symbol}: {error.message}", "warning", trade_id=trade.id)
+            return
+        previous = trade.take_profit
+        trade.take_profit = ahead["target"]
+        trade.signal = {**signal, "exit_policy": policy, "tp_steps": steps + 1, "tp_fill": trade.entry_price}
+        limit = policy.get("tp_trail_steps", settings.bot_tp_trail_steps)
+        record(db, bot.user_id, "tp_trailed",
+               f"{trade.symbol}: TP moved {previous:g} -> {ahead['target']:g} (step {steps + 1}/{limit}).",
+               trade_id=trade.id, previous=previous, target=ahead["target"], mark=mark, step=steps + 1)
+
+    @staticmethod
+    def net_open_profit(trade: BotTrade, position: dict) -> float | None:
+        """Unrealised P&L after the entry fee and an exit taker fee at the mark price.
+        None when the fee rate or prices are unknown, so the time limit still applies."""
+        fee = (trade.signal or {}).get("taker_fee_rate")
+        entry, mark, size = position.get("entry_price"), position.get("mark_price"), position.get("size")
+        if fee is None or not entry or not mark or not size or entry <= 0 or mark <= 0 or size <= 0:
+            return None
+        sign = 1 if trade.side == "Buy" else -1
+        return sign * (mark - entry) * size - fee * (entry + mark) * size
 
     def finish(self, db, bot: Bot, trade: BotTrade, key: str, secret: str) -> None:
         """The position is gone on Bybit: record how it closed."""

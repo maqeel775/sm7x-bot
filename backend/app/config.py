@@ -47,7 +47,18 @@ class Settings(BaseSettings):
     bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
     bot_trailing_profit: bool = True  # allow gains past the net-profit milestone
     # Experimental policy applies only to new testnet positions; saved per trade.
-    bot_exit_policy: Literal["legacy", "risk_reward_v1"] = "legacy"
+    bot_exit_policy: Literal["legacy", "risk_reward_v1", "risk_reward_v2"] = "legacy"
+    # risk_reward_v2 only: TP distance in R (net, after fees) and trailing distance caps.
+    bot_reward_risk: float = Field(default=1.0, gt=0, le=5)
+    bot_trail_atr: float = Field(default=0.5, gt=0, le=5)
+    bot_trail_risk: float = Field(default=0.35, gt=0, le=2)
+    # risk_reward_v2: after the trail is live and net P&L is positive, move the
+    # fixed TP out this many times (0 = never), each step this many R.
+    bot_tp_trail_steps: int = Field(default=3, ge=0, le=10)
+    bot_tp_step_risk: float = Field(default=0.5, gt=0, le=5)
+    # At the time limit, keep a position open while its net unrealised P&L (after
+    # both fees) is positive; its trailing stop / TP then decide the exit.
+    bot_hold_while_in_profit: bool = True
     bot_net_take_profit_percent: float = 0.2  # percent of position notional after modeled costs
     bot_exit_cost_buffer_percent: float = 0.02  # allowance for slippage and funding, not a guarantee
     bot_trailing_lock_percent: float = 0.02  # estimated net at initial trailing stop

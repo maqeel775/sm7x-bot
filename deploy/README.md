@@ -97,6 +97,25 @@ TP is retained even when trailing registration succeeds. Actual fills can alter
 estimated risk/target; targets are recalculated without loosening the original
 SL. Execution costs, gaps and funding can exceed modeled allowances.
 
+`BOT_EXIT_POLICY=risk_reward_v2` (testnet-only) keeps the same stop and sizing but
+puts the fixed TP closer, at `BOT_REWARD_RISK` (default 1.0) times estimated stop
+cost after fees, and starts Bybit's trailing stop as soon as price covers both
+taker fees plus the execution buffer. Activation is that fee break-even price
+plus the trailing distance, so the first trailing stop sits at break-even after
+fees. Distance is `BOT_TRAIL_ATR` (0.5) ATR capped at `BOT_TRAIL_RISK` (0.35) of
+unit risk, with the same 0.05% floor. Once the trail is live and net P&L is
+positive, the fixed TP also moves out by `BOT_TP_STEP_RISK` (0.5) R whenever
+price comes within one step of it, at most `BOT_TP_TRAIL_STEPS` (3) times
+(logged as `tp_trailed`); after the last step the TP stays fixed. Trailing can still give back profit on
+gaps, slippage or funding.
+
+`BOT_HOLD_WHILE_IN_PROFIT=true` (default) changes the time limit for every
+policy: at `BOT_MAX_HOLD_MINUTES`, a position whose unrealised P&L is positive
+after the entry fee and an estimated exit fee at mark price stays open and is
+logged once as `hold_extended`; its TP / trailing stop decide the exit. Losing,
+fee-negative or fee-unknown positions are still closed at the limit. Set it to
+false to restore the strict two-hour close.
+
 This policy is an evaluation, not a profitable strategy claim. Set
 `BOT_EXIT_POLICY=legacy` and recreate the worker to revert **new entries**;
 already-open risk_reward_v1 trades keep their saved rules. Keep the new code

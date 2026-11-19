@@ -18,7 +18,27 @@ def with_structure(signal, candles, hourly):
     return replace(signal, structure_stop=stop, target_limit=limit)
 
 
-def policy_snapshot(atr, stop, execution_percent, buffer_percent):
+VERSIONS = ('risk_reward_v1', 'risk_reward_v2')
+
+
+def policy_snapshot(atr, stop, execution_percent, buffer_percent, version='risk_reward_v1',
+                    reward_risk=1.0, trail_atr=.5, trail_risk=.35, tp_trail_steps=3, tp_step_risk=.5):
+    """Exit rules saved with each trade, so later config changes never move them.
+
+    v1: TP at 1.5R net, trailing starts at +1R.
+    v2: TP closer (reward_risk, default 1R net) and trailing starts as soon as
+        unrealised profit covers both taker fees plus the execution buffer;
+        the first trailing stop then sits at that fee break-even price.
+        Once trailing is live and the trade is net positive, the fixed TP moves
+        out by tp_step_risk R each time price comes within one step of it, at
+        most tp_trail_steps times; after that the TP stays fixed.
+    """
+    if version == 'risk_reward_v2':
+        return dict(version=version, atr=atr, initial_stop=stop,
+                    reward_risk=reward_risk, activation_risk=0., trail_atr=trail_atr,
+                    trail_risk=trail_risk, tp_trail_steps=tp_trail_steps,
+                    tp_step_risk=tp_step_risk, execution_percent=execution_percent,
+                    buffer_percent=buffer_percent)
     return dict(version='risk_reward_v1', atr=atr, initial_stop=stop,
                 reward_risk=1.5, activation_risk=1., trail_atr=.75,
                 execution_percent=execution_percent, buffer_percent=buffer_percent)
@@ -35,8 +55,9 @@ def structural_stop(side, entry, atr, anchor, tick, min_percent=.4, atr_multiple
     return stop
 
 
-def plan(side, entry, fee, tick, policy):
-    if side not in ('Buy', 'Sell') or policy.get('version') != 'risk_reward_v1':
+def plan(side, entry, fee, tick, policy, steps=0):
+    """Exit prices; steps > 0 moves the fixed TP out by that many tp_step_risk R."""
+    if side not in ('Buy', 'Sell') or policy.get('version') not in VERSIONS:
         raise ValueError('Invalid exit policy')
     stop = policy['initial_stop']
     if (side == 'Buy' and stop >= entry) or (side == 'Sell' and stop <= entry):
@@ -45,9 +66,10 @@ def plan(side, entry, fee, tick, policy):
     buffer = policy['execution_percent'] + policy['buffer_percent']
     def net_price(amount):
         return net_profit_price(side, entry, fee, amount/entry*100, buffer)
-    target = away_from(entry, net_price(policy['reward_risk']*risk), tick)
+    reward = policy['reward_risk'] + steps*policy.get('tp_step_risk', 0)
+    target = away_from(entry, net_price(reward*risk), tick)
     distance = max(tick, round_to_step(max(entry*.0005,
-                    min(policy['atr']*policy['trail_atr'], .5*risk)), tick))
+                    min(policy['atr']*policy['trail_atr'], policy.get('trail_risk', .5)*risk)), tick))
     sign = 1 if side == 'Buy' else -1
     activation = sign*max(sign*net_price(policy['activation_risk']*risk),
                           sign*net_price(0)+distance)
@@ -55,7 +77,8 @@ def plan(side, entry, fee, tick, policy):
     if target <= 0 or activation <= 0:
         raise ValueError('Target or activation is not positive')
     return dict(target=target, stop=stop, unit_risk=risk, distance=distance,
-                activation=activation, trail_enabled=sign*(target-activation)>0)
+                activation=activation, break_even=away_from(entry, net_price(0), tick),
+                trail_enabled=sign*(target-activation)>0)
 
 
 def has_target_room(side, target, limit):
