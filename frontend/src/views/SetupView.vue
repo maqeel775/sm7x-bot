@@ -52,7 +52,7 @@ onMounted(() => system.check())
 
 <style scoped>
 .page {
-  --mint: #00e5a0;
+  --mint: #2dd4bf;
   --line: #1c2622;
   --muted: #96a39d;
   --dim: #5f6d66;
@@ -64,7 +64,7 @@ onMounted(() => system.check())
   place-content: center;
   gap: 28px;
   padding: 32px 20px;
-  background: radial-gradient(circle at 20% 0%, rgba(0, 229, 160, 0.12), transparent 55%);
+  background: radial-gradient(circle at 20% 0%, rgba(45, 212, 191, 0.12), transparent 55%);
 }
 .brand {
   display: flex;
@@ -100,7 +100,7 @@ onMounted(() => system.check())
 .card {
   width: min(520px, 92vw);
   padding: 32px;
-  border: 1px solid rgba(0, 229, 160, 0.45);
+  border: 1px solid rgba(45, 212, 191, 0.45);
   border-radius: 22px;
   background: linear-gradient(180deg, rgba(12, 17, 15, 0.94), rgba(7, 10, 9, 0.96));
 }
@@ -148,7 +148,7 @@ h1 {
 }
 .dot.ok {
   background: var(--mint);
-  box-shadow: 0 0 10px rgba(0, 229, 160, 0.7);
+  box-shadow: 0 0 10px rgba(45, 212, 191, 0.7);
 }
 .dot.down {
   background: var(--red);

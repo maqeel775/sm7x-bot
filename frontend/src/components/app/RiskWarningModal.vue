@@ -48,7 +48,7 @@ onBeforeUnmount(() => {
         <button
           ref="acceptButton"
           type="button"
-          class="h-11 px-6 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sm-teal/50"
+          class="h-11 px-6 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sm-teal/50"
           @click="$emit('accept')"
         >
           I understand the risks

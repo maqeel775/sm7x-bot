@@ -226,7 +226,7 @@ const figures = computed(() => {
         </div>
         <RouterLink
           :to="status.action.to"
-          class="shrink-0 inline-flex items-center justify-center h-12 px-6 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors"
+          class="shrink-0 inline-flex items-center justify-center h-12 px-6 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors"
         >
           {{ status.action.label }}
         </RouterLink>

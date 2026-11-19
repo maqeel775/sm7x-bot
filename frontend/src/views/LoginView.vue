@@ -46,7 +46,7 @@ const strength = computed(() => {
 })
 const strengthLabel = computed(() => ['', 'Weak', 'Fair', 'Good', 'Strong'][strength.value])
 const strengthColor = computed(
-  () => ['', 'bg-red-500', 'bg-amber-400', 'bg-emerald-600', 'bg-sm-teal'][strength.value],
+  () => ['', 'bg-red-500', 'bg-amber-400', 'bg-teal-600', 'bg-sm-teal'][strength.value],
 )
 
 // ---- validation ----
@@ -131,7 +131,7 @@ const steps = [
       <div class="relative z-10 max-w-lg">
         <h1 class="text-5xl xl:text-6xl font-black leading-[1.08]">
           Trade with the
-          <span class="block text-transparent bg-clip-text bg-linear-to-r from-sm-teal to-emerald-600">
+          <span class="block text-transparent bg-clip-text bg-linear-to-r from-sm-teal to-teal-600">
             Power of AI.
           </span>
         </h1>
@@ -330,7 +330,7 @@ const steps = [
             <button
               type="submit"
               :disabled="busy"
-              class="w-full h-14 bg-sm-teal hover:bg-emerald-400 text-black font-black uppercase tracking-widest rounded-lg transition text-sm cursor-pointer disabled:opacity-60 disabled:cursor-progress"
+              class="w-full h-14 bg-sm-teal hover:bg-teal-300 text-black font-black uppercase tracking-widest rounded-lg transition text-sm cursor-pointer disabled:opacity-60 disabled:cursor-progress"
             >
               <template v-if="busy">{{ isSignup ? 'Creating account' : 'Logging in' }}</template>
               <template v-else>{{ isSignup ? 'Create Account' : 'Log In' }}</template>

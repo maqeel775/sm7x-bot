@@ -175,7 +175,7 @@ const checklist = [
         <div class="flex flex-wrap items-center gap-3">
           <RouterLink
             :to="{ name: 'dashboard' }"
-            class="inline-flex items-center h-11 px-5 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors"
+            class="inline-flex items-center h-11 px-5 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors"
           >
             See balance on Overview
           </RouterLink>
@@ -275,7 +275,7 @@ const checklist = [
         <button
           type="submit"
           :disabled="busy"
-          class="h-12 px-6 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-progress"
+          class="h-12 px-6 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-progress"
         >
           {{ busy ? 'Connecting' : 'Connect exchange' }}
         </button>

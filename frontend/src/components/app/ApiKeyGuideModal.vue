@@ -69,7 +69,7 @@ onBeforeUnmount(() => {
         <button
           ref="closeButton"
           type="button"
-          class="h-11 px-6 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors cursor-pointer"
+          class="h-11 px-6 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors cursor-pointer"
           @click="emit('close')"
         >
           Got it, connect my exchange

@@ -3,7 +3,7 @@
 /* SM7X theme. These become Tailwind classes: bg-sm-black, text-sm-teal, border-sm-line ... */
 @theme {
   --color-sm-black: #050505;
-  --color-sm-teal: #00e5a0;
+  --color-sm-teal: #2dd4bf;
   --color-sm-card: #0a0a0a;
   --color-sm-gray: #1a1a1a;
   /* App (after login) surfaces */
@@ -50,7 +50,7 @@ body {
   .field:focus {
     outline: none;
     border-color: var(--color-sm-teal);
-    box-shadow: 0 0 0 3px rgba(0, 229, 160, 0.16);
+    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.16);
   }
 }
 

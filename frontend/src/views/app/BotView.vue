@@ -141,7 +141,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
             <RouterLink
               v-if="!trading.hasExchange"
               :to="{ name: 'exchanges' }"
-              class="inline-flex items-center justify-center h-12 px-6 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors"
+              class="inline-flex items-center justify-center h-12 px-6 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors"
             >
               Connect an exchange
             </RouterLink>
@@ -149,7 +149,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
               v-else-if="!bot || bot.status === 'stopped'"
               type="button"
               :disabled="busy || (bot && !bot.live_allowed)"
-              class="h-12 px-6 rounded-lg bg-sm-teal hover:bg-emerald-400 text-black text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              class="h-12 px-6 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               @click="start"
             >
               {{ busy ? 'Starting' : 'Start bot' }}
