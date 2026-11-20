@@ -12,3 +12,8 @@ with engine.begin() as connection:
         table = model.__table__
         if not inspect(connection).has_table(table.name, schema="sm7x_demo"):
             table.create(connection)
+    if connection.scalar(text("""
+        SELECT data_type = 'integer' FROM information_schema.columns
+        WHERE table_schema='sm7x_demo' AND table_name='bot_trades' AND column_name='leverage'
+    """)):
+        connection.execute(text("ALTER TABLE sm7x_demo.bot_trades ALTER COLUMN leverage TYPE double precision"))

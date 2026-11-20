@@ -525,7 +525,7 @@ def ensure_margin_mode(api_key: str, api_secret: str) -> None:
         raise ExchangeError(f"Bybit would not switch the account to {settings.bot_margin_mode} margin: {text}")
 
 
-def set_leverage(api_key: str, api_secret: str, symbol: str, leverage: int) -> None:
+def set_leverage(api_key: str, api_secret: str, symbol: str, leverage: float) -> None:
     try:
         _post("/v5/position/set-leverage", api_key, api_secret,
               {"category": "linear", "symbol": symbol, "buyLeverage": str(leverage), "sellLeverage": str(leverage)})

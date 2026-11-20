@@ -42,7 +42,7 @@ class BotTrade(Base):
     symbol: Mapped[str] = mapped_column(String(30), index=True)
     side: Mapped[str] = mapped_column(String(4))  # Buy = long, Sell = short
     qty: Mapped[float] = mapped_column(Float)
-    leverage: Mapped[int] = mapped_column(Integer)
+    leverage: Mapped[float] = mapped_column(Float)
     margin: Mapped[float] = mapped_column(Float)  # USDT put up for the position
     entry_price: Mapped[float] = mapped_column(Float)
     take_profit: Mapped[float] = mapped_column(Float)

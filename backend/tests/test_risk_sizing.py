@@ -7,6 +7,7 @@ from app.bot.engine import Engine
 from app.bot.strategy import Signal, stop_loss_cost
 from app.bot.backtest import Variant, simulate, MINUTE
 from app.config import settings
+from app.exchanges import ExchangeError
 
 
 class RiskSizingTests(unittest.TestCase):
@@ -19,11 +20,12 @@ class RiskSizingTests(unittest.TestCase):
         cap.start()
         self.addCleanup(cap.stop)
 
-    def open(self, side="Buy", atr=1, minimum=0.001, step=0.001, max_qty=1000, margin=250, budget=2.5, max_leverage=5):
+    def open(self, side="Buy", atr=1, minimum=0.001, step=0.001, max_qty=1000, margin=250, budget=2.5, max_leverage=5, market_results=None):
         client = Mock()
         client.entry_executions.return_value = []
         client.taker_fee_rate.return_value = .00055
         client.open_market.return_value = "test-order"
+        client.open_market.side_effect = market_results
         client.open_positions.return_value = []
         engine = Engine(client=client)
         engine.instrument_rules = {"TEST": dict(max_leverage=max_leverage, max_market_qty=max_qty,
@@ -64,15 +66,26 @@ class RiskSizingTests(unittest.TestCase):
         trade, _ = self.open(max_qty=.1)
         self.assertLessEqual(trade.qty, .1)
 
-    def test_equity_margin_uses_margin_and_rejects_unsupported_leverage(self):
+    def test_equity_margin_uses_margin_and_caps_leverage_per_symbol(self):
         with patch.object(settings, 'bot_sizing_mode', 'equity_margin'), patch.object(settings, 'bot_leverage', 15):
             trade, client = self.open(margin=50, budget=.01, max_leverage=20)
             self.assertLessEqual(trade.margin + trade.qty * 100 * .00055, 50)
             self.assertGreater(trade.margin, 49)
             client.set_leverage.assert_called_once_with('', '', 'TEST', 15)
-            trade, client = self.open(max_leverage=10)
-            self.assertIsNone(trade)
-            client.set_leverage.assert_not_called()
+            for ceiling in (10, 4.9):
+                trade, client = self.open(max_leverage=ceiling)
+                self.assertEqual(trade.leverage, ceiling)
+                client.set_leverage.assert_called_once_with('', '', 'TEST', ceiling)
+                self.assertAlmostEqual(trade.margin, trade.qty * 100 / ceiling)
+
+    def test_explicit_tier_rejection_reprices_quantity_once(self):
+        rejected = ExchangeError("Adjust your leverage to 4.9 or below", code=110090)
+        with patch.object(settings, 'bot_sizing_mode', 'equity_margin'), patch.object(settings, 'bot_leverage', 15):
+            trade, client = self.open(max_leverage=20, market_results=[rejected, 'accepted'])
+            self.assertEqual(trade.leverage, 4.9)
+            first, second = client.open_market.call_args_list
+            self.assertLess(float(second.args[4]), float(first.args[4]))
+            self.assertLessEqual(trade.margin + trade.qty * 100 * .00055, 250)
 
     def test_zero_quantity_is_skipped(self):
         trade, client = self.open(step=100, minimum=0)

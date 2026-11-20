@@ -14,6 +14,7 @@ worker is offline. The time limit needs the worker running.
 """
 
 import logging
+import re
 import secrets
 import time
 from collections import Counter
@@ -344,14 +345,13 @@ class Engine:
                 self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
             db.commit()
 
-    def open_one(self, db, bot, connection, key, secret, signal, margin, risk_budget) -> BotTrade | None:
+    def open_one(self, db, bot, connection, key, secret, signal, margin, risk_budget, leverage_limit=None) -> BotTrade | None:
         rules = self.instrument_rules.get(signal.symbol)
         if rules is None:
             return None
-        if settings.bot_sizing_mode == "equity_margin" and rules["max_leverage"] < settings.bot_leverage:
-            record(db, bot.user_id, "signal_skipped", f"{signal.symbol}: {settings.bot_leverage}x leverage unavailable.")
-            return None
-        leverage = max(1, int(min(settings.bot_leverage, rules["max_leverage"])))
+        leverage = min(settings.bot_leverage, rules["max_leverage"])
+        if leverage_limit is not None:
+            leverage = min(leverage, leverage_limit)
         take_profit, stop_loss = strategy.exits(signal.side, signal.price, signal.atr,
                                                 settings.bot_take_profit_atr, settings.bot_stop_loss_atr,
                                                 settings.bot_min_take_profit_percent, settings.bot_min_stop_loss_percent)
@@ -430,32 +430,42 @@ class Engine:
                    f"{signal.symbol}: risk-sized quantity is below Bybit's minimum order.",
                    risk_budget=risk_budget, qty=qty, signal=signal.to_dict())
             return None
-        margin = qty * signal.price / leverage
+        position_margin = qty * signal.price / leverage
         risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                 "slippage_percent": settings.bot_risk_slippage_percent}
         limit = settings.bot_entry_order == "limit"
         if limit and bybit._site() == "main site":
             raise ExchangeError("Limit entries are experimental: testnet or demo trading only.")
-        self.client.set_leverage(key, secret, signal.symbol, leverage)
-        link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
-        sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
-                 bybit.format_step(stop_loss, rules["tick"]))
-        entry_order = None
-        if limit:
-            try:
-                quote = self.client.entry_quote(signal.symbol)
-            except ExchangeError as error:
-                quote = {"error": error.message}
-            order_id = self.client.open_limit(key, secret, signal.symbol, signal.side, sizes[0],
-                                              bybit.format_step(signal.price, rules["tick"]), sizes[1], sizes[2], link_id)
-            wait = max(1, settings.bot_candle_minutes)
-            entry_order = {"quote": quote, "type": "limit", "time_in_force": "PostOnly", "price": signal.price,
-                           "expires_at": (self.now() + timedelta(minutes=wait)).isoformat()}
-        else:
-            order_id = self.client.open_market(key, secret, signal.symbol, signal.side, *sizes, link_id)
+        try:
+            self.client.set_leverage(key, secret, signal.symbol, leverage)
+            link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
+            sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
+                     bybit.format_step(stop_loss, rules["tick"]))
+            entry_order = None
+            if limit:
+                try:
+                    quote = self.client.entry_quote(signal.symbol)
+                except ExchangeError as error:
+                    quote = {"error": error.message}
+                order_id = self.client.open_limit(key, secret, signal.symbol, signal.side, sizes[0],
+                                                  bybit.format_step(signal.price, rules["tick"]), sizes[1], sizes[2], link_id)
+                wait = max(1, settings.bot_candle_minutes)
+                entry_order = {"quote": quote, "type": "limit", "time_in_force": "PostOnly", "price": signal.price,
+                               "expires_at": (self.now() + timedelta(minutes=wait)).isoformat()}
+            else:
+                order_id = self.client.open_market(key, secret, signal.symbol, signal.side, *sizes, link_id)
+        except ExchangeError as error:
+            # Bybit can reject this order size with a lower account risk-tier ceiling.
+            hint = re.search(r"leverage to (\d+(?:\.\d+)?) or below", error.message, re.I)
+            if error.code != 110090 or leverage_limit is not None or not hint:
+                raise
+            ceiling = float(hint.group(1))
+            if not 1 <= ceiling < leverage:
+                raise
+            return self.open_one(db, bot, connection, key, secret, signal, margin, risk_budget, ceiling)
         trade = BotTrade(
             user_id=bot.user_id, exchange_name=connection.exchange_name, network=bybit._site(),
-            symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=margin,
+            symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=position_margin,
             entry_price=signal.price, take_profit=take_profit, stop_loss=stop_loss,
             status="pending" if limit else "open", order_id=order_id, order_link_id=link_id,
             signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
