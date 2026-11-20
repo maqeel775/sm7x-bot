@@ -1,4 +1,5 @@
 <script setup>
+import ChartWatermark from './ChartWatermark.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { CandlestickSeries, ColorType, createChart, LineStyle } from 'lightweight-charts'
 import { api } from '@/services/api'
@@ -117,8 +118,9 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer); destroy() })
       </div>
     </div>
     <p v-if="error" class="text-xs text-amber-300 px-6 py-2">Chart update unavailable · retrying</p>
-    <div class="chart-plot">
+    <div class="chart-plot relative isolate">
       <div v-if="trade" ref="host" class="h-full w-full" :aria-label="trade.symbol + ' position chart'"></div>
+      <ChartWatermark v-if="trade" />
       <TradingChart v-else-if="result" :symbol="props.fallback.symbol" :key="props.fallback.symbol" />
       <p v-else-if="!error" class="px-6 py-4 text-sm text-sm-muted">Loading chart…</p>
     </div>

@@ -1,4 +1,5 @@
 <script setup>
+import ChartWatermark from './ChartWatermark.vue'
 import { onMounted, ref } from 'vue'
 
 // Live market chart from TradingView (loaded from their site), with the SM7X
@@ -52,20 +53,7 @@ onMounted(async () => {
   <div class="relative w-full h-full">
     <div :id="containerId" class="w-full h-full"></div>
 
-    <!-- SM7X logo behind the candles. The "lighten" blend lets the brighter
-         candles show through, so the logo reads as sitting behind them.
-         Clicks pass through to the chart underneath. -->
-    <div
-      class="pointer-events-none absolute inset-0 grid place-items-center mix-blend-lighten select-none"
-      aria-hidden="true"
-    >
-      <div class="flex items-center gap-3.5 opacity-25">
-        <img src="@/assets/brand.svg" width="52" height="52" alt="" />
-        <span class="text-[64px] font-semibold tracking-[1px] leading-none text-[#eaf6f4]" style="font-family: Fraunces, serif">
-          SM<span class="text-[#2dd4bf]">7</span>X
-        </span>
-      </div>
-    </div>
+    <ChartWatermark />
 
     <p
       v-if="failed"
