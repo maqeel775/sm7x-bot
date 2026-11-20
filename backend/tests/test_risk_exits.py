@@ -38,6 +38,19 @@ class RiskExitTests(unittest.TestCase):
             self.assertGreaterEqual(net_at_activation+1e-9, p['unit_risk'])
             self.assertGreater(sign*(p['target']-p['activation']), 0)
 
+    def test_adaptive_reward_fits_rounded_target_for_both_sides(self):
+        for side, stop in [('Buy', 99), ('Sell', 101)]:
+            policy = risk_exits.policy_snapshot(.5, stop, .15, .02, 'risk_reward_v2')
+            for reward in (1., .9, .8):
+                limit = risk_exits.plan(side, 100, .00055, .01, {**policy, 'reward_risk': reward})['target']
+                fitted = risk_exits.fit_spot_reward(side, 100, .00055, .01, policy, limit)
+                self.assertEqual(fitted['reward_risk'], reward)
+                self.assertEqual(fitted['initial_stop'], stop)
+            fitted = risk_exits.fit_spot_reward(side, 100, .00055, .01, policy, 100)
+            target = risk_exits.plan(side, 100, .00055, .01, fitted)['target']
+            self.assertFalse(risk_exits.has_target_room(side, target, 100))
+            self.assertEqual(policy['reward_risk'], 1.)
+
     def test_keeps_exchange_tp_and_risk_budget(self):
         for side in ('Buy', 'Sell'):
             trade, client, engine = self.open(side)

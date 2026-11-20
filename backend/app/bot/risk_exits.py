@@ -84,3 +84,18 @@ def plan(side, entry, fee, tick, policy, steps=0):
 def has_target_room(side, target, limit):
     return limit is not None and isfinite(limit) and (
         target <= limit if side == 'Buy' else target >= limit)
+
+def fit_spot_reward(side, entry, fee, tick, policy, limit):
+    """Pick the largest initial Demo reward tier that fits the spot quote.
+
+    The existing entry gate rejects the signal if even the smallest tier fails.
+    Keep the selected policy with the trade so fill reconciliation uses it too.
+    """
+    for reward in sorted({policy['reward_risk'], 0.9, 0.8}, reverse=True):
+        if reward > policy['reward_risk']:
+            continue
+        candidate = {**policy, 'reward_risk': reward}
+        target = plan(side, entry, fee, tick, candidate)['target']
+        if has_target_room(side, target, limit):
+            return candidate
+    return candidate

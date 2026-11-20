@@ -370,6 +370,11 @@ class Engine:
                     settings.bot_exit_policy, settings.bot_reward_risk,
                     settings.bot_trail_atr, settings.bot_trail_risk,
                     settings.bot_tp_trail_steps, settings.bot_tp_step_risk)
+                if (settings.bot_demo_adaptive_reward and bybit._site() == 'demo trading'
+                        and settings.bot_strategy == 'perp_spot_reference'
+                        and exit_policy['version'] == 'risk_reward_v2'):
+                    exit_policy = risk_exits.fit_spot_reward(
+                        signal.side, signal.price, fee_rate, rules['tick'], exit_policy, signal.target_limit)
                 take_profit = risk_exits.plan(signal.side, signal.price, fee_rate, rules['tick'], exit_policy)['target']
             except ValueError as error:
                 record(db, bot.user_id, 'signal_skipped', f'{signal.symbol}: {error}', signal=signal.to_dict())

@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     # Experimental policies apply to new testnet / demo-trading positions; saved per trade.
     bot_exit_policy: Literal["legacy", "risk_reward_v1", "risk_reward_v2"] = "legacy"
     # risk_reward_v2 only: TP distance in R (net, after fees) and trailing distance caps.
+    bot_demo_adaptive_reward: bool = False
     bot_reward_risk: float = Field(default=1.0, gt=0, le=5)
     bot_trail_atr: float = Field(default=0.5, gt=0, le=5)
     bot_trail_risk: float = Field(default=0.35, gt=0, le=2)
