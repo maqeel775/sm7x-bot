@@ -77,6 +77,8 @@ class Engine:
         self.universe: list[dict] = []
         self.refreshed_at = 0.0
         self.last_scanned_candle: int | None = None
+        self.settlement_retry_after = 0.0
+        self.last_settlement_id = 0
         self.telegram_offset = 0
         self.telegram_poll_after = 0.0
         self.telegram_poll_failures = 0
@@ -133,6 +135,24 @@ class Engine:
                             self.guard(db, bot, self.open_trades, db, bot, signals)
             for bot in running:
                 self.guard(db, bot, self.daily_summary, db, bot)
+
+            if self.clock() >= self.settlement_retry_after:
+                self.settlement_retry_after = self.clock() + 60
+                self.guard(db, None, self.retry_settlement, db)
+
+    def retry_settlement(self, db):
+        pending = select(BotTrade).join(ExchangeConnection, ExchangeConnection.user_id == BotTrade.user_id).where(
+            BotTrade.status == "closed", BotTrade.pnl.is_(None), BotTrade.network == bybit._site(),
+            ExchangeConnection.exchange_name == BotTrade.exchange_name)
+        trade = db.scalar(pending.where(BotTrade.id > self.last_settlement_id).order_by(BotTrade.id).limit(1))
+        if trade is None:
+            self.last_settlement_id = 0
+            return
+        self.last_settlement_id = trade.id
+        _, key, secret = self.keys(db, trade.user_id)
+        if self.settle(trade, key, secret):
+            record(db, trade.user_id, "trade_reconciled", f"Confirmed {trade.symbol} close on Bybit.",
+                   trade_id=trade.id, pnl=trade.pnl, exit_price=trade.exit_price)
 
     def guard(self, db, bot: Bot | None, step, *args):
         """Run one step; record any failure against the bot and carry on."""
@@ -848,23 +868,29 @@ class Engine:
         sign = 1 if trade.side == "Buy" else -1
         return sign * (mark - entry) * size - fee * (entry + mark) * size
 
+    def settle(self, trade, key, secret):
+        end = aware(trade.closed_at) or self.now()
+        result = self.client.trade_settlement(key, secret, trade.symbol, trade.side, trade.qty,
+                                              trade.order_link_id, int(end.timestamp() * 1000))
+        if result is None:
+            return False
+        trade.pnl, trade.exit_price = result["pnl"], result["exit_price"]
+        trade.closed_at = datetime.fromtimestamp(result["closed_ms"] / 1000, timezone.utc)
+        if trade.exit_reason in (None, "closed_on_bybit"):
+            trade.exit_reason = result["reason"] or self.exit_reason(trade)
+        trade.signal = {**(trade.signal or {}), "settlement": {
+            "source": result["source"], "exit_order_ids": result["exit_order_ids"]}}
+        return True
+
     def finish(self, db, bot: Bot, trade: BotTrade, key: str, secret: str) -> None:
-        """The position is gone on Bybit: record how it closed."""
-        opened_ms = int(aware(trade.opened_at).timestamp() * 1000)
-        rows = [
-            row for row in self.client.closed_pnl(key, secret, trade.symbol, opened_ms - 60_000)
-            if int(float(row.get("updatedTime") or row.get("createdTime") or 0)) >= opened_ms - 60_000
-        ]
-        if not rows:
+        """The position is gone. Delayed records are retried separately from trading."""
+        if not self.settle(trade, key, secret):
             trade.close_checks += 1
             if trade.close_checks < CLOSE_CHECKS:
-                return  # Bybit's record can lag a few seconds
-        else:
-            trade.pnl = round(sum(float(row.get("closedPnl") or 0) for row in rows), 4)
-            trade.exit_price = float(rows[0].get("avgExitPrice") or 0) or None
-        if trade.exit_reason is None:
-            trade.exit_reason = self.exit_reason(trade)
-        trade.status, trade.closed_at = "closed", self.now()
+                return
+            trade.closed_at = self.now()
+            trade.exit_reason = trade.exit_reason or "closed_on_bybit"
+        trade.status = "closed"
         minutes = int((trade.closed_at - aware(trade.opened_at)).total_seconds() // 60)
         record(db, bot.user_id, "trade_closed",
                f"Closed {trade.symbol}: {'unknown' if trade.pnl is None else f'{trade.pnl:+.2f}'} USDT ({trade.exit_reason}).",

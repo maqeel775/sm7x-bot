@@ -666,12 +666,67 @@ def open_positions(api_key: str, api_secret: str) -> list[dict]:
     return _positions(api_key, api_secret)
 
 
-def closed_pnl(api_key: str, api_secret: str, symbol: str, since_ms: int) -> list[dict]:
-    """Closed-position records for symbol since since_ms, newest first."""
-    result = _get("/v5/position/closed-pnl", api_key, api_secret,
-                  {"category": "linear", "symbol": symbol, "startTime": since_ms, "limit": 50})
-    rows = result.get("list")
-    return rows if isinstance(rows, list) else []
+def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms):
+    """Match this bot entry to its closing orders before reading any P&L."""
+    path = "/v5/order/history"
+    params = {"category": "linear", "symbol": symbol}
+    entries = _get(path, key, secret, dict(params, orderLinkId=link_id)).get("list") or []
+    entry = next((r for r in entries if r.get("orderLinkId") == link_id and
+                  r.get("side") == side and r.get("symbol") == symbol), None)
+    if entry is None or Decimal(entry.get("cumExecQty") or "0") != Decimal(str(qty)):
+        return None
+    start = int(entry["createdTime"])
+    if not 0 <= end_ms - start < 7 * 86400000:
+        return None
+    window = dict(params, startTime=start, endTime=end_ms, limit=50)
+    orders = _pages(path, key, secret, window)
+    if len(orders) >= MAX_PAGES * window["limit"]:
+        return None  # history may be incomplete
+    exits = []
+    filled = Decimal(0)
+    unique_orders = {r["orderId"]: r for r in orders}
+    for row in sorted(unique_orders.values(), key=lambda r: int(r["updatedTime"])):
+        if (row["orderId"] == entry["orderId"] or row["symbol"] != symbol or
+                row.get("positionIdx") != entry.get("positionIdx") or
+                int(row["updatedTime"]) < int(entry["createdTime"])):
+            continue
+        size = Decimal(row.get("cumExecQty") or "0")
+        if not size:
+            continue
+        if row["side"] == side or row["orderStatus"] not in (
+                "Filled", "Cancelled", "PartiallyFilledCanceled"):
+            return None  # an intervening fill makes attribution ambiguous
+        exits.append(row)
+        filled += size
+        if filled >= Decimal(str(qty)):
+            break
+    if filled != Decimal(str(qty)):
+        return None
+    ledger = {r["orderId"]: r for r in _pages("/v5/position/closed-pnl", key, secret, window)}
+    value = sum(Decimal(r["cumExecValue"]) for r in exits)
+    if all(r["orderId"] in ledger and ledger[r["orderId"]].get("closedPnl") not in (None, "")
+           and Decimal(ledger[r["orderId"]].get("closedSize") or "0") == Decimal(r["cumExecQty"])
+           for r in exits):
+        pnl = sum(Decimal(ledger[r["orderId"]]["closedPnl"]) for r in exits)
+        source = "closed_pnl"
+    else:
+        # Funding may settle at a UTC hour boundary. Wait for the official
+        # ledger when order fees alone cannot account for the full result.
+        if not all(r.get("reduceOnly") is True for r in exits):
+            return None
+        if start // 3600000 != int(exits[-1]["updatedTime"]) // 3600000:
+            return None
+        fees = [r.get("cumFeeDetail") or {} for r in [entry, *exits]]
+        if any(set(f) != {"USDT"} or f["USDT"] in (None, "") for f in fees):
+            return None
+        gross = value - Decimal(entry["cumExecValue"])
+        pnl = (gross if side == "Buy" else -gross) - sum(Decimal(f["USDT"]) for f in fees)
+        source = "order_fills"
+    reason = {"TrailingStop": "trailing_stop", "TakeProfit": "take_profit",
+              "StopLoss": "stop_loss"}.get(exits[-1].get("stopOrderType"))
+    return {"pnl": float(round(pnl, 4)), "exit_price": float(value / filled),
+            "closed_ms": int(exits[-1]["updatedTime"]), "reason": reason,
+            "source": source, "exit_order_ids": [r["orderId"] for r in exits]}
 
 
 def chart_candles(symbol: str, interval: str, end_ms: int | None):
