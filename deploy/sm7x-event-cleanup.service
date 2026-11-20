@@ -1,0 +1,12 @@
+[Unit]
+Description=Remove SM7X Demo bot events older than three UTC days
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Environment="PGTZ=UTC"
+ExecStart=/usr/bin/docker exec --env PGTZ deploy-db-1 psql -X -v ON_ERROR_STOP=1 -U sm7x -d sm7x -c "DELETE FROM sm7x_demo.bot_events WHERE created_at < date_trunc('day', CURRENT_TIMESTAMP, 'UTC') - interval '72 hours'"
+Restart=on-failure
+RestartSec=5min

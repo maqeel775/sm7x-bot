@@ -1,0 +1,10 @@
+[Unit]
+Description=Clean SM7X Demo bot event logs at midnight UTC
+
+[Timer]
+OnCalendar=*-*-* 00:00:00 UTC
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
