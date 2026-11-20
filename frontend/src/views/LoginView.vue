@@ -373,6 +373,20 @@ const steps = [
 </template>
 
 <style scoped>
+input:not([type='checkbox']) {
+  color-scheme: dark;
+}
+
+@media (forced-colors: none) {
+  input:is(:autofill, :-webkit-autofill) {
+    /* Browsers paint saved credentials with their own background color. */
+    box-shadow: inset 0 0 0 100px var(--color-sm-black), var(--tw-ring-shadow, 0 0 transparent);
+    -webkit-text-fill-color: white;
+    caret-color: white;
+    transition: none;
+  }
+}
+
 .brand-panel {
   background-image:
     linear-gradient(180deg, rgba(5, 5, 5, 0.9) 0%, rgba(5, 5, 5, 0.55) 45%, rgba(5, 5, 5, 0.75) 100%),
