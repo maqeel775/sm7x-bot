@@ -54,6 +54,23 @@ sudo docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$repo/frontend:/app" -w /app node:24-bookworm-slim \
     sh -ec 'npm ci --no-audit --no-fund && npm run build -- --outDir .deploy-dist'
 test -s frontend/.deploy-dist/index.html
+# Open tabs still import routes from the build that served their document.
+# Retain two distinct frontend generations, including each chunk's dependencies.
+current=frontend/dist
+staged=frontend/.deploy-dist
+if [[ -d "$current/assets" ]]; then
+    if cmp -s "$current/index.html" "$staged/index.html"; then
+        if [[ -d "$current/old-assets" ]]; then
+            cp -al "$current/old-assets" "$staged/"
+        fi
+    else
+        mkdir -p -m 755 "$staged/old-assets" "$staged/old-assets/1"
+        cp -al "$current/assets" "$staged/old-assets/1/"
+        if [[ -d "$current/old-assets/1" ]]; then
+            cp -al "$current/old-assets/1" "$staged/old-assets/2"
+        fi
+    fi
+fi
 "${dc[@]}" build api worker
 
 # Ensure Demo trade tables exist before the API or worker can read trading state.

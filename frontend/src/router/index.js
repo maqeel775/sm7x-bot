@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -79,6 +80,29 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && !auth.isLoggedIn) return { name: 'login' }
   if (to.meta.guestOnly && auth.isLoggedIn) return { name: 'dashboard' }
   return true
+})
+
+// Tabs older than the retained builds can still request a removed lazy route.
+export const navigationRetryUrl = shallowRef(null)
+const recoveryKey = 'sm7x-route-recovery'
+router.onError((error, to) => {
+  if (!/dynamically imported module|importing a module script|module script failed|unable to preload css|loading (css )?chunk/i.test(error.message)) return
+  const target = new URL(router.resolve(to).href, window.location.origin)
+  if (target.origin !== window.location.origin) return
+  navigationRetryUrl.value = target.href
+  if (!navigator.onLine) return
+  try {
+    if (sessionStorage.getItem(recoveryKey) === target.href) return
+    sessionStorage.setItem(recoveryKey, target.href)
+  } catch {
+    return
+  }
+  window.location.assign(target.href)
+})
+router.afterEach((_to, _from, failure) => {
+  if (failure) return
+  navigationRetryUrl.value = null
+  try { sessionStorage.removeItem(recoveryKey) } catch { /* Storage is optional. */ }
 })
 
 export default router
