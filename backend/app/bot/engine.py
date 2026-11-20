@@ -357,6 +357,7 @@ class Engine:
         # Rounded away from the entry, so neither lands on the entry price itself.
         take_profit = bybit.away_from(signal.price, take_profit, rules["tick"])
         stop_loss = bybit.away_from(signal.price, stop_loss, rules["tick"])
+        sizing_stop = None
         exit_policy = None
         if settings.bot_exit_policy in risk_exits.VERSIONS:
             if bybit._site() == 'main site':
@@ -365,6 +366,14 @@ class Engine:
                 stop_loss = risk_exits.structural_stop(signal.side, signal.price, signal.atr,
                     signal.structure_stop, rules['tick'], settings.bot_min_stop_loss_percent,
                     settings.bot_stop_loss_atr)
+                if (settings.bot_demo_adaptive_stop and bybit._site() == 'demo trading'
+                        and settings.bot_strategy == 'perp_spot_reference'
+                        and settings.bot_exit_policy == 'risk_reward_v2'):
+                    sizing_stop = stop_loss  # A tighter stop must not increase the position size.
+                    floor = risk_exits.volatility_floor_percent(
+                        signal.price, signal.atr, settings.bot_min_stop_loss_percent)
+                    stop_loss = risk_exits.structural_stop(signal.side, signal.price, signal.atr,
+                        signal.structure_stop, rules['tick'], floor, settings.bot_stop_loss_atr)
                 exit_policy = risk_exits.policy_snapshot(signal.atr, stop_loss,
                     settings.bot_risk_slippage_percent, settings.bot_exit_cost_buffer_percent,
                     settings.bot_exit_policy, settings.bot_reward_risk,
@@ -400,7 +409,9 @@ class Engine:
             return None
         # Reserve entry fees as well as margin, and always round quantity down.
         max_notional = margin / (1 / leverage + fee_rate)
-        qty = bybit.floor_to_step(min(risk_budget / unit_risk,
+        sizing_risk = (strategy.stop_loss_cost(signal.price, sizing_stop, fee_rate,
+                        settings.bot_risk_slippage_percent) if sizing_stop is not None else unit_risk)
+        qty = bybit.floor_to_step(min(risk_budget / sizing_risk,
                                       max_notional / signal.price, rules["max_market_qty"]), rules["qty_step"])
         if qty <= 0 or qty < rules["min_qty"] or qty * signal.price < rules["min_notional"]:
             record(db, bot.user_id, "signal_skipped",

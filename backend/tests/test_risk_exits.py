@@ -51,6 +51,13 @@ class RiskExitTests(unittest.TestCase):
             self.assertFalse(risk_exits.has_target_room(side, target, 100))
             self.assertEqual(policy['reward_risk'], 1.)
 
+    def test_demo_floor_tracks_volatility_and_respects_structure(self):
+        for atr, expected in ((.1, .9), (.7, 1.05), (1.5, 1.2)):
+            floor = risk_exits.volatility_floor_percent(100, atr, 1.2)
+            self.assertAlmostEqual(floor, expected)
+        for side, swing in (('Buy', 98), ('Sell', 102)):
+            self.assertEqual(risk_exits.structural_stop(side, 100, .1, swing, .01, .9), swing)
+
     def test_keeps_exchange_tp_and_risk_budget(self):
         for side in ('Buy', 'Sell'):
             trade, client, engine = self.open(side)

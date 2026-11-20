@@ -44,6 +44,13 @@ def policy_snapshot(atr, stop, execution_percent, buffer_percent, version='risk_
                 execution_percent=execution_percent, buffer_percent=buffer_percent)
 
 
+def volatility_floor_percent(entry, atr, configured_floor):
+    """Demo floor follows 1.5 ATR within 0.9% and the existing floor."""
+    if not all(isfinite(value) and value > 0 for value in (entry, atr)):
+        raise ValueError("Invalid volatility inputs")
+    return min(configured_floor, max(.9, 150 * atr / entry))
+
+
 def structural_stop(side, entry, atr, anchor, tick, min_percent=.4, atr_multiple=1.):
     if anchor is None or not all(isfinite(x) and x > 0 for x in (entry, atr, anchor, tick)):
         raise ValueError('Missing or invalid structural stop')
