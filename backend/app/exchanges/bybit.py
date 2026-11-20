@@ -575,16 +575,36 @@ def set_take_profit(api_key: str, api_secret: str, symbol: str, target: str) -> 
             raise
 
 
-def set_trailing_stop(api_key: str, api_secret: str, symbol: str, distance: str, active_price: str) -> None:
-    """Trailing stop on an open position: activates at active_price, then trails by distance (a price amount)."""
+def set_trailing_stop(api_key: str, api_secret: str, symbol: str, distance: str,
+                      active_price: str, *, side: str) -> str:
+    """Register the planned trail, or arm immediately if its activation was crossed."""
+    path = "/v5/position/trading-stop"
+    body = {"category": "linear", "symbol": symbol, "tpslMode": "Full", "positionIdx": 0,
+            "trailingStop": distance}
     try:
-        _post("/v5/position/trading-stop", api_key, api_secret, {
-            "category": "linear", "symbol": symbol, "tpslMode": "Full", "positionIdx": 0,
-            "trailingStop": distance, "activePrice": active_price,
-        })
+        _post(path, api_key, api_secret, dict(body, activePrice=active_price))
+        return "conditional"
     except ExchangeError as error:
-        if error.code != 34040:  # "not modified": already set the same way
+        if error.code == 34040:  # same settings already registered
+            return "conditional"
+        if error.code != 10001 or "trailingprofit" not in error.message.lower():
             raise
+        # The rejection may be stale by the time it reaches us. Check the same
+        # contract's last trade, since mark price does not activate this trail.
+        rows = _public("/v5/market/tickers", {"category": "linear", "symbol": symbol}).get("list") or []
+        last = next((_number(row.get("lastPrice")) for row in rows if row.get("symbol") == symbol), 0)
+        target = float(active_price)
+        crossed = (side == "Buy" and last >= target) or (side == "Sell" and last <= target)
+        if not math.isfinite(last) or last <= 0 or not crossed:
+            raise
+
+    # Omitting activePrice tells Bybit to start tracking from its current LTP.
+    try:
+        _post(path, api_key, api_secret, body)
+    except ExchangeError as error:
+        if error.code != 34040:
+            raise
+    return "immediate"
 
 
 def entry_quote(symbol: str) -> dict:

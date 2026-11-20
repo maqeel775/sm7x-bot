@@ -21,7 +21,7 @@ const levels = computed(() => {
   return [
     ['Entry', live.value?.entry_price || t.entry_price, '#73b6f4'], ['Mark', live.value?.mark_price, '#f6c253'], ['Take profit', t.take_profit, '#28d8a3'],
     ['Stop loss', t.stop_loss, '#ff858d'], ['Trailing trigger', data.trigger, '#ffbf64'],
-    ['Trail activation', t.trailing?.active_price, '#c6a5ff'], ['Exit', t.exit_price, '#e6e9ed'],
+    ['Trail activation', t.trailing?.immediate ? null : t.trailing?.active_price, '#c6a5ff'], ['Exit', t.exit_price, '#e6e9ed'],
   ].filter(([, price]) => price > 0)
 })
 const pnl = computed(() => trade.value?.status === 'closed' ? trade.value.pnl : live.value?.unrealised_pnl)

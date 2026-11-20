@@ -261,8 +261,8 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                 <td class="px-4 py-5 text-right whitespace-nowrap font-semibold text-red-300">{{ price(trade.stop_loss) }}</td>
                 <td class="px-4 py-5 text-right whitespace-nowrap">
                   <template v-if="trade.trailing">
-                    <p class="font-medium">{{ price(trade.trailing.active_price) }}</p>
-                    <p class="mt-2 text-[11px] text-sm-muted">Activation · Gap {{ price(trade.trailing.distance) }}</p>
+                    <p class="font-medium">{{ trade.trailing.immediate ? 'Active' : price(trade.trailing.active_price) }}</p>
+                    <p class="mt-2 text-[11px] text-sm-muted">{{ trade.trailing.immediate ? 'Gap' : 'Activation · Gap' }} {{ price(trade.trailing.distance) }}</p>
                   </template>
                   <span v-else class="text-sm-muted">—</span>
                 </td>

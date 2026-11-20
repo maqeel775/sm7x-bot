@@ -752,16 +752,33 @@ class Engine:
                 return None
             distance, active = plan['distance'], plan['activation']
         config = {"distance": distance, "active_price": active, "entry_price": trade.entry_price}
-        if (trade.signal or {}).get("trailing") == config:
-            return config  # let Bybit retain its best price and trail continuously
-        try:
-            self.client.set_trailing_stop(key, secret, trade.symbol, bybit.format_step(distance, tick), bybit.format_step(active, tick))
-        except ExchangeError as error:
-            record(db, bot.user_id, "trailing_failed", f"{trade.symbol}: trailing stop not set ({error.message}).", "warning")
+        signal = trade.signal or {}
+        registered = signal.get("trailing") or {}
+        if all(registered.get(k) == v for k, v in config.items()):
+            return registered  # preserve the exchange's best price across worker cycles
+        retry = signal.get("trailing_retry") or {}
+        if retry.get("config") == config and self.clock() < retry["after"]:
             return None
-        record(db, bot.user_id, "trailing_updated",
-               f"{trade.symbol}: trail activates at {active:g}, distance {distance:g}.",
-               trade_id=trade.id, **config)
+        try:
+            mode = self.client.set_trailing_stop(key, secret, trade.symbol, bybit.format_step(distance, tick),
+                                                 bybit.format_step(active, tick), side=trade.side)
+        except ExchangeError as error:
+            attempts = retry["attempts"] + 1 if retry.get("config") == config else 1
+            delay = 10 * min(attempts, 3)
+            trade.signal = {**signal, "trailing_retry": {
+                "config": config, "attempts": attempts, "after": self.clock() + delay, "code": error.code}}
+            if attempts == 1 or retry.get("code") != error.code:
+                record(db, bot.user_id, "trailing_failed", f"{trade.symbol}: trailing stop not set ({error.message}).",
+                       "warning", trade_id=trade.id)
+            return None
+        if retry:
+            trade.signal = {k: v for k, v in signal.items() if k != "trailing_retry"}
+        if mode == "immediate":
+            config["immediate"] = True
+            message = f"{trade.symbol}: trail started immediately after crossing {active:g}, distance {distance:g}."
+        else:
+            message = f"{trade.symbol}: trail activates at {active:g}, distance {distance:g}."
+        record(db, bot.user_id, "trailing_updated", message, trade_id=trade.id, **config)
         return config
 
     # ---- managing open trades -----------------------------------------------------
