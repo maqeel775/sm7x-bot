@@ -15,7 +15,7 @@ const live = computed(() => trade.value && trade.value.status !== 'closed'
   : null)
 const levels = computed(() => {
   const t = trade.value
-  if (!t) return []
+  if (!t || t.status === 'closed') return []
   const data = result.value
   return [
     ['Entry', live.value?.entry_price || t.entry_price, '#73b6f4'], ['Mark', live.value?.mark_price, '#f6c253'], ['Take profit', t.take_profit, '#28d8a3'],
@@ -122,14 +122,14 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer); destroy() })
       <TradingChart v-else-if="result" :symbol="props.fallback.symbol" :key="props.fallback.symbol" />
       <p v-else-if="!error" class="px-6 py-4 text-sm text-sm-muted">Loading chart…</p>
     </div>
-    <dl v-if="trade" class="levels" aria-label="Position price levels">
+    <dl v-if="levels.length" class="levels" aria-label="Position price levels">
       <div v-for="[label, price, color] in levels" :key="label">
         <dt><i :style="{ backgroundColor: color }"></i>{{ label }}</dt>
         <dd>{{ number.format(price) }}</dd>
       </div>
     </dl>
-    <p v-if="trade?.trailing && !result.trigger" class="text-xs text-sm-muted px-6 py-2">
-      {{ trade.status === 'closed' ? 'Final trailing trigger unavailable.' : 'Exchange trigger unavailable.' }}
+    <p v-if="trade?.trailing && trade.status !== 'closed' && !result.trigger" class="text-xs text-sm-muted px-6 py-2">
+      Exchange trigger unavailable.
     </p>
   </section>
 </template>
