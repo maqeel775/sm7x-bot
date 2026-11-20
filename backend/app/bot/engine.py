@@ -408,6 +408,8 @@ class Engine:
 
         unit_risk = strategy.stop_loss_cost(signal.price, stop_loss, fee_rate,
                                              settings.bot_risk_slippage_percent)
+        if settings.bot_max_risk_usdt is not None:
+            risk_budget = min(risk_budget, settings.bot_max_risk_usdt)
         if unit_risk <= 0 or risk_budget <= 0 or margin <= 0:
             return None
         # Reserve entry fees as well as margin, and always round quantity down.

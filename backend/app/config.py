@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     bot_universe_size: int = 50  # top USDT perpetuals by 24h volume
     bot_max_positions: int = 2
     bot_margin_percent: float = 5.0  # maximum share of equity as margin per position
+    bot_max_risk_usdt: float | None = Field(default=None, gt=0)
     bot_risk_percent: float = Field(default=0.05, gt=0, le=100)
     bot_risk_slippage_percent: float = Field(default=0.15, ge=0, lt=100)
     bot_leverage: int = 5

@@ -19,7 +19,7 @@ class RiskSizingTests(unittest.TestCase):
         cap.start()
         self.addCleanup(cap.stop)
 
-    def open(self, side="Buy", atr=1, minimum=0.001, step=0.001, max_qty=1000, margin=250):
+    def open(self, side="Buy", atr=1, minimum=0.001, step=0.001, max_qty=1000, margin=250, budget=2.5):
         client = Mock()
         client.entry_executions.return_value = []
         client.taker_fee_rate.return_value = .00055
@@ -30,7 +30,7 @@ class RiskSizingTests(unittest.TestCase):
                                                 qty_step=step, min_qty=minimum, min_notional=5, tick=.01)}
         signal = Signal("TEST", side, 100, atr, 55, 95, 1000000, 0)
         trade = engine.open_one(Mock(), SimpleNamespace(user_id=1),
-                                SimpleNamespace(exchange_name="bybit"), "", "", signal, margin, 2.5)
+                                SimpleNamespace(exchange_name="bybit"), "", "", signal, margin, budget)
         return trade, client
 
     def test_stop_budget_includes_fees_execution_and_quantity_rounding(self):
@@ -43,6 +43,14 @@ class RiskSizingTests(unittest.TestCase):
                     self.assertGreater(risk, 2.45)
                     self.assertAlmostEqual(trade.margin, trade.qty * 100 / trade.leverage)
                     client.open_market.assert_called_once()
+
+    def test_usdt_cap_limits_each_new_trade(self):
+        with patch.object(settings, 'bot_max_risk_usdt', 10):
+            for side in ("Buy", "Sell"):
+                for budget in (3, 81.72):
+                    trade, _ = self.open(side=side, budget=budget, margin=5000)
+                    self.assertEqual(trade.signal["risk"]["budget_usdt"], min(10, budget))
+                    self.assertLessEqual(trade.signal["risk"]["estimated_loss_usdt"], min(10, budget))
 
     def test_below_exchange_minimum_skips_without_rounding_up(self):
         trade, client = self.open(minimum=10)
