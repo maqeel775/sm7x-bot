@@ -23,6 +23,7 @@ const errors = reactive({ name: '', email: '', password: '', confirm: '', accept
 const notice = reactive({ text: '', ok: false })
 const busy = ref(false)
 const showPassword = ref(false)
+const showConfirm = ref(false)
 const showRisk = ref(false)
 
 watch(mode, () => {
@@ -30,6 +31,7 @@ watch(mode, () => {
   notice.text = ''
   form.password = ''
   form.confirm = ''
+  showConfirm.value = false
   showPassword.value = false
 })
 
@@ -108,9 +110,10 @@ async function submit() {
 }
 
 const inputClass =
-  'w-full h-12 bg-sm-black border rounded-lg px-4 text-white text-sm placeholder:text-gray-600 ' +
+  'w-full h-12 bg-sm-black border rounded-lg px-4 text-white text-base sm:text-sm placeholder:text-gray-600 ' +
   'transition focus:outline-hidden focus:border-sm-teal focus:ring-2 focus:ring-sm-teal/20'
-const labelClass = 'block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5'
+const labelClass = 'block text-xs font-semibold text-gray-300 mb-1.5'
+const visibilityClass = 'absolute inset-y-0 right-1 min-w-12 rounded-md px-2 text-xs font-semibold text-sm-teal cursor-pointer'
 const fieldBorder = (name) => (errors[name] ? 'border-red-500' : 'border-gray-800')
 
 const steps = [
@@ -162,11 +165,11 @@ const steps = [
 
     <!-- ===== Right: form ===== -->
     <main class="flex flex-col min-h-screen lg:border-l lg:border-sm-gray">
-      <header class="px-6 py-5 lg:hidden">
+      <header class="border-b border-sm-line px-5 py-4 lg:hidden">
         <BrandLogo />
       </header>
 
-      <div class="flex-1 flex items-center justify-center px-6 pt-4 pb-12 lg:py-16">
+      <div class="flex-1 flex items-center justify-center px-5 py-7 sm:px-6 lg:py-16">
         <div class="w-full max-w-md">
           <h2 class="text-3xl font-black tracking-tight">
             {{ isSignup ? 'Create your account' : 'Welcome back' }}
@@ -177,7 +180,7 @@ const steps = [
 
           <!-- tabs -->
           <div
-            class="relative grid grid-cols-2 mt-8 p-1 rounded-xl bg-sm-card border border-gray-800"
+            class="relative grid grid-cols-2 mt-5 sm:mt-8 p-1 rounded-xl bg-sm-card border border-gray-800"
             role="tablist"
           >
             <div
@@ -219,7 +222,7 @@ const steps = [
             {{ notice.text }}
           </div>
 
-          <form class="mt-6 space-y-5" novalidate @submit.prevent="submit">
+          <form class="mt-5 space-y-4 sm:mt-6 sm:space-y-5" novalidate @submit.prevent="submit">
             <div v-if="isSignup">
               <label for="auth_name" :class="labelClass">Full name</label>
               <input
@@ -262,7 +265,8 @@ const steps = [
                 />
                 <button
                   type="button"
-                  class="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-sm-teal cursor-pointer"
+                  :class="visibilityClass"
+                  aria-controls="auth_password"
                   :aria-label="showPassword ? 'Hide password' : 'Show password'"
                   @click="showPassword = !showPassword"
                 >
@@ -286,15 +290,26 @@ const steps = [
             <template v-if="isSignup">
               <div>
                 <label for="auth_confirm" :class="labelClass">Confirm password</label>
-                <input
-                  id="auth_confirm"
-                  v-model="form.confirm"
-                  :type="showPassword ? 'text' : 'password'"
-                  autocomplete="new-password"
-                  placeholder="Repeat password"
-                  :class="[inputClass, fieldBorder('confirm')]"
-                  :aria-invalid="!!errors.confirm"
-                />
+                <div class="relative">
+                  <input
+                    id="auth_confirm"
+                    v-model="form.confirm"
+                    :type="showConfirm ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    placeholder="Repeat password"
+                    :class="[inputClass, fieldBorder('confirm'), 'pr-16']"
+                    :aria-invalid="!!errors.confirm"
+                  />
+                  <button
+                    type="button"
+                    :class="visibilityClass"
+                    aria-controls="auth_confirm"
+                    :aria-label="showConfirm ? 'Hide confirm password' : 'Show confirm password'"
+                    @click="showConfirm = !showConfirm"
+                  >
+                    {{ showConfirm ? 'Hide' : 'Show' }}
+                  </button>
+                </div>
                 <p v-if="errors.confirm" class="mt-1.5 text-xs text-red-400">{{ errors.confirm }}</p>
               </div>
 

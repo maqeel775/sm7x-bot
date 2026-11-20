@@ -140,13 +140,10 @@ async function logout() {
         </details>
       </header>
 
-      <main class="dashboard-canvas flex-1 px-5 lg:px-10 pt-6 lg:pt-9 pb-28 lg:pb-12">
+      <main class="dashboard-canvas flex-1 px-5 lg:px-10 pt-5 sm:pt-6 lg:pt-9 pb-28 lg:pb-12">
         <div class="mx-auto max-w-6xl">
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-6 lg:mb-8">
-            <div>
-              <h1 class="text-2xl lg:text-[1.75rem] font-extrabold tracking-tight">{{ route.meta.title }}</h1>
-              <p v-if="route.meta.subtitle" class="mt-1 text-sm text-sm-muted">{{ route.meta.subtitle }}</p>
-            </div>
+          <div class="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 lg:mb-8">
+            <h1 class="text-2xl lg:text-[1.75rem] font-extrabold tracking-tight">{{ route.meta.title }}</h1>
             <RouterLink
               :to="{ name: 'bot' }"
               class="flex items-center gap-2 h-9 px-3.5 rounded-full border text-xs font-semibold transition-colors"
@@ -159,6 +156,7 @@ async function logout() {
               <span class="w-2 h-2 rounded-full" :class="trading.botRunning ? 'bg-sm-teal' : 'bg-[#56615c]'"></span>
               {{ trading.botRunning ? 'Bot running' : 'Bot off' }}
             </RouterLink>
+            <p v-if="route.meta.subtitle" class="col-span-2 mt-1 text-sm leading-relaxed text-sm-muted">{{ route.meta.subtitle }}</p>
           </div>
 
           <RouterView />
@@ -175,8 +173,8 @@ async function logout() {
         v-for="item in nav"
         :key="item.name"
         :to="{ name: item.name }"
-        class="flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold"
-        :class="route.name === item.name ? 'bg-sm-teal/10 text-sm-teal' : 'text-sm-muted'"
+        class="flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] leading-tight transition-colors focus-visible:outline-offset-[-3px]"
+        :class="route.name === item.name ? 'font-bold text-sm-teal' : 'font-medium text-sm-muted'"
         :aria-current="route.name === item.name ? 'page' : undefined"
       >
         <NavIcon :name="item.icon" class="w-5 h-5" />

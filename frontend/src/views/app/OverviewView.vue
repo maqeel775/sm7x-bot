@@ -45,10 +45,13 @@ const steps = computed(() => [
   },
   {
     title: 'Start the bot',
-    detail: trading.hasExchange ? 'Ready when you are' : 'Unlocks after an exchange is connected',
+    detail: trading.botRunning ? 'Running' : trading.hasExchange ? 'Ready when you are' : 'Unlocks after an exchange is connected',
     state: trading.botRunning ? 'done' : trading.hasExchange ? 'current' : 'locked',
   },
 ])
+
+const setupComplete = computed(() => steps.value.every(step => step.state === 'done'))
+const showSetup = ref(false)
 
 const status = computed(() => {
   if (trading.botRunning) {
@@ -219,7 +222,7 @@ const figures = computed(() => {
   <div class="space-y-5">
     <!-- Bot status and setup progress -->
     <section class="panel overflow-hidden">
-      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-5 p-6 lg:p-7">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 p-4 sm:gap-5 sm:p-6 lg:p-7">
         <div class="max-w-xl">
           <h2 class="text-xl lg:text-2xl font-extrabold tracking-tight">{{ status.headline }}</h2>
           <p class="mt-2 text-sm text-sm-muted leading-relaxed">{{ status.text }}</p>
@@ -232,11 +235,23 @@ const figures = computed(() => {
         </RouterLink>
       </div>
 
-      <ol class="grid sm:grid-cols-3 border-t border-sm-line">
+      <button
+        v-if="setupComplete"
+        type="button"
+        class="flex min-h-11 w-full items-center gap-2 border-t border-sm-line px-4 text-xs font-semibold text-sm-muted sm:hidden"
+        :aria-expanded="showSetup"
+        aria-controls="setup-steps"
+        @click="showSetup = !showSetup"
+      >
+        <NavIcon name="check" class="size-4 text-sm-teal" />
+        Setup complete
+        <span aria-hidden="true" class="ml-auto">{{ showSetup ? '−' : '+' }}</span>
+      </button>
+      <ol id="setup-steps" class="sm:grid sm:grid-cols-3 border-t border-sm-line" :class="{ 'max-sm:hidden': setupComplete && !showSetup }">
         <li
           v-for="(step, index) in steps"
           :key="step.title"
-          class="flex items-start gap-3 px-6 py-4 border-sm-line max-sm:border-b max-sm:last:border-b-0 sm:border-r sm:last:border-r-0"
+          class="flex items-start gap-3 px-4 py-3 sm:px-6 sm:py-4 border-sm-line max-sm:border-b max-sm:last:border-b-0 sm:border-r sm:last:border-r-0"
           :class="step.state === 'current' ? 'bg-sm-teal/[0.06]' : ''"
         >
           <span
@@ -265,7 +280,7 @@ const figures = computed(() => {
     <section class="panel" aria-label="Account figures">
       <header
         v-if="connected"
-        class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4 border-b border-sm-line"
+        class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 sm:px-6 py-4 border-b border-sm-line"
       >
         <div class="flex items-center gap-3 min-w-0">
           <span
@@ -295,13 +310,13 @@ const figures = computed(() => {
             </p>
           </div>
         </div>
-        <div class="flex items-center gap-3 text-xs text-sm-muted">
+        <div class="flex w-full items-center justify-between gap-3 text-xs text-sm-muted sm:w-auto">
           <span v-if="loading" role="status">Updating from {{ connected.exchange_name }}</span>
           <span v-else-if="updatedAt">Updated {{ updatedAt }}</span>
           <button
             type="button"
             :disabled="loading"
-            class="h-8 px-3 rounded-lg border border-sm-line font-semibold hover:text-white hover:border-[#35423c] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-progress"
+            class="h-11 sm:h-8 px-3 rounded-lg border border-sm-line font-semibold hover:text-white hover:border-[#35423c] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-progress"
             @click="refresh"
           >
             Refresh
