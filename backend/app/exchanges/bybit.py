@@ -672,3 +672,31 @@ def closed_pnl(api_key: str, api_secret: str, symbol: str, since_ms: int) -> lis
                   {"category": "linear", "symbol": symbol, "startTime": since_ms, "limit": 50})
     rows = result.get("list")
     return rows if isinstance(rows, list) else []
+
+
+def chart_candles(symbol: str, interval: str, end_ms: int | None):
+    params = {"category": "linear", "symbol": symbol, "interval": interval, "limit": 180}
+    if end_ms is not None:
+        params["end"] = end_ms
+    rows = _public("/v5/market/kline", params)["list"]
+    return [{"time": int(row[0]) // 1000, "open": float(row[1]), "high": float(row[2]),
+             "low": float(row[3]), "close": float(row[4])} for row in reversed(rows)]
+
+
+def chart_trigger(key, secret, trade):
+    """Use the exchange's trigger, scoped to this position's side and lifetime."""
+    params = {"category": "linear", "symbol": trade.symbol, "limit": 50}
+    historical = trade.status == "closed"
+    since = int(trade.opened_at.timestamp() * 1000)
+    if historical:
+        end = int(trade.closed_at.timestamp() * 1000)
+        params.update(startTime=max(since - 60000, end - 6 * 86400000), endTime=end)
+    rows = _get("/v5/order/history" if historical else "/v5/order/realtime",
+                key, secret, params).get("list") or []
+    side = "Sell" if trade.side == "Buy" else "Buy"
+    for row in sorted(rows, key=lambda r: int(r.get("updatedTime") or 0), reverse=True):
+        if (row.get("stopOrderType") == "TrailingStop" and row.get("side") == side
+                and int(row.get("updatedTime") or 0) >= since - 1000
+                and (not historical or row.get("orderStatus") == "Filled")):
+            return _number(row.get("triggerPrice")) or None
+    return None

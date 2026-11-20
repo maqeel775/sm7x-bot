@@ -274,3 +274,33 @@ def telegram_unlink(user: User = Depends(get_current_user), db: Session = Depend
     db.execute(delete(TelegramLink).where(TelegramLink.user_id == user.id))
     db.add(BotEvent(user_id=user.id, kind="telegram_unlinked", level="info", message="Telegram alerts turned off."))
     db.commit()
+
+
+@router.get("/bot/position-chart")
+def position_chart(interval: str = Query("15", pattern="^(1|5|15|60|240)$"),
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    base = select(BotTrade).where(BotTrade.user_id == user.id)
+    trade = db.scalar(base.where(BotTrade.status.in_(ACTIVE)).order_by(
+        BotTrade.opened_at.desc(), BotTrade.id.desc()).limit(1))
+    if trade is None:
+        trade = db.scalar(base.where(BotTrade.status == "closed").order_by(
+            BotTrade.closed_at.desc(), BotTrade.id.desc()).limit(1))
+    if trade is None:
+        return {"trade": None}
+    closed = trade.status == "closed"
+    try:
+        candles = bybit.chart_candles(trade.symbol, interval,
+                                      int((trade.closed_at if trade.closed_at.tzinfo else trade.closed_at.replace(tzinfo=timezone.utc)).timestamp() * 1000) if closed and trade.closed_at else None)
+    except ExchangeError as error:
+        raise HTTPException(502, error.message) from None
+    trigger = None
+    if (trade.signal or {}).get("trailing"):
+        connection = db.scalar(select(ExchangeConnection).where(
+            ExchangeConnection.user_id == user.id, ExchangeConnection.exchange_name == trade.exchange_name))
+        if connection:
+            try:
+                trigger = bybit.chart_trigger(decrypt(connection.api_key_encrypted),
+                                              decrypt(connection.api_secret_encrypted), trade)
+            except (ExchangeError, KeyStoreError):
+                pass  # Show the saved activation separately if the exchange trigger is unavailable.
+    return {"trade": _trade(trade), "trigger": trigger, "candles": candles}

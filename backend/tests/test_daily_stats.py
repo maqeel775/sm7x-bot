@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import Base
 from app.models import BotTrade, ExchangeConnection
 from app.bot.statistics import daily_stats, day_bounds, report_bounds
-from app.routers.bot import daily_trade_history, trade_report
+from app.routers.bot import daily_trade_history, trade_report, position_chart
 from fastapi import HTTPException
 from app.routers.exchanges import exchange_summary
 
@@ -36,6 +36,21 @@ class DailyStatsTests(unittest.TestCase):
         self.db.add(t)
         self.db.flush()
         return t
+
+    @patch('app.exchanges.bybit.chart_candles', return_value=[])
+    def test_chart_follows_latest_open_then_last_close_for_signed_in_user(self, candles):
+        self.trade(self.start, user_id=2)
+        self.assertIsNone(position_chart('15', self.user, self.db)['trade'])
+        first = self.trade(self.start)
+        newer = self.trade(self.start + timedelta(minutes=1))
+        self.assertEqual(position_chart('15', self.user, self.db)['trade']['id'], newer.id)
+        newer.status, newer.closed_at = 'closed', self.start + timedelta(minutes=2)
+        self.assertEqual(position_chart('15', self.user, self.db)['trade']['id'], first.id)
+        first.status, first.closed_at = 'closed', self.start + timedelta(minutes=3)
+        pending = self.trade(self.start + timedelta(minutes=4))
+        pending.status = 'pending'
+        self.assertEqual(position_chart('15', self.user, self.db)['trade']['id'], first.id)
+        self.assertEqual(candles.call_args.args[2], int((self.start.timestamp() + 180) * 1000))
 
     def test_utc_boundary_does_not_follow_pakistan_midnight(self):
         before = datetime(2026, 11, 18, 4, 59, 59, tzinfo=ZoneInfo('Asia/Karachi'))

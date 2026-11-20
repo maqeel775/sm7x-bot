@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
 import NavIcon from '@/components/app/NavIcon.vue'
-import TradingChart from '@/components/TradingChart.vue'
+import PositionChart from '@/components/PositionChart.vue'
 import TradeTable from '@/components/app/TradeTable.vue'
 
 const auth = useAuthStore()
@@ -399,16 +399,7 @@ const figures = computed(() => {
     </section>
 
     <div class="grid lg:grid-cols-3 gap-5">
-      <!-- Market -->
-      <section class="panel lg:col-span-2 flex flex-col overflow-hidden">
-        <header class="flex items-baseline justify-between gap-3 px-6 py-4 border-b border-sm-line">
-          <h2 class="text-sm font-bold">{{ market.title }}</h2>
-          <p class="text-xs text-sm-muted">{{ market.caption }}</p>
-        </header>
-        <div class="h-[360px]">
-          <TradingChart :key="market.symbol" :symbol="market.symbol" />
-        </div>
-      </section>
+      <PositionChart :positions="summary?.positions || []" :fallback="market" />
 
       <!-- Exchanges -->
       <section class="panel flex flex-col">
