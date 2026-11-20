@@ -2,6 +2,7 @@ x-demo-env: &demo_env
   BYBIT_BASE_URL: https://api-demo.bybit.com
   PGOPTIONS: "-c search_path=sm7x_demo,public"
   BOT_LIVE_TRADING: "false"
+  BOT_UNIVERSE_SIZE: "300"
   SHOW_UNIFIED_TRADING_BALANCE: "true"
 
 services:
