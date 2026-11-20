@@ -77,9 +77,13 @@ def plan(side, entry, fee, tick, policy, steps=0):
     target = away_from(entry, net_price(reward*risk), tick)
     distance = max(tick, round_to_step(max(entry*.0005,
                     min(policy['atr']*policy['trail_atr'], policy.get('trail_risk', .5)*risk)), tick))
+    if 'trail_gap_cap_percent' in policy:
+        gap_cap = max(tick, round_to_step(entry * policy['trail_gap_cap_percent'] / 100, tick))
+        distance = min(distance, gap_cap)
+    lock_price = net_price(entry * policy.get('trail_lock_percent', 0) / 100)
     sign = 1 if side == 'Buy' else -1
     activation = sign*max(sign*net_price(policy['activation_risk']*risk),
-                          sign*net_price(0)+distance)
+                          sign*lock_price+distance)
     activation = away_from(entry, activation, tick)
     if target <= 0 or activation <= 0:
         raise ValueError('Target or activation is not positive')

@@ -379,6 +379,9 @@ class Engine:
                     settings.bot_exit_policy, settings.bot_reward_risk,
                     settings.bot_trail_atr, settings.bot_trail_risk,
                     settings.bot_tp_trail_steps, settings.bot_tp_step_risk)
+                if (settings.bot_demo_early_profit_trail and bybit._site() == 'demo trading'
+                        and exit_policy['version'] == 'risk_reward_v2'):
+                    exit_policy.update(trail_gap_cap_percent=0.05, trail_lock_percent=0.05)
                 if (settings.bot_demo_adaptive_reward and bybit._site() == 'demo trading'
                         and settings.bot_strategy == 'perp_spot_reference'
                         and exit_policy['version'] == 'risk_reward_v2'):

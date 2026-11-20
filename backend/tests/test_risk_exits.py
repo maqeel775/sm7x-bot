@@ -51,6 +51,22 @@ class RiskExitTests(unittest.TestCase):
             self.assertFalse(risk_exits.has_target_room(side, target, 100))
             self.assertEqual(policy['reward_risk'], 1.)
 
+    def test_early_trail_protects_bmt_before_observed_peak_and_mirrors_for_shorts(self):
+        entry, tick, fee = .022141, .000001, .00055
+        for side, sign in [('Buy', 1), ('Sell', -1)]:
+            policy = risk_exits.policy_snapshot(.000326692, entry-sign*.000327, .15, .02,
+                                               'risk_reward_v2', .8)
+            original = risk_exits.plan(side, entry, fee, tick, policy)
+            early = risk_exits.plan(side, entry, fee, tick,
+                                   {**policy, 'trail_gap_cap_percent': .05, 'trail_lock_percent': .05})
+            self.assertTrue(early['trail_enabled'])
+            self.assertEqual(early['target'], original['target'])
+            self.assertLess(sign*(early['activation']-entry), .022322-entry)
+            self.assertGreater(sign*(original['activation']-entry), .022322-entry)
+            trigger = early['activation']-sign*early['distance']
+            net = sign*(trigger-entry)-fee*(entry+trigger)-entry*.0017
+            self.assertGreaterEqual(net, entry*.0005-1e-12)
+
     def test_demo_floor_tracks_volatility_and_respects_structure(self):
         for atr, expected in ((.1, .9), (.7, 1.05), (1.5, 1.2)):
             floor = risk_exits.volatility_floor_percent(100, atr, 1.2)
