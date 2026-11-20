@@ -28,7 +28,7 @@ class TradeSettlementTests(unittest.TestCase):
     def test_incomplete_or_ambiguous_history_stays_pending(self):
         for orders in ([dict(self.exit, cumExecQty="1")], [dict(self.exit, cumFeeDetail={})],
                        [dict(self.entry, orderId="other", updatedTime="115"), self.exit],
-                       [dict(self.exit, updatedTime="3600120")]):
+                       [dict(self.exit, reduceOnly=False)]):
             with self.subTest(orders=orders):
                 self.assertIsNone(self.settle(orders))
 
@@ -42,3 +42,22 @@ class TradeSettlementTests(unittest.TestCase):
         last = dict(self.exit, cumExecQty="1", cumExecValue="52")
         result = self.settle([last, first, first])
         self.assertEqual((result["exit_price"], result["pnl"]), (51.5, 2.88))
+
+class FundingWindowTests(unittest.TestCase):
+    def check_window(self, hours, next_hour=16, interval=4):
+        history = {"list": [{"symbol": "CARVUSDT", "fundingRateTimestamp": str(h * 3600000)}
+                            for h in hours]}
+        ticker = {"list": [{"symbol": "CARVUSDT", "fundingIntervalHour": str(interval),
+                            "nextFundingTime": str(next_hour * 3600000)}]}
+        with patch.object(bybit, "_public", side_effect=[history, ticker]):
+            return bybit.between_funding_events("CARVUSDT", 13 * 3600000 + 48 * 60000, 14 * 3600000 + 27000)
+
+    def test_hour_rollover_without_funding(self):
+        self.assertTrue(self.check_window([12, 8]))
+        self.assertTrue(self.check_window([16, 12, 8]))
+
+    def test_actual_or_unconfirmed_funding_stays_pending(self):
+        self.assertFalse(self.check_window([14, 12]))
+        self.assertFalse(self.check_window([]))
+        self.assertFalse(self.check_window([8]))
+        self.assertFalse(self.check_window([12], interval=1))

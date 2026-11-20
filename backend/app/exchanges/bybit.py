@@ -666,6 +666,31 @@ def open_positions(api_key: str, api_secret: str) -> list[dict]:
     return _positions(api_key, api_secret)
 
 
+def between_funding_events(symbol, start_ms, close_ms):
+    """Confirm the entire holding window falls between two funding events."""
+    hour_ms = 3600000
+    if start_ms // hour_ms == close_ms // hour_ms:
+        return True
+    params = {"category": "linear", "symbol": symbol}
+    history = _public("/v5/market/funding/history", dict(
+        params, startTime=max(0, start_ms - 24 * hour_ms),
+        endTime=min(int(time.time() * 1000), close_ms + 24 * hour_ms), limit=200))
+    times = [int(row["fundingRateTimestamp"]) for row in history.get("list") or []
+             if row.get("symbol") == symbol and row.get("fundingRateTimestamp")]
+    if not times or min(times) >= start_ms or any(start_ms <= t <= close_ms for t in times):
+        return False
+    if max(times) > close_ms:
+        return True
+
+    # For a recent close, the next settlement is still in the future.
+    # Check its published interval against the last actual settlement.
+    tickers = _public("/v5/market/tickers", params).get("list") or []
+    ticker = next((row for row in tickers if row.get("symbol") == symbol), {})
+    next_ms = int(ticker.get("nextFundingTime") or 0)
+    interval = int(ticker.get("fundingIntervalHour") or 0) * hour_ms
+    return interval > 0 and max(times) + interval == next_ms and close_ms < next_ms
+
+
 def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms):
     """Match this bot entry to its closing orders before reading any P&L."""
     path = "/v5/order/history"
@@ -710,11 +735,9 @@ def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms):
         pnl = sum(Decimal(ledger[r["orderId"]]["closedPnl"]) for r in exits)
         source = "closed_pnl"
     else:
-        # Funding may settle at a UTC hour boundary. Wait for the official
-        # ledger when order fees alone cannot account for the full result.
         if not all(r.get("reduceOnly") is True for r in exits):
             return None
-        if start // 3600000 != int(exits[-1]["updatedTime"]) // 3600000:
+        if not between_funding_events(symbol, start, int(exits[-1]["updatedTime"])):
             return None
         fees = [r.get("cumFeeDetail") or {} for r in [entry, *exits]]
         if any(set(f) != {"USDT"} or f["USDT"] in (None, "") for f in fees):
