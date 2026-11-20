@@ -5,7 +5,8 @@ x-demo-env: &demo_env
   BOT_DEMO_EARLY_PROFIT_TRAIL: "true"
   BOT_DEMO_ADAPTIVE_STOP: "true"
   BOT_DEMO_ADAPTIVE_REWARD: "true"
-  BOT_SIZING_MODE: equity_margin
+  BOT_SIZING_MODE: risk
+  BOT_RISK_PERCENT: "0.25"
   BOT_MARGIN_MODE: cross
   BOT_MARGIN_PERCENT: "5"
   BOT_LEVERAGE: "15"
