@@ -504,7 +504,9 @@ def trading_balance(api_key: str, api_secret: str) -> tuple[float, float]:
     result = _get("/v5/account/wallet-balance", api_key, api_secret, {"accountType": "UNIFIED"})
     rows = result.get("list") or [{}]
     wallet = rows[0] if isinstance(rows[0], dict) else {}
-    return _number(wallet.get("totalEquity")), _available(wallet)
+    available = (_number(wallet.get("totalAvailableBalance")) if settings.bot_margin_mode == "cross"
+                 else _available(wallet))
+    return _number(wallet.get("totalEquity")), max(0.0, available)
 
 
 def margin_mode(api_key: str, api_secret: str) -> str:
@@ -512,16 +514,15 @@ def margin_mode(api_key: str, api_secret: str) -> str:
     return str(_get("/v5/account/info", api_key, api_secret).get("marginMode") or "")
 
 
-def use_isolated_margin(api_key: str, api_secret: str) -> None:
-    """Switch the Unified Trading account to isolated margin, so each position can
-    lose at most its own margin."""
-    if margin_mode(api_key, api_secret) == "ISOLATED_MARGIN":
+def ensure_margin_mode(api_key: str, api_secret: str) -> None:
+    desired = "REGULAR_MARGIN" if settings.bot_margin_mode == "cross" else "ISOLATED_MARGIN"
+    if margin_mode(api_key, api_secret) == desired:
         return
-    result = _post("/v5/account/set-margin-mode", api_key, api_secret, {"setMarginMode": "ISOLATED_MARGIN"})
+    result = _post("/v5/account/set-margin-mode", api_key, api_secret, {"setMarginMode": desired})
     reasons = result.get("reasons") or []
     if reasons:
         text = "; ".join(str(r.get("reasonMsg") or r.get("reasonCode")) for r in reasons)
-        raise ExchangeError(f"Bybit would not switch the account to isolated margin: {text}")
+        raise ExchangeError(f"Bybit would not switch the account to {settings.bot_margin_mode} margin: {text}")
 
 
 def set_leverage(api_key: str, api_secret: str, symbol: str, leverage: int) -> None:

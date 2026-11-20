@@ -195,7 +195,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           The bot has not reported a recent market scan. Check the server connection before starting new trades.
         </p>
         <p v-if="bot?.status === 'stopped' && trading.hasExchange" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
-          Starting enables automated trading on your connected Bybit account using isolated margin.
+          Starting enables automated trading on your connected Bybit account using {{ bot?.rules?.margin_mode || 'isolated' }} margin.
         </p>
       </section>
 

@@ -59,6 +59,7 @@ def _rules() -> dict:
         "risk_slippage_percent": settings.bot_risk_slippage_percent,
         "exit_policy": settings.bot_exit_policy,
         "entry_order": settings.bot_entry_order, "trend_confirm_minutes": settings.bot_trend_confirm_minutes,
+        "margin_mode": settings.bot_margin_mode, "sizing_mode": settings.bot_sizing_mode,
         "margin_percent": settings.bot_margin_percent, "leverage": settings.bot_leverage,
         "max_hold_minutes": settings.bot_max_hold_minutes, "min_trades_per_day": settings.bot_min_trades_per_day,
         "net_take_profit_percent": settings.bot_net_take_profit_percent,
@@ -126,7 +127,7 @@ def start_bot(user: User = Depends(get_current_user), db: Session = Depends(get_
         return {"status": bot.status}
     try:
         key, secret = decrypt(connection.api_key_encrypted), decrypt(connection.api_secret_encrypted)
-        bybit.use_isolated_margin(key, secret)
+        bybit.ensure_margin_mode(key, secret)
     except KeyStoreError:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
                             "The saved key cannot be read on this server. Disconnect and connect the exchange again.") from None
@@ -144,7 +145,7 @@ def start_bot(user: User = Depends(get_current_user), db: Session = Depends(get_
         bot.last_error_at = now
     bot.last_summary_date = datetime.now(ZoneInfo(settings.bot_timezone)).date().isoformat()
     db.add(BotEvent(user_id=user.id, kind="bot_started", level="info",
-                    message=f"Bot started on Bybit {bybit._site()} (isolated margin).", data=_rules()))
+                    message=f"Bot started on Bybit {bybit._site()} ({settings.bot_margin_mode} margin).", data=_rules()))
     db.commit()
     return {"status": bot.status}
 

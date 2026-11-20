@@ -300,6 +300,8 @@ class Engine:
             return
 
         held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in active}
+        if settings.bot_margin_mode == "cross":
+            self.client.ensure_margin_mode(key, secret)
         equity, available = self.client.trading_balance(key, secret)
         margin = equity * settings.bot_margin_percent / 100
         risk_budget = equity * settings.bot_risk_percent / 100
@@ -345,6 +347,9 @@ class Engine:
     def open_one(self, db, bot, connection, key, secret, signal, margin, risk_budget) -> BotTrade | None:
         rules = self.instrument_rules.get(signal.symbol)
         if rules is None:
+            return None
+        if settings.bot_sizing_mode == "equity_margin" and rules["max_leverage"] < settings.bot_leverage:
+            record(db, bot.user_id, "signal_skipped", f"{signal.symbol}: {settings.bot_leverage}x leverage unavailable.")
             return None
         leverage = max(1, int(min(settings.bot_leverage, rules["max_leverage"])))
         take_profit, stop_loss = strategy.exits(signal.side, signal.price, signal.atr,
@@ -416,15 +421,17 @@ class Engine:
         max_notional = margin / (1 / leverage + fee_rate)
         sizing_risk = (strategy.stop_loss_cost(signal.price, sizing_stop, fee_rate,
                         settings.bot_risk_slippage_percent) if sizing_stop is not None else unit_risk)
-        qty = bybit.floor_to_step(min(risk_budget / sizing_risk,
-                                      max_notional / signal.price, rules["max_market_qty"]), rules["qty_step"])
+        max_qty = min(max_notional / signal.price, rules["max_market_qty"])
+        if settings.bot_sizing_mode == "risk":
+            max_qty = min(max_qty, risk_budget / sizing_risk)
+        qty = bybit.floor_to_step(max_qty, rules["qty_step"])
         if qty <= 0 or qty < rules["min_qty"] or qty * signal.price < rules["min_notional"]:
             record(db, bot.user_id, "signal_skipped",
                    f"{signal.symbol}: risk-sized quantity is below Bybit's minimum order.",
                    risk_budget=risk_budget, qty=qty, signal=signal.to_dict())
             return None
         margin = qty * signal.price / leverage
-        risk = {"budget_usdt": risk_budget, "estimated_loss_usdt": qty * unit_risk,
+        risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                 "slippage_percent": settings.bot_risk_slippage_percent}
         limit = settings.bot_entry_order == "limit"
         if limit and bybit._site() == "main site":
