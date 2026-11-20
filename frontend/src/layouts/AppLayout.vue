@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
@@ -26,6 +26,24 @@ const nav = [
   { name: 'trades', label: 'Trades', icon: 'trades' },
   { name: 'help', label: 'Help', icon: 'help' },
 ]
+
+const menu = ref(null)
+function closeMenu() {
+  if (menu.value) menu.value.open = false
+}
+function closeIfOutside(target) {
+  if (menu.value?.open && !menu.value.contains(target)) closeMenu()
+}
+function onPointerDown(event) {
+  closeIfOutside(event.target)
+}
+function escapeMenu() {
+  closeMenu()
+  menu.value?.querySelector('summary')?.focus()
+}
+watch(() => route.fullPath, closeMenu)
+onMounted(() => document.addEventListener('pointerdown', onPointerDown))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown))
 
 const initials = computed(() =>
   auth.displayName
@@ -100,17 +118,26 @@ async function logout() {
     <div class="min-w-0 flex flex-col min-h-screen">
       <!-- Top bar (mobile) -->
       <header
-        class="lg:hidden sticky top-0 z-30 flex items-center justify-between h-16 px-5 border-b border-sm-line bg-sm-black/90 backdrop-blur-md"
+        class="mobile-head lg:hidden sticky top-0 z-30 flex items-center justify-between h-16 px-5 border-b border-sm-line bg-sm-black/90 backdrop-blur-md"
       >
         <BrandLogo />
-        <button
-          type="button"
-          class="flex items-center gap-2 h-9 px-3 rounded-lg border border-sm-line text-xs font-semibold text-sm-muted cursor-pointer"
-          @click="logout"
-        >
-          <NavIcon name="logout" class="w-4 h-4" />
-          Log out
-        </button>
+        <details ref="menu" class="mobile-menu relative" @keydown.esc="escapeMenu" @focusout="closeIfOutside($event.relatedTarget)">
+          <summary class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-sm-line px-3 text-sm font-semibold">
+            <NavIcon name="menu" class="size-5 text-sm-teal" />
+            Menu
+          </summary>
+          <nav aria-label="Dashboard menu" class="absolute right-0 top-full mt-2 w-56 overflow-y-auto rounded-xl border border-sm-line bg-sm-panel p-2 shadow-xl">
+            <RouterLink v-for="item in nav" :key="item.name" :to="{ name: item.name }"
+              class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold"
+              :class="route.name === item.name ? 'bg-sm-teal/10 text-sm-teal' : 'text-white'"
+              :aria-current="route.name === item.name ? 'page' : undefined" @click="closeMenu">
+              <NavIcon :name="item.icon" class="size-5" />{{ item.label }}
+            </RouterLink>
+            <button class="mt-1 flex min-h-11 w-full items-center gap-3 border-t border-sm-line px-3 text-sm text-sm-muted" type="button" @click="logout">
+              <NavIcon name="logout" class="size-5" />Log out
+            </button>
+          </nav>
+        </details>
       </header>
 
       <main class="dashboard-canvas flex-1 px-5 lg:px-10 pt-6 lg:pt-9 pb-28 lg:pb-12">
@@ -141,15 +168,15 @@ async function logout() {
 
     <!-- Bottom tabs (mobile) -->
     <nav
-      class="lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 border-t border-sm-line bg-sm-side/95 backdrop-blur-md"
+      class="mobile-tabs lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 border-t border-sm-line bg-sm-side/95 backdrop-blur-md"
       aria-label="Main"
     >
       <RouterLink
         v-for="item in nav"
         :key="item.name"
         :to="{ name: item.name }"
-        class="flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold"
-        :class="route.name === item.name ? 'text-sm-teal' : 'text-sm-muted'"
+        class="flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold"
+        :class="route.name === item.name ? 'bg-sm-teal/10 text-sm-teal' : 'text-sm-muted'"
         :aria-current="route.name === item.name ? 'page' : undefined"
       >
         <NavIcon :name="item.icon" class="w-5 h-5" />
@@ -163,6 +190,20 @@ async function logout() {
 </template>
 
 <style scoped>
+.mobile-menu summary::-webkit-details-marker { display: none; }
+.mobile-menu nav { max-height: calc(100dvh - 9rem - env(safe-area-inset-bottom)); }
+.mobile-tabs { padding-bottom: env(safe-area-inset-bottom); }
+@media (max-width: 63.999rem) {
+  .mobile-head { height: calc(4rem + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
+  .dashboard-canvas { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .mobile-head, .mobile-tabs, .dashboard-canvas {
+    padding-left: max(var(--gutter), env(safe-area-inset-left));
+    padding-right: max(var(--gutter), env(safe-area-inset-right));
+  }
+  .mobile-head, .dashboard-canvas { --gutter: 1rem; }
+  .mobile-tabs { --gutter: 0px; }
+}
+
 .dashboard-canvas {
   position: relative;
   isolation: isolate;

@@ -149,7 +149,7 @@ const cards = computed(() => !stats.value ? [] : [
         <dl v-if="stats" class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
           <div v-for="card in cards" :key="card.label" class="rounded-lg border border-sm-line bg-white/[0.015] p-4 min-w-0">
             <dt class="text-[11px] font-semibold text-sm-muted">{{ card.label }}</dt>
-            <dd class="mt-2 text-xl font-extrabold tabular-nums whitespace-nowrap" :class="card.tone || 'text-white'">{{ card.value }}</dd>
+            <dd class="mt-2 text-lg sm:text-xl font-extrabold tabular-nums [overflow-wrap:anywhere]" :class="card.tone || 'text-white'">{{ card.value }}</dd>
             <dd v-if="card.unit || card.note" class="mt-1 text-[10px] text-sm-muted">{{ card.unit || card.note }}</dd>
           </div>
         </dl>

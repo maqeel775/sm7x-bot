@@ -5,6 +5,7 @@ defineProps({
 })
 
 const paths = {
+  menu: 'M4 6h16 M4 12h16 M4 18h16',
   overview: 'M4 4h7v7H4z M13 4h7v4h-7z M13 11h7v9h-7z M4 14h7v6H4z',
   exchanges: 'M7 7h13 M16 3l4 4-4 4 M17 17H4 M8 13l-4 4 4 4',
   bot: 'M7 7h10v10H7z M10 10h4v4h-4z M4 10h3 M4 14h3 M17 10h3 M17 14h3 M10 4v3 M14 4v3 M10 17v3 M14 17v3',

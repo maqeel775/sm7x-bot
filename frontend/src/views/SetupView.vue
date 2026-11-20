@@ -14,10 +14,10 @@ onMounted(() => system.check())
 
 <template>
   <main class="page">
-    <header class="brand">
+    <RouterLink to="/" class="brand" aria-label="SM7X home">
       <span class="mark" aria-hidden="true"><i v-for="n in 9" :key="n"></i></span>
       <span class="wordmark">SM<b>7X</b></span>
-    </header>
+    </RouterLink>
 
     <section class="card">
       <h1>Project setup check</h1>

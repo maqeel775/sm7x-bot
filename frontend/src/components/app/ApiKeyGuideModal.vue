@@ -63,7 +63,7 @@ onBeforeUnmount(() => {
       </div>
 
       <footer class="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 border-t border-sm-line">
-        <RouterLink :to="{ name: 'help' }" class="text-xs font-bold text-sm-teal hover:underline">
+        <RouterLink :to="{ name: 'help' }" class="text-xs font-bold text-sm-teal hover:underline" @click="emit('close')">
           Read the steps instead
         </RouterLink>
         <button

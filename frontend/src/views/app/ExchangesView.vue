@@ -312,6 +312,8 @@ const checklist = [
     </aside>
 
 
-    <ApiKeyGuideModal v-if="showGuide" @close="closeGuide" />
+    <Teleport to="body">
+      <ApiKeyGuideModal v-if="showGuide" @close="closeGuide" />
+    </Teleport>
   </div>
 </template>

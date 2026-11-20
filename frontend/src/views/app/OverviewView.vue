@@ -329,7 +329,7 @@ const figures = computed(() => {
         <div
           v-for="(item, index) in figures"
           :key="item.label"
-          class="px-6 py-5 border-sm-line"
+          class="min-w-0 px-3 sm:px-6 py-5 border-sm-line"
           :class="[
             index % 2 === 0 ? 'border-r' : 'lg:border-r',
             index < 2 ? 'max-lg:border-b' : '',
@@ -338,7 +338,7 @@ const figures = computed(() => {
         >
           <dt class="text-xs font-semibold text-sm-muted">{{ item.label }}</dt>
           <dd
-            class="mt-2 text-2xl font-extrabold tabular-nums"
+            class="mt-2 text-lg sm:text-2xl font-extrabold tabular-nums [overflow-wrap:anywhere]"
             :class="item.empty ? 'text-[#3d4843]' : item.valueClass || 'text-white'"
           >
             {{ item.value }}
