@@ -302,7 +302,7 @@ const checklist = [
           class="w-full h-10 rounded-lg border border-sm-teal/40 text-xs font-bold text-sm-teal hover:bg-sm-teal/10 transition-colors cursor-pointer"
           @click="showGuide = true"
         >
-          Watch the 1-minute guide
+          Watch the 29-second Demo guide
         </button>
         <p class="mt-3 text-xs text-sm-muted">
           Prefer reading?

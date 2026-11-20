@@ -35,8 +35,8 @@ onBeforeUnmount(() => {
     >
       <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-sm-line">
         <div>
-          <h2 id="guide_title" class="text-base font-extrabold">How to create your Bybit API key</h2>
-          <p class="mt-1 text-xs text-sm-muted">A 1-minute guide recorded on Bybit, no sound. Pause it whenever you need to.</p>
+          <h2 id="guide_title" class="text-base font-extrabold">Connect Bybit Demo Trading to SM7X</h2>
+          <p class="mt-1 text-xs text-sm-muted">29-second animated guide · No sound required</p>
         </div>
         <button
           type="button"
@@ -49,9 +49,9 @@ onBeforeUnmount(() => {
 
       <div class="p-4 overflow-y-auto">
         <video
-          class="w-full aspect-[1280/808] rounded-lg bg-black border border-sm-line"
-          src="/guides/bybit-api-key.mp4"
-          poster="/guides/bybit-api-key-poster.jpg"
+          class="w-full aspect-video rounded-lg bg-black border border-sm-line"
+          src="/guides/bybit-api-key.mp4?v=demo-29"
+          poster="/guides/bybit-api-key-poster.jpg?v=demo-29"
           controls
           autoplay
           muted
