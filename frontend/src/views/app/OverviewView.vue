@@ -1,4 +1,5 @@
 <script setup>
+import { useVisiblePolling } from '@/services/useVisiblePolling'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
@@ -100,7 +101,6 @@ const connected = computed(() => trading.exchanges[0] || null)
 const summary = computed(() => (connected.value ? trading.summaries[connected.value.id] : null))
 const loading = ref(false)
 const loadError = ref('')
-let timer = null
 
 async function refresh() {
   if (!connected.value || loading.value) return
@@ -115,19 +115,8 @@ async function refresh() {
   }
 }
 
-watch(
-  () => connected.value?.id,
-  (id) => {
-    clearInterval(timer)
-    loadError.value = ''
-    if (id) {
-      refresh()
-      timer = setInterval(refresh, REFRESH_MS)
-    }
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => clearInterval(timer))
+watch(() => connected.value?.id, () => { loadError.value = '' })
+useVisiblePolling(refresh, REFRESH_MS, () => connected.value?.id)
 
 // History stays available even after an exchange is disconnected.
 const recentReport = ref(null)
@@ -154,24 +143,20 @@ watch(() => auth.accountId, () => {
   recentReport.value = null
   recentError.value = ''
   ++recentRequest
-  if (auth.isLoggedIn) refreshRecentTrades()
-}, { immediate: true })
-const recentTimer = setInterval(() => {
-  if (auth.isLoggedIn && !recentLoading.value) refreshRecentTrades()
-}, REFRESH_MS)
+})
+useVisiblePolling(() => auth.isLoggedIn && refreshRecentTrades(), REFRESH_MS, () => auth.accountId)
 function scheduleRecentMidnight() {
   const now = new Date()
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
   midnightTimer = setTimeout(() => {
     recentReport.value = null
-    if (auth.isLoggedIn) refreshRecentTrades()
+    if (auth.isLoggedIn && !document.hidden) refreshRecentTrades()
     scheduleRecentMidnight()
   }, next - now.getTime() + 100)
 }
 scheduleRecentMidnight()
 onBeforeUnmount(() => {
   active = false
-  clearInterval(recentTimer)
   clearTimeout(midnightTimer)
 })
 

@@ -5,6 +5,7 @@ change what the worker should do and report what it has done.
 """
 
 import secrets
+from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -278,9 +279,18 @@ def telegram_unlink(user: User = Depends(get_current_user), db: Session = Depend
     db.commit()
 
 
+@lru_cache(maxsize=64)
+def _closed_candles(symbol: str, interval: str, end_ms: int):
+    candles = bybit.chart_candles(symbol, interval, end_ms)
+    if not candles:
+        raise ExchangeError("Closed chart candles are not available yet.")
+    return candles
+
+
 @router.get("/bot/position-chart")
 def position_chart(interval: str = Query("15", pattern="^(1|5|15|60|240)$"),
-                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                   known_snapshot: str | None = None):
     base = select(BotTrade).where(BotTrade.user_id == user.id)
     trade = db.scalar(base.where(BotTrade.status.in_(ACTIVE)).order_by(
         BotTrade.opened_at.desc(), BotTrade.id.desc()).limit(1))
@@ -290,13 +300,21 @@ def position_chart(interval: str = Query("15", pattern="^(1|5|15|60|240)$"),
     if trade is None:
         return {"trade": None}
     closed = trade.status == "closed"
+    snapshot = None
     try:
-        candles = bybit.chart_candles(trade.symbol, interval,
-                                      int((trade.closed_at if trade.closed_at.tzinfo else trade.closed_at.replace(tzinfo=timezone.utc)).timestamp() * 1000) if closed and trade.closed_at else None)
+        if closed and trade.closed_at:
+            end = trade.closed_at
+            end_ms = int((end if end.tzinfo else end.replace(tzinfo=timezone.utc)).timestamp() * 1000)
+            snapshot = f"{trade.id}/{interval}/{end_ms}"
+            if snapshot == known_snapshot:
+                return {"trade": _trade(trade), "snapshot": snapshot}
+            candles = _closed_candles(trade.symbol, interval, end_ms)
+        else:
+            candles = bybit.chart_candles(trade.symbol, interval, None)
     except ExchangeError as error:
         raise HTTPException(502, error.message) from None
     trigger = None
-    if (trade.signal or {}).get("trailing"):
+    if not closed and (trade.signal or {}).get("trailing"):
         connection = db.scalar(select(ExchangeConnection).where(
             ExchangeConnection.user_id == user.id, ExchangeConnection.exchange_name == trade.exchange_name))
         if connection:
@@ -305,4 +323,4 @@ def position_chart(interval: str = Query("15", pattern="^(1|5|15|60|240)$"),
                                               decrypt(connection.api_secret_encrypted), trade)
             except (ExchangeError, KeyStoreError):
                 pass  # Show the saved activation separately if the exchange trigger is unavailable.
-    return {"trade": _trade(trade), "trigger": trigger, "candles": candles}
+    return {"trade": _trade(trade), "trigger": trigger, "candles": candles, "snapshot": snapshot}

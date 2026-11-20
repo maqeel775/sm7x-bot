@@ -12,6 +12,7 @@ const props = defineProps({
 })
 
 const containerId = 'tradingview_widget'
+const container = ref(null)
 const failed = ref(false)
 
 function loadScript() {
@@ -29,6 +30,7 @@ function loadScript() {
 onMounted(async () => {
   try {
     await loadScript()
+    if (!container.value) return
     new window.TradingView.widget({
       autosize: true,
       symbol: props.symbol,
@@ -51,7 +53,7 @@ onMounted(async () => {
 
 <template>
   <div class="relative w-full h-full">
-    <div :id="containerId" class="w-full h-full"></div>
+    <div ref="container" :id="containerId" class="w-full h-full"></div>
 
     <ChartWatermark />
 

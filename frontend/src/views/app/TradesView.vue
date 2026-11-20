@@ -1,4 +1,5 @@
 <script setup>
+import { useVisiblePolling } from '@/services/useVisiblePolling'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useTradingStore } from '@/stores/trading'
 import TradeTable from '@/components/app/TradeTable.vue'
@@ -48,20 +49,20 @@ async function refresh() {
 }
 watch([period, dateFrom, dateTo, page], (next, previous) => {
   if (previous && next.slice(0, 3).some((value, index) => value !== previous[index])) report.value = null
-  refresh()
-}, { immediate: true })
-const timer = setInterval(() => { if (!loading.value) refresh() }, 15000)
+  if (!document.hidden) refresh()
+})
+useVisiblePolling(refresh, 15000)
 function scheduleMidnight() {
   const now = new Date()
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
   midnightTimer = setTimeout(() => {
     if (page.value && period.value !== 'custom') page.value = 0
-    else refresh()
+    else if (!document.hidden) refresh()
     scheduleMidnight()
   }, next - now.getTime() + 100)
 }
 scheduleMidnight()
-onBeforeUnmount(() => { active = false; clearInterval(timer); clearTimeout(midnightTimer) })
+onBeforeUnmount(() => { active = false; clearTimeout(midnightTimer) })
 
 function chooseMode(value) { page.value = 0; mode.value = value; dateError.value = '' }
 function choosePeriod(value) {

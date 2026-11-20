@@ -10,13 +10,14 @@ from sqlalchemy.orm import Session
 from app.database import Base
 from app.models import BotTrade, ExchangeConnection
 from app.bot.statistics import daily_stats, day_bounds, report_bounds
-from app.routers.bot import daily_trade_history, trade_report, position_chart
+from app.routers.bot import daily_trade_history, trade_report, position_chart, _closed_candles
 from fastapi import HTTPException
 from app.routers.exchanges import exchange_summary
 
 
 class DailyStatsTests(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(_closed_candles.cache_clear)
         self.engine = create_engine('sqlite://')
         # SQLite fixtures store UTC timestamps; emulate PostgreSQL's explicit UTC bucket.
         event.listen(self.engine, 'connect', lambda connection, _: connection.create_function('timezone', 2, lambda zone, stamp: stamp))
@@ -37,7 +38,7 @@ class DailyStatsTests(unittest.TestCase):
         self.db.flush()
         return t
 
-    @patch('app.exchanges.bybit.chart_candles', return_value=[])
+    @patch('app.exchanges.bybit.chart_candles', return_value=[{'close': 100}])
     def test_chart_follows_latest_open_then_last_close_for_signed_in_user(self, candles):
         self.trade(self.start, user_id=2)
         self.assertIsNone(position_chart('15', self.user, self.db)['trade'])
@@ -51,6 +52,27 @@ class DailyStatsTests(unittest.TestCase):
         pending.status = 'pending'
         self.assertEqual(position_chart('15', self.user, self.db)['trade']['id'], first.id)
         self.assertEqual(candles.call_args.args[2], int((self.start.timestamp() + 180) * 1000))
+
+    @patch('app.exchanges.bybit.chart_trigger')
+    @patch('app.exchanges.bybit.chart_candles', return_value=[{'close': 100}])
+    def test_completed_chart_snapshot_and_new_position(self, candles, trigger):
+        trade = self.trade(self.start, self.start + timedelta(minutes=2), 3)
+        trade.signal = {'trailing': {'distance': 1}}
+        first = position_chart('15', self.user, self.db)
+        self.assertTrue(first['candles'])
+        self.assertEqual(position_chart('15', self.user, self.db), first)
+        trade.pnl = 2.5
+        same = position_chart('15', self.user, self.db, first['snapshot'])
+        self.assertNotIn('candles', same)
+        self.assertEqual(same['trade']['pnl'], 2.5)
+        candles.assert_called_once()
+        self.assertNotEqual(position_chart('5', self.user, self.db, first['snapshot'])['snapshot'], first['snapshot'])
+        trigger.assert_not_called()
+        new = self.trade(self.start + timedelta(minutes=5))
+        live = position_chart('15', self.user, self.db, first['snapshot'])
+        self.assertEqual(live['trade']['id'], new.id)
+        self.assertTrue(live['candles'])
+        self.assertIsNone(candles.call_args.args[2])
 
     def test_utc_boundary_does_not_follow_pakistan_midnight(self):
         before = datetime(2026, 11, 18, 4, 59, 59, tzinfo=ZoneInfo('Asia/Karachi'))

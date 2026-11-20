@@ -2,6 +2,11 @@ import unittest
 from unittest.mock import Mock, patch
 from app.bot.engine import Engine
 from app.bot import telegram
+from app.database import Base
+from app.models import TelegramLink
+from datetime import timedelta
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 class PollTests(unittest.TestCase):
     def test_outage_backoff_and_recovery(self):
@@ -22,6 +27,30 @@ class PollTests(unittest.TestCase):
         self.assertEqual(engine.telegram_poll_failures, 0)
         self.assertEqual(engine.telegram_poll_after, 160)
         self.assertEqual(db.add.call_count, 2) # outage and recovery, no repeated spam
+
+    def test_only_poll_during_a_link_window_and_keep_sending_alerts(self):
+        tg = Mock()
+        clock = Mock(return_value=100)
+        worker = Engine(tg=tg, clock=clock)
+        database = create_engine('sqlite://')
+        self.addCleanup(database.dispose)
+        Base.metadata.create_all(database)
+        with Session(database) as db:
+            db.add(TelegramLink(user_id=1, link_code="expired", code_expires_at=worker.now()))
+            worker.poll_telegram(db)
+            tg.updates.assert_not_called()
+            link = TelegramLink(user_id=2, link_code="active", code_expires_at=worker.now()+timedelta(minutes=15))
+            db.add(link)
+            tg.updates.return_value = [dict(update_id=12, message=dict(text="/start active", chat=dict(id=5)))]
+            clock.return_value = 106
+            worker.poll_telegram(db)
+            self.assertEqual(link.chat_id, '5')
+            self.assertIsNone(link.link_code)
+            clock.return_value = 125
+            worker.poll_telegram(db)
+            tg.updates.assert_called_once_with(0)
+            worker.notify(db, 2, "test trade alert")
+            tg.send.assert_called_with('5', "test trade alert")
 
     def test_poll_uses_short_timeout(self):
         with patch.object(telegram, '_call', return_value=[]) as call:

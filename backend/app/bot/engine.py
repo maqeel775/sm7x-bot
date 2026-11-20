@@ -999,6 +999,13 @@ class Engine:
             return
         if self.clock() < self.telegram_poll_after:
             return
+        pending = db.scalar(select(TelegramLink.id).where(
+            TelegramLink.link_code.is_not(None), TelegramLink.code_expires_at > self.now(),
+        ).limit(1))
+        if pending is None:
+            self.telegram_poll_after = self.clock() + 5
+            self.telegram_poll_failures = 0
+            return
         try:
             updates = self.tg.updates(self.telegram_offset)
         except telegram.TelegramError as error:

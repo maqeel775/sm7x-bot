@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useVisiblePolling } from '@/services/useVisiblePolling'
+import { computed, ref } from 'vue'
 import { useTradingStore } from '@/stores/trading'
 import NavIcon from '@/components/app/NavIcon.vue'
 
@@ -21,12 +22,7 @@ async function refresh() {
   now.value = Date.now()
 }
 
-let timer = null
-onMounted(() => {
-  refresh()
-  timer = setInterval(refresh, 10000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useVisiblePolling(refresh, 10000)
 
 async function act(fn) {
   busy.value = true

@@ -1,6 +1,7 @@
 <script setup>
+import { useVisiblePolling } from '@/services/useVisiblePolling'
 import ChartWatermark from './ChartWatermark.vue'
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { CandlestickSeries, ColorType, createChart, LineStyle } from 'lightweight-charts'
 import { api } from '@/services/api'
 import TradingChart from '@/components/TradingChart.vue'
@@ -28,21 +29,21 @@ const pnl = computed(() => trade.value?.status === 'closed' ? trade.value.pnl : 
 const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 10 })
 const frames = [['1','1m'], ['5','5m'], ['15','15m'], ['60','1h'], ['240','4h']]
-let timer, generation = 0, chart, series, identity
+let generation = 0, chart, series, identity
 let lines = [], prices = []
 
 async function refresh() {
   const current = ++generation
-  clearTimeout(timer)
+  const cached = result.value
+  const params = new URLSearchParams({ interval: interval.value })
+  if (cached?.snapshot && cached.interval === interval.value) params.set('known_snapshot', cached.snapshot)
   try {
-    const response = await api.get('/bot/position-chart?interval=' + interval.value)
+    const response = await api.get('/bot/position-chart?' + params)
     if (current !== generation) return
-    result.value = { ...response, interval: interval.value }
+    result.value = { ...response, interval: interval.value, candles: response.candles ?? cached?.candles }
     error.value = false
   } catch {
     if (current === generation) error.value = true
-  } finally {
-    if (current === generation) timer = setTimeout(refresh, 10000)
   }
 }
 
@@ -104,9 +105,8 @@ function render() {
   }
 }
 watch([result, host, live], render, { flush: 'post' })
-watch(interval, refresh)
-onMounted(refresh)
-onBeforeUnmount(() => { generation++; clearTimeout(timer); destroy() })
+const visible = useVisiblePolling(refresh, 10000, interval)
+onBeforeUnmount(() => { generation++; destroy() })
 </script>
 
 <template>
@@ -135,7 +135,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer); destroy() })
     <div class="chart-plot relative isolate">
       <div v-if="trade" ref="host" class="h-full w-full" :aria-label="trade.symbol + ' position chart'"></div>
       <ChartWatermark v-if="trade" />
-      <TradingChart v-else-if="result" :symbol="props.fallback.symbol" :key="props.fallback.symbol" />
+      <TradingChart v-else-if="result && visible" :symbol="props.fallback.symbol" :key="props.fallback.symbol" />
       <p v-else-if="!error" class="px-6 py-4 text-sm text-sm-muted">Loading chart…</p>
     </div>
     <dl v-if="levels.length" class="levels" aria-label="Position price levels">
