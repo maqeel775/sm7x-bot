@@ -59,9 +59,23 @@ function render() {
   prices = levels.value.map(([, price]) => price)
   if (!chart) {
     chart = createChart(host.value, { autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: '#0c0f0e' }, textColor: '#92a39b', fontSize: 11 },
-      grid: { vertLines: { visible: false }, horzLines: { color: '#1b2420' } },
-      rightPriceScale: { alignLabels: true }, timeScale: { timeVisible: true, secondsVisible: false },
+      layout: { background: { type: ColorType.Solid, color: '#0c0f0e' }, textColor: '#a3b3ab', fontSize: 12, fontFamily: 'ui-monospace, Menlo, Consolas, monospace' },
+      grid: {
+        vertLines: { color: '#1d2822', style: LineStyle.Dotted },
+        horzLines: { color: '#202b25', style: LineStyle.Solid },
+      },
+      rightPriceScale: {
+        alignLabels: true, borderColor: '#36443d', ticksVisible: true, minimumWidth: 68,
+        scaleMargins: { top: 0.1, bottom: 0.1 },
+      },
+      timeScale: {
+        timeVisible: true, secondsVisible: false, borderColor: '#36443d',
+        ticksVisible: true, minimumHeight: 32, tickMarkMaxCharacterLength: 8,
+      },
+      crosshair: {
+        vertLine: { color: '#7d9286', style: LineStyle.Dashed, labelBackgroundColor: '#36483e' },
+        horzLine: { color: '#7d9286', style: LineStyle.Dashed, labelBackgroundColor: '#36483e' },
+      },
     })
     series = chart.addSeries(CandlestickSeries, { upColor: '#20be93', downColor: '#e56375',
       borderVisible: false, wickUpColor: '#20be93', wickDownColor: '#e56375',
@@ -100,7 +114,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer); destroy() })
     <header class="chart-head">
       <div>
         <h2 class="font-bold text-lg">{{ trade?.symbol || props.fallback.title }}</h2>
-        <p v-if="trade" class="text-xs text-sm-muted mt-1">Bybit perpetual · {{ trade.status === 'closed' ? 'Last closed position' : 'Open position' }}</p>
+        <p v-if="trade" class="text-xs text-sm-muted mt-1">Bybit perpetual · UTC · {{ trade.status === 'closed' ? 'Last closed position' : 'Open position' }}</p>
       </div>
       <div v-if="pnl != null" class="text-right">
         <div class="text-xs text-sm-muted">{{ trade.status === 'closed' ? 'Closed P&L' : 'Open P&L' }}</div>
