@@ -3,7 +3,8 @@ defineProps({ trades: { type: Array, required: true }, openPositions: { type: Bo
 const price = (v) => v == null ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 8 })
 const date = (v) => v ? new Date(v).toLocaleDateString('en-GB', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }) : '—'
 const time = (v) => v ? new Date(v).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }) : ''
-const signed = (v) => v == null ? 'Pending' : `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`
+const signed = (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`
+const settlementLabels = { fills: 'Matching Bybit fills', fees: 'Verifying fees', funding: 'Verifying funding', exchange: 'Retrying Bybit', connection: 'Checking connection' }
 const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_bybit: 'Closed on Bybit' }
 </script>
 
@@ -40,7 +41,12 @@ const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_s
           <td v-if="openPositions" class="px-5 py-4 text-right whitespace-nowrap text-red-300">{{ price(trade.stop_loss) }}</td>
           <template v-else>
             <td class="px-4 py-4 whitespace-nowrap"><span class="rounded-md border border-sm-line bg-white/[0.025] px-2 py-1 text-[11px] text-gray-300">{{ reasons[trade.exit_reason] || 'Closed' }}</span></td>
-            <td class="px-5 py-4 text-right font-bold whitespace-nowrap" :class="trade.pnl > 0 ? 'text-sm-teal' : trade.pnl < 0 ? 'text-red-300' : 'text-sm-muted'">{{ signed(trade.pnl) }}</td>
+            <td class="px-5 py-4 text-right font-bold whitespace-nowrap" :class="trade.pnl > 0 ? 'text-sm-teal' : trade.pnl < 0 ? 'text-red-300' : 'text-sm-muted'"><template v-if="trade.pnl != null">{{ signed(trade.pnl) }}</template>
+              <template v-else>
+                <span class="text-xs font-medium">{{ settlementLabels[trade.settlement_wait] || 'Matching Bybit fills' }}</span>
+                <p v-if="trade.pnl_before_funding != null" class="text-[11px] font-normal">{{ signed(trade.pnl_before_funding) }} before funding</p>
+              </template>
+            </td>
           </template>
         </tr>
       </tbody>

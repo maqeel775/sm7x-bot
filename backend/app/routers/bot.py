@@ -41,12 +41,14 @@ def _today_start() -> datetime:
 
 
 def _trade(t: BotTrade) -> dict:
+    settlement = (t.signal or {}).get("settlement") or {}
     return {
         "id": t.id, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
         "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": None if (t.signal or {}).get("floating_tp") else t.take_profit,
         "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
         "trailing": (t.signal or {}).get("trailing"),
         "risk": (t.signal or {}).get("risk"),
+        "settlement_wait": settlement.get("waiting_for"), "pnl_before_funding": settlement.get("before_funding"),
         "pnl": t.pnl, "status": t.status, "exit_reason": t.exit_reason, "network": t.network,
         "opened_at": t.opened_at, "closed_at": t.closed_at,
     }

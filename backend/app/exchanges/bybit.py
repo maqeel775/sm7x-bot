@@ -666,21 +666,22 @@ def open_positions(api_key: str, api_secret: str) -> list[dict]:
     return _positions(api_key, api_secret)
 
 
-def between_funding_events(symbol, start_ms, close_ms):
-    """Confirm the entire holding window falls between two funding events."""
+def funding_events(symbol, start_ms, close_ms):
+    """Scheduled settlement timestamps during the trade, or None for incomplete history."""
     hour_ms = 3600000
-    if start_ms // hour_ms == close_ms // hour_ms:
-        return True
+    if start_ms % hour_ms and start_ms // hour_ms == close_ms // hour_ms:
+        return []
     params = {"category": "linear", "symbol": symbol}
     history = _public("/v5/market/funding/history", dict(
         params, startTime=max(0, start_ms - 24 * hour_ms),
         endTime=min(int(time.time() * 1000), close_ms + 24 * hour_ms), limit=200))
     times = [int(row["fundingRateTimestamp"]) for row in history.get("list") or []
              if row.get("symbol") == symbol and row.get("fundingRateTimestamp")]
-    if not times or min(times) >= start_ms or any(start_ms <= t <= close_ms for t in times):
-        return False
+    if not times or min(times) >= start_ms:
+        return None
+    events = sorted({t for t in times if start_ms <= t <= close_ms})
     if max(times) > close_ms:
-        return True
+        return events
 
     # For a recent close, the next settlement is still in the future.
     # Check its published interval against the last actual settlement.
@@ -688,14 +689,69 @@ def between_funding_events(symbol, start_ms, close_ms):
     ticker = next((row for row in tickers if row.get("symbol") == symbol), {})
     next_ms = int(ticker.get("nextFundingTime") or 0)
     interval = int(ticker.get("fundingIntervalHour") or 0) * hour_ms
-    return interval > 0 and max(times) + interval == next_ms and close_ms < next_ms
+    if interval > 0 and max(times) + interval == next_ms and close_ms < next_ms:
+        return events
+    return None
 
 
-def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms):
+def trade_funding(key, secret, entry, exits):
+    """Use signed account funding amounts only for matching settlement times and position sizes."""
+    start, end = int(entry["createdTime"]), int(exits[-1]["updatedTime"])
+    events = funding_events(entry["symbol"], start, end)
+    if events is None:
+        return None
+    if not events:
+        return Decimal(0)
+    rows = _pages("/v5/account/transaction-log", key, secret, {
+        "accountType": "UNIFIED", "category": "linear", "currency": "USDT",
+        "type": "SETTLEMENT", "startTime": start, "endTime": end, "limit": 50,
+    })
+    amounts = {}
+    for row in rows:
+        if row.get("symbol") != entry["symbol"] or row.get("type") != "SETTLEMENT":
+            continue
+        timestamp = int(row["transactionTime"])
+        size = Decimal(entry["cumExecQty"]) - sum(
+            Decimal(order["cumExecQty"]) for order in exits if int(order["updatedTime"]) < timestamp)
+        if (timestamp not in events or timestamp in amounts or row.get("side") != entry["side"]
+                or row.get("currency") != "USDT" or row.get("funding") in (None, "")
+                or abs(Decimal(row.get("size") or "0")) != size or size <= 0
+                or timestamp <= int(entry["updatedTime"]) or timestamp >= end):
+            return None
+        amounts[timestamp] = Decimal(row["funding"])
+    return sum(amounts.values()) if amounts.keys() == set(events) else None
+
+
+def order_trading_fee(key, secret, order, window):
+    detail = order.get("cumFeeDetail") or {}
+    if detail and set(detail) != {"USDT"}:
+        return None
+    fee = detail.get("USDT") if detail else order.get("cumExecFee")
+    if fee not in (None, ""):
+        return Decimal(fee)
+    # Recover missing order-level fees from the actual executions; partial
+    # pages or fills without a fee cannot establish a final net result.
+    order_id = order["orderId"]
+    rows = _pages("/v5/execution/list", key, secret, dict(window, orderId=order_id))
+    fills = {r["execId"]: r for r in rows if r.get("execId") and r.get("orderId") == order_id
+             and r.get("execType") == "Trade" and r.get("symbol") == order["symbol"]}
+    if sum(Decimal(r.get("execQty") or "0") for r in fills.values()) != Decimal(order["cumExecQty"]):
+        return None
+    if any(r.get("execFee") in (None, "") or (r.get("feeCurrency") or "USDT") != "USDT" for r in fills.values()):
+        return None
+    return sum(Decimal(r["execFee"]) for r in fills.values())
+
+
+def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms, *, opened_ms=None):
     """Match this bot entry to its closing orders before reading any P&L."""
     path = "/v5/order/history"
     params = {"category": "linear", "symbol": symbol}
-    entries = _get(path, key, secret, dict(params, orderLinkId=link_id)).get("list") or []
+    lookup = dict(params, orderLinkId=link_id)
+    if opened_ms is not None:
+        # An order may rest before it fills. Anchor retries to the original trade,
+        # even after it falls outside the exchange's default recent-history window.
+        lookup.update(startTime=max(0, opened_ms - 86400000), endTime=min(end_ms, opened_ms + 86400000))
+    entries = _get(path, key, secret, lookup).get("list") or []
     entry = next((r for r in entries if r.get("orderLinkId") == link_id and
                   r.get("side") == side and r.get("symbol") == symbol), None)
     if entry is None or Decimal(entry.get("cumExecQty") or "0") != Decimal(str(qty)):
@@ -727,29 +783,43 @@ def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms):
             break
     if filled != Decimal(str(qty)):
         return None
-    ledger = {r["orderId"]: r for r in _pages("/v5/position/closed-pnl", key, secret, window)}
     value = sum(Decimal(r["cumExecValue"]) for r in exits)
+    reason = {"TrailingStop": "trailing_stop", "TakeProfit": "take_profit",
+              "StopLoss": "stop_loss"}.get(exits[-1].get("stopOrderType"))
+    matched = {"exit_price": float(value / filled), "closed_ms": int(exits[-1]["updatedTime"]),
+               "reason": reason, "exit_order_ids": [r["orderId"] for r in exits]}
+    try:
+        ledger = {r["orderId"]: r for r in _pages("/v5/position/closed-pnl", key, secret, window)}
+    except ExchangeError:
+        ledger = {}  # order history can independently establish the result
     if all(r["orderId"] in ledger and ledger[r["orderId"]].get("closedPnl") not in (None, "")
            and Decimal(ledger[r["orderId"]].get("closedSize") or "0") == Decimal(r["cumExecQty"])
            for r in exits):
         pnl = sum(Decimal(ledger[r["orderId"]]["closedPnl"]) for r in exits)
-        source = "closed_pnl"
-    else:
-        if not all(r.get("reduceOnly") is True for r in exits):
-            return None
-        if not between_funding_events(symbol, start, int(exits[-1]["updatedTime"])):
-            return None
-        fees = [r.get("cumFeeDetail") or {} for r in [entry, *exits]]
-        if any(set(f) != {"USDT"} or f["USDT"] in (None, "") for f in fees):
-            return None
-        gross = value - Decimal(entry["cumExecValue"])
-        pnl = (gross if side == "Buy" else -gross) - sum(Decimal(f["USDT"]) for f in fees)
-        source = "order_fills"
-    reason = {"TrailingStop": "trailing_stop", "TakeProfit": "take_profit",
-              "StopLoss": "stop_loss"}.get(exits[-1].get("stopOrderType"))
-    return {"pnl": float(round(pnl, 4)), "exit_price": float(value / filled),
-            "closed_ms": int(exits[-1]["updatedTime"]), "reason": reason,
-            "source": source, "exit_order_ids": [r["orderId"] for r in exits]}
+        return {**matched, "pnl": float(round(pnl, 4)), "source": "closed_pnl"}
+
+    if not all(r.get("reduceOnly") is True for r in exits):
+        return None
+    fees = Decimal(0)
+    for row in [entry, *exits]:
+        try:
+            fee = order_trading_fee(key, secret, row, window)
+        except ExchangeError:
+            fee = None
+        if fee is None:
+            return {**matched, "pnl": None, "waiting_for": "fees"}
+        fees += fee
+    gross = value - Decimal(entry["cumExecValue"])
+    before_funding = (gross if side == "Buy" else -gross) - fees
+    try:
+        funding = trade_funding(key, secret, entry, exits)
+    except ExchangeError:
+        funding = None  # retain the independently verified exit and fees
+    if funding is None:
+        return {**matched, "pnl": None, "before_funding": float(round(before_funding, 4)),
+                "waiting_for": "funding"}
+    return {**matched, "pnl": float(round(before_funding + funding, 4)),
+            "source": "order_fills", "funding": float(funding)}
 
 
 def chart_candles(symbol: str, interval: str, end_ms: int | None):

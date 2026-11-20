@@ -78,7 +78,6 @@ class Engine:
         self.refreshed_at = 0.0
         self.last_scanned_candle: int | None = None
         self.settlement_retry_after = 0.0
-        self.last_settlement_id = 0
         self.telegram_offset = 0
         self.telegram_poll_after = 0.0
         self.telegram_poll_failures = 0
@@ -137,19 +136,23 @@ class Engine:
                 self.guard(db, bot, self.daily_summary, db, bot)
 
             if self.clock() >= self.settlement_retry_after:
-                self.settlement_retry_after = self.clock() + 60
+                self.settlement_retry_after = self.clock() + 15
                 self.guard(db, None, self.retry_settlement, db)
 
     def retry_settlement(self, db):
         pending = select(BotTrade).join(ExchangeConnection, ExchangeConnection.user_id == BotTrade.user_id).where(
             BotTrade.status == "closed", BotTrade.pnl.is_(None), BotTrade.network == bybit._site(),
             ExchangeConnection.exchange_name == BotTrade.exchange_name)
-        trade = db.scalar(pending.where(BotTrade.id > self.last_settlement_id).order_by(BotTrade.id).limit(1))
+        due = func.coalesce(BotTrade.signal["settlement"]["next_retry_at"].as_integer(), 0)
+        trade = db.scalar(pending.where(due <= int(self.clock())).order_by(due, BotTrade.id)
+                          .limit(1).with_for_update(skip_locked=True, of=BotTrade))
         if trade is None:
-            self.last_settlement_id = 0
             return
-        self.last_settlement_id = trade.id
-        _, key, secret = self.keys(db, trade.user_id)
+        try:
+            _, key, secret = self.keys(db, trade.user_id)
+        except (ExchangeError, KeyStoreError):
+            self.defer_settlement(trade, "connection")
+            return
         if self.settle(trade, key, secret):
             record(db, trade.user_id, "trade_reconciled", f"Confirmed {trade.symbol} close on Bybit.",
                    trade_id=trade.id, pnl=trade.pnl, exit_price=trade.exit_price)
@@ -868,27 +871,48 @@ class Engine:
         sign = 1 if trade.side == "Buy" else -1
         return sign * (mark - entry) * size - fee * (entry + mark) * size
 
+    def defer_settlement(self, trade, reason, **details):
+        signal = trade.signal or {}
+        previous = signal.get("settlement") or {}
+        attempts = previous.get("attempts", 0) + 1
+        delay = min(900, 15 * 2 ** min(attempts - 1, 6))
+        trade.signal = {**signal, "settlement": {
+            **previous, **details, "waiting_for": reason, "attempts": attempts,
+            "next_retry_at": int(self.clock()) + delay,
+        }}
+
     def settle(self, trade, key, secret):
         end = aware(trade.closed_at) or self.now()
-        result = self.client.trade_settlement(key, secret, trade.symbol, trade.side, trade.qty,
-                                              trade.order_link_id, int(end.timestamp() * 1000))
-        if result is None:
+        try:
+            result = self.client.trade_settlement(key, secret, trade.symbol, trade.side, trade.qty,
+                                                  trade.order_link_id, round(end.timestamp() * 1000),
+                                                  opened_ms=round(aware(trade.opened_at).timestamp() * 1000))
+        except ExchangeError:
+            self.defer_settlement(trade, "exchange")
             return False
-        trade.pnl, trade.exit_price = result["pnl"], result["exit_price"]
+        if result is None:
+            previous = (trade.signal or {}).get("settlement") or {}
+            self.defer_settlement(trade, previous.get("waiting_for", "fills") if trade.exit_price else "fills")
+            return False
+        trade.exit_price = result["exit_price"]
         trade.closed_at = datetime.fromtimestamp(result["closed_ms"] / 1000, timezone.utc)
         if trade.exit_reason in (None, "closed_on_bybit"):
             trade.exit_reason = result["reason"] or self.exit_reason(trade)
-        trade.signal = {**(trade.signal or {}), "settlement": {
-            "source": result["source"], "exit_order_ids": result["exit_order_ids"]}}
+        details = {k: result[k] for k in ("source", "exit_order_ids", "funding", "before_funding") if k in result}
+        if result["pnl"] is None:
+            self.defer_settlement(trade, result["waiting_for"], **details)
+            return False
+        trade.pnl = result["pnl"]
+        trade.signal = {**(trade.signal or {}), "settlement": details}
         return True
 
     def finish(self, db, bot: Bot, trade: BotTrade, key: str, secret: str) -> None:
         """The position is gone. Delayed records are retried separately from trading."""
         if not self.settle(trade, key, secret):
             trade.close_checks += 1
-            if trade.close_checks < CLOSE_CHECKS:
+            if trade.exit_price is None and trade.close_checks < CLOSE_CHECKS:
                 return
-            trade.closed_at = self.now()
+            trade.closed_at = aware(trade.closed_at) or self.now()
             trade.exit_reason = trade.exit_reason or "closed_on_bybit"
         trade.status = "closed"
         minutes = int((trade.closed_at - aware(trade.opened_at)).total_seconds() // 60)
