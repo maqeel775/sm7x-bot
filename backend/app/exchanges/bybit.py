@@ -695,7 +695,7 @@ def chart_trigger(key, secret, trade):
                 key, secret, params).get("list") or []
     side = "Sell" if trade.side == "Buy" else "Buy"
     for row in sorted(rows, key=lambda r: int(r.get("updatedTime") or 0), reverse=True):
-        if (row.get("stopOrderType") == "TrailingStop" and row.get("side") == side
+        if (row.get("stopOrderType") in ("TrailingStop", "TrailingProfit") and row.get("side") == side
                 and int(row.get("updatedTime") or 0) >= since - 1000
                 and (not historical or row.get("orderStatus") == "Filled")):
             return _number(row.get("triggerPrice")) or None
