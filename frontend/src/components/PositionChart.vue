@@ -13,6 +13,20 @@ const trade = computed(() => result.value?.trade)
 const live = computed(() => trade.value && trade.value.status !== 'closed'
   ? props.positions.find(p => p.symbol === trade.value.symbol && p.side === trade.value.side)
   : null)
+const levels = computed(() => {
+  const t = trade.value
+  if (!t) return []
+  const data = result.value
+  return [
+    ['Entry', live.value?.entry_price || t.entry_price, '#73b6f4'], ['Mark', live.value?.mark_price, '#f6c253'], ['Take profit', t.take_profit, '#28d8a3'],
+    ['Stop loss', t.stop_loss, '#ff858d'], ['Trailing trigger', data.trigger, '#ffbf64'],
+    ['Trail activation', t.trailing?.active_price, '#c6a5ff'], ['Exit', t.exit_price, '#e6e9ed'],
+  ].filter(([, price]) => price > 0)
+})
+const pnl = computed(() => trade.value?.status === 'closed' ? trade.value.pnl : live.value?.unrealised_pnl)
+const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 10 })
+const frames = [['1','1m'], ['5','5m'], ['15','15m'], ['60','1h'], ['240','4h']]
 let timer, generation = 0, chart, series, identity
 let lines = [], prices = []
 
@@ -41,16 +55,11 @@ function render() {
   if (!host.value || !trade.value) { destroy(); return }
   const t = trade.value
   const data = result.value
-  const levels = [
-    ['Entry', live.value?.entry_price || t.entry_price, '#73b6f4'], ['Mark', live.value?.mark_price, '#f6c253'], ['TP', t.take_profit, '#28d8a3'],
-    ['SL', t.stop_loss, '#ff858d'], ['Trigger', data.trigger, '#ffbf64'],
-    ['Trail activation', t.trailing?.active_price, '#c6a5ff'], ['Exit', t.exit_price, '#e6e9ed'],
-  ].filter(([, price]) => price > 0)
-  prices = levels.map(([, price]) => price)
+  prices = levels.value.map(([, price]) => price)
   if (!chart) {
     chart = createChart(host.value, { autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: '#0c0f0e' }, textColor: '#a7b7b1' },
-      grid: { vertLines: { color: '#1b2420' }, horzLines: { color: '#1b2420' } },
+      layout: { background: { type: ColorType.Solid, color: '#0c0f0e' }, textColor: '#92a39b', fontSize: 11 },
+      grid: { vertLines: { visible: false }, horzLines: { color: '#1b2420' } },
       rightPriceScale: { alignLabels: true }, timeScale: { timeVisible: true, secondsVisible: false },
     })
     series = chart.addSeries(CandlestickSeries, { upColor: '#20be93', downColor: '#e56375',
@@ -70,8 +79,8 @@ function render() {
   series.applyOptions({ priceFormat: { type: 'price', precision: decimals, minMove: 10 ** -decimals } })
   series.setData(data.candles)
   lines.forEach(line => series.removePriceLine(line))
-  lines = levels.map(([title, price, color]) => series.createPriceLine({
-    title, price, color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true,
+  lines = levels.value.map(([title, price, color]) => series.createPriceLine({
+    price, color, lineWidth: 1, lineStyle: title === 'Entry' ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: false,
   }))
   const key = t.id + '/' + data.interval
   if (identity !== key && data.candles.length) {
@@ -87,28 +96,56 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer); destroy() })
 
 <template>
   <section class="panel lg:col-span-2 overflow-hidden min-w-0">
-    <header class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
+    <header class="chart-head">
       <div>
-        <h2 class="text-sm font-bold">{{ trade ? trade.symbol + ' perpetual' : props.fallback.title }}</h2>
-        <p class="text-xs text-sm-muted mt-1" v-if="trade">
-          {{ trade.status === 'closed' ? 'Last closed position' : 'Open position' }} ·
-          {{ trade.side === 'Buy' ? 'Long' : 'Short' }} {{ trade.leverage }}× · Qty {{ trade.qty }} · Bybit · UTC
-          <span v-if="live?.unrealised_pnl != null"> · Open P&amp;L {{ live.unrealised_pnl }} USDT</span>
-        </p>
+        <h2 class="font-bold text-lg">{{ trade?.symbol || props.fallback.title }}</h2>
+        <p v-if="trade" class="text-xs text-sm-muted mt-1">Bybit perpetual · {{ trade.status === 'closed' ? 'Last closed position' : 'Open position' }}</p>
       </div>
-      <select v-if="trade" v-model="interval" aria-label="Candle interval" class="bg-sm-panel text-xs border border-sm-line rounded px-2 py-1">
-        <option v-for="n in ['1','5','15','60','240']" :key="n" :value="n">{{ Number(n) >= 60 ? Number(n)/60 + 'h' : n + 'm' }}</option>
-      </select>
-      <span v-else class="text-xs text-sm-muted">{{ props.fallback.caption }}</span>
+      <div v-if="pnl != null" class="text-right">
+        <div class="text-xs text-sm-muted">{{ trade.status === 'closed' ? 'Closed P&L' : 'Open P&L' }}</div>
+        <strong class="tabular-nums" :class="pnl < 0 ? 'text-red-300' : pnl > 0 ? 'text-sm-teal' : ''">{{ money.format(pnl) }} <small>USDT</small></strong>
+      </div>
+      <span v-if="!trade" class="text-xs text-sm-muted">{{ props.fallback.caption }}</span>
     </header>
+    <div v-if="trade" class="chart-tools">
+      <div class="flex items-center flex-wrap gap-2 text-xs">
+        <strong :class="trade.side === 'Buy' ? 'text-sm-teal' : 'text-red-300'">{{ trade.side === 'Buy' ? 'Long' : 'Short' }} {{ trade.leverage }}×</strong>
+        <span class="text-sm-muted">Qty {{ number.format(trade.qty) }}</span>
+      </div>
+      <div class="frames" role="group" aria-label="Candle interval">
+        <button v-for="[value,label] in frames" :key="value" type="button" :aria-pressed="interval === value" @click="interval = value">{{ label }}</button>
+      </div>
+    </div>
     <p v-if="error" class="text-xs text-amber-300 px-6 py-2">Chart update unavailable · retrying</p>
-    <div class="h-[360px]">
+    <div class="chart-plot">
       <div v-if="trade" ref="host" class="h-full w-full" :aria-label="trade.symbol + ' position chart'"></div>
       <TradingChart v-else-if="result" :symbol="props.fallback.symbol" :key="props.fallback.symbol" />
       <p v-else-if="!error" class="px-6 py-4 text-sm text-sm-muted">Loading chart…</p>
     </div>
+    <dl v-if="trade" class="levels" aria-label="Position price levels">
+      <div v-for="[label, price, color] in levels" :key="label">
+        <dt><i :style="{ backgroundColor: color }"></i>{{ label }}</dt>
+        <dd>{{ number.format(price) }}</dd>
+      </div>
+    </dl>
     <p v-if="trade?.trailing && !result.trigger" class="text-xs text-sm-muted px-6 py-2">
       {{ trade.status === 'closed' ? 'Final trailing trigger unavailable.' : 'Exchange trigger unavailable.' }}
     </p>
   </section>
 </template>
+
+<style scoped>
+.chart-head, .chart-tools { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding:1rem 1.25rem; border-bottom:1px solid #24312b }
+.chart-tools { flex-wrap:wrap; padding-block:.55rem }
+.chart-head small { font-size:.68rem; font-weight:500 }
+.frames { display:inline-flex; gap:2px; padding:3px; border:1px solid #29352f; border-radius:8px }
+.frames button { min-width:2rem; padding:.35rem; font-size:.75rem; font-weight:600; color:#a1aea8; border-radius:5px; cursor:pointer }
+.frames button:hover { background:#1e2924 }
+.frames button[aria-pressed=true] { background:#18382c; color:#86efc6 }
+.frames button:focus-visible { outline:2px solid #86efc6 }
+.chart-plot { height:clamp(290px,32vw,408px) }
+.levels { display:grid; grid-template-columns:repeat(auto-fit,minmax(96px,1fr)); gap:1rem .6rem; padding:1rem 1.25rem; border-top:1px solid #24312b }
+.levels dt { display:flex; align-items:center; gap:.4rem; font-size:.7rem; color:#abb8b2 }
+.levels i { width:9px; height:2px; flex:none }
+.levels dd { margin:.25rem 0 0; font-size:.84rem; font-weight:600; font-variant-numeric:tabular-nums }
+</style>
