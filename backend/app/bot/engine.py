@@ -13,6 +13,7 @@ Take-profit and stop-loss sit on Bybit with each order, so they work even if thi
 worker is offline. The time limit needs the worker running.
 """
 
+import json
 import logging
 import re
 import secrets
@@ -54,6 +55,14 @@ def aware(moment: datetime | None) -> datetime | None:
 
 def record(db, user_id: int | None, kind: str, message: str, level: str = "info", **data) -> None:
     db.add(BotEvent(user_id=user_id, kind=kind, level=level, message=message, data=data))
+
+
+def entry_decision(db, user_id, kind, reason, message, signal, *, level="info", **details):
+    data = dict(reason=reason, symbol=signal["symbol"], side=signal["side"],
+                strategy=settings.bot_strategy, exit_policy=settings.bot_exit_policy,
+                signal=signal, **details)
+    record(db, user_id, kind, message, level, **data)
+    log.info("Entry decision %s %s", kind, json.dumps(data, separators=(",", ":")))
 
 
 def to_candles(rows: list[list[float]]) -> list[Candle]:
@@ -181,6 +190,7 @@ class Engine:
             spot, perps = self.client.quote_maps()
             signals = []
             candle_errors = {}
+            skipped_candidates = []
             matched = 0
             for row in self.universe:
                 symbol = row["symbol"]
@@ -190,17 +200,23 @@ class Engine:
                 side = strategy.spot_reference_side(spot[symbol], perps[symbol])
                 if not side:
                     continue
+                candidate = dict(symbol=symbol, side=side, spot_bid=spot[symbol][0], spot_ask=spot[symbol][1],
+                                 perp_bid=perps[symbol][0], perp_ask=perps[symbol][1])
                 try:
                     bars = to_candles(self.client.candles(symbol, interval, 80, now_ms))
                 except (ExchangeError, ValueError, TypeError, IndexError) as error:
+                    skipped_candidates.append(dict(candidate, reason="candle_request_failed"))
                     candle_errors[symbol] = str(error)
                     log.warning("Skipping candles for %s: %s", symbol, error)
                     continue
                 if len(bars) < 20 or bars[-1].start != candle:
+                    skipped_candidates.append(dict(candidate, reason="insufficient_candles" if len(bars) < 20 else "stale_candle",
+                                                   bars=len(bars), latest_candle=bars[-1].start if bars else None))
                     continue
                 closes = [b.close for b in bars]
                 move = strategy.atr([b.high for b in bars], [b.low for b in bars], closes, 14)
                 if not move:
+                    skipped_candidates.append(dict(candidate, reason="atr_unavailable"))
                     continue
                 entry = perps[symbol][0 if side == "Buy" else 1]
                 anchor = (min(b.low for b in bars[-5:]) - .1*move if side == "Buy"
@@ -213,7 +229,7 @@ class Engine:
             if candle_errors:
                 message += f" Candle data unavailable for {', '.join(candle_errors)}."
             record(db, None, "scan", message, "warning" if candle_errors else "info",
-                   candle_start=candle, candle_errors=candle_errors, signals=[s.to_dict() for s in signals])
+                   candle_start=candle, candle_errors=candle_errors, skipped_candidates=skipped_candidates, signals=[s.to_dict() for s in signals])
             log.info("%s",message)
             return signals
 
@@ -294,10 +310,11 @@ class Engine:
         slots = settings.bot_max_positions - len(active)
         if slots <= 0:
             counts = Counter(trade.status for trade in active)
-            record(db, bot.user_id, "signal_skipped",
-                   f"{len(signals)} signal(s) skipped. All slots reserved "
-                   f"(open: {counts['open']}, pending: {counts['pending']}, closing: {counts['closing']}).",
-                   symbols=[s.symbol for s in signals])
+            for signal in signals:
+                entry_decision(db, bot.user_id, "signal_skipped", "slots_full",
+                               f"{signal.symbol}: all slots reserved (open: {counts['open']}, "
+                               f"pending: {counts['pending']}, closing: {counts['closing']}).", signal.to_dict(),
+                               slot_limit=settings.bot_max_positions, reserved_by_status=dict(counts))
             return
 
         held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in active}
@@ -308,6 +325,9 @@ class Engine:
         risk_budget = equity * settings.bot_risk_percent / 100
         if margin <= 0:
             message = "The Unified Trading balance is 0, so the bot cannot open trades. Move funds from Funding to Unified Trading on Bybit."
+            for signal in signals:
+                entry_decision(db, bot.user_id, "signal_skipped", "no_equity", message,
+                               signal.to_dict(), equity=equity, available=available)
             if bot.last_error != message:
                 record(db, bot.user_id, "no_balance", message, "warning")
             bot.last_error, bot.last_error_at = message, self.now()
@@ -315,19 +335,25 @@ class Engine:
 
         for signal in signals:
             if slots <= 0:
-                break
+                entry_decision(db, bot.user_id, "signal_skipped", "slots_full",
+                               f"{signal.symbol}: earlier entries used the remaining slots.", signal.to_dict(),
+                               slot_limit=settings.bot_max_positions)
+                continue
             if signal.symbol in held:
-                record(db, bot.user_id, "signal_skipped", f"{signal.symbol}: already have a position.", signal=signal.to_dict())
+                entry_decision(db, bot.user_id, "signal_skipped", "symbol_reserved",
+                               f"{signal.symbol}: position or pending entry already exists.", signal.to_dict())
                 continue
             if available <= 0:
-                record(db, bot.user_id, "signal_skipped",
-                       f"{signal.symbol}: available balance {available:,.2f} USDT is below the {margin:,.2f} USDT margin.",
-                       "warning", signal=signal.to_dict())
-                break
+                entry_decision(db, bot.user_id, "signal_skipped", "no_available_margin",
+                               f"{signal.symbol}: available margin exhausted.", signal.to_dict(),
+                               level="warning", available=available, margin_limit=margin)
+                continue
             try:
                 trade = self.open_one(db, bot, connection, key, secret, signal, min(margin, available), risk_budget)
             except ExchangeError as error:
-                record(db, bot.user_id, "order_failed", f"{signal.symbol}: {error.message}", "error", signal=signal.to_dict())
+                entry_decision(db, bot.user_id, "order_failed", "exchange_error",
+                               f"{signal.symbol}: {error.message}", signal.to_dict(), level="error",
+                               exchange_code=error.code, exchange_message=error.message)
                 if "agreement" in error.message.lower():
                     # Stock and other special contracts need a signed agreement; never retry them.
                     self.blocked.add(signal.symbol)
@@ -346,8 +372,13 @@ class Engine:
             db.commit()
 
     def open_one(self, db, bot, connection, key, secret, signal, margin, risk_budget, leverage_limit=None) -> BotTrade | None:
+        def skip(reason, message, **details):
+            entry_decision(db, bot.user_id, "signal_skipped", reason, f"{signal.symbol}: {message}",
+                           signal.to_dict(), risk_budget=risk_budget, margin_limit=margin, **details)
+
         rules = self.instrument_rules.get(signal.symbol)
         if rules is None:
+            skip("missing_instrument_rules", "instrument rules unavailable")
             return None
         leverage = min(settings.bot_leverage, rules["max_leverage"])
         if leverage_limit is not None:
@@ -394,21 +425,25 @@ class Engine:
                         signal.side, signal.price, fee_rate, rules['tick'], exit_policy, signal.target_limit)
                 take_profit = risk_exits.plan(signal.side, signal.price, fee_rate, rules['tick'], exit_policy)['target']
             except ValueError as error:
-                record(db, bot.user_id, 'signal_skipped', f'{signal.symbol}: {error}', signal=signal.to_dict())
+                skip("invalid_exit_plan", str(error), stop_loss=stop_loss, fee_rate=fee_rate)
                 return None
             if not risk_exits.has_target_room(signal.side, take_profit, signal.target_limit):
-                record(db, bot.user_id, 'signal_skipped',
-                       f"{signal.symbol}: insufficient room for fee-aware {exit_policy['reward_risk']:g}R target.",
-                       target=take_profit, target_limit=signal.target_limit, signal=signal.to_dict())
+                direction = 1 if signal.side == "Buy" else -1
+                skip("insufficient_target_room", f"insufficient room for fee-aware {exit_policy['reward_risk']:g}R target.",
+                     target=take_profit, target_limit=signal.target_limit, stop_loss=stop_loss,
+                     required_move_pct=direction * (take_profit / signal.price - 1) * 100,
+                     available_move_pct=(direction * (signal.target_limit / signal.price - 1) * 100
+                                         if signal.target_limit is not None else None),
+                     reward_risk=exit_policy["reward_risk"], fee_rate=fee_rate,
+                     slippage_pct=settings.bot_risk_slippage_percent)
                 return None
         if stop_loss <= 0 or take_profit <= 0:
+            skip("invalid_exit_price", "invalid exit price", stop_loss=stop_loss, target=take_profit)
             return None
         stop_percent = abs(signal.price - stop_loss) / signal.price * 100
         if settings.bot_max_stop_percent > 0 and stop_percent > settings.bot_max_stop_percent:
-            record(db, bot.user_id, 'signal_skipped',
-                   f'{signal.symbol}: stop {stop_percent:.2f}% from entry is beyond the '
-                   f'{settings.bot_max_stop_percent:g}% limit.',
-                   stop_loss=stop_loss, stop_percent=round(stop_percent, 3), signal=signal.to_dict())
+            skip("stop_too_wide", f"stop distance {stop_percent:.2f}% exceeds {settings.bot_max_stop_percent:g}%.",
+                 stop_loss=stop_loss, stop_percent=stop_percent, max_stop_percent=settings.bot_max_stop_percent)
             return None
 
         unit_risk = strategy.stop_loss_cost(signal.price, stop_loss, fee_rate,
@@ -416,6 +451,7 @@ class Engine:
         if settings.bot_max_risk_usdt is not None:
             risk_budget = min(risk_budget, settings.bot_max_risk_usdt)
         if unit_risk <= 0 or risk_budget <= 0 or margin <= 0:
+            skip("invalid_risk_inputs", "nonpositive risk or margin", unit_risk=unit_risk)
             return None
         # Reserve entry fees as well as margin, and always round quantity down.
         max_notional = margin / (1 / leverage + fee_rate)
@@ -426,9 +462,9 @@ class Engine:
             max_qty = min(max_qty, risk_budget / sizing_risk)
         qty = bybit.floor_to_step(max_qty, rules["qty_step"])
         if qty <= 0 or qty < rules["min_qty"] or qty * signal.price < rules["min_notional"]:
-            record(db, bot.user_id, "signal_skipped",
-                   f"{signal.symbol}: risk-sized quantity is below Bybit's minimum order.",
-                   risk_budget=risk_budget, qty=qty, signal=signal.to_dict())
+            skip("below_order_minimum", "risk-sized quantity is below Bybit's minimum order.",
+                 qty=qty, min_qty=rules["min_qty"], qty_step=rules["qty_step"],
+                 notional=qty * signal.price, min_notional=rules["min_notional"], leverage=leverage)
             return None
         position_margin = qty * signal.price / leverage
         risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
@@ -508,7 +544,8 @@ class Engine:
         expires = datetime.fromisoformat(trade.signal["entry_order"]["expires_at"])
         due = self.now() >= expires or bot.status == "stopping"
         status = order["status"] if order else None
-        if status not in FINISHED_ORDER and due:
+        cancel_requested = status not in FINISHED_ORDER and due
+        if cancel_requested:
             self.client.cancel_order(key, secret, trade.symbol, trade.order_link_id)
             order = self.client.order_state(key, secret, trade.symbol, trade.order_link_id)
             status = order["status"] if order else None
@@ -526,10 +563,21 @@ class Engine:
         else:
             return  # still resting (or partly filled) before the deadline
         if filled <= 0:
-            record(db, bot.user_id, "order_cancelled" if not due else "order_expired",
-                   f"{trade.symbol}: limit entry at {trade.entry_price:g} did not fill; no position opened.",
-                   order_status=status, order_id=trade.order_id,
-                   reject_reason=order.get("reject_reason"), cancel_type=order.get("cancel_type"))
+            reason = order.get("reject_reason")
+            if reason in (None, "", "EC_NoError", "UNKNOWN"):
+                if status is None:
+                    reason = "order_state_unknown"
+                elif cancel_requested:
+                    reason = "bot_stopping" if bot.status == "stopping" else "entry_timeout"
+                else:
+                    reason = order.get("cancel_type") or status
+            snapshot = {k: v for k, v in trade.signal.items() if k in strategy.Signal.__dataclass_fields__}
+            snapshot.update(symbol=trade.symbol, side=trade.side)
+            entry_decision(db, bot.user_id, "order_expired" if reason == "entry_timeout" else "order_cancelled",
+                           reason, f"{trade.symbol}: unfilled entry ({reason}).", snapshot,
+                           order_status=status, order_id=trade.order_id, order_link_id=trade.order_link_id,
+                           entry=trade.entry_price, qty=trade.qty, entry_order=trade.signal.get("entry_order"),
+                           reject_reason=order.get("reject_reason"), cancel_type=order.get("cancel_type"))
             db.delete(trade)
             return
         trade.status, trade.qty, trade.opened_at = "open", filled, self.now()  # hold time starts at the fill

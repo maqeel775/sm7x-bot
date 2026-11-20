@@ -77,7 +77,8 @@ class LimitEntryEngineTests(unittest.TestCase):
         db = Mock()
         db.scalars.return_value.all.return_value = [SimpleNamespace(status=s) for s in ("open", "pending")]
         with patch.object(self.engine, "keys", return_value=(None, "", "")), patch.object(settings, "bot_max_positions", 2):
-            self.engine.open_trades(db, self.bot, [SimpleNamespace(symbol="X")])
+            self.engine.open_trades(db, self.bot, [Signal("X", "Buy", 100, .5, 55, 95, 10000, 0)])
+        self.assertEqual(db.add.call_args.args[0].data["reason"], "slots_full")
         self.assertIn("open: 1, pending: 1, closing: 0", db.add.call_args.args[0].message)
         self.client.open_limit.assert_not_called()
 
@@ -134,6 +135,9 @@ class LimitEntryEngineTests(unittest.TestCase):
                                                     reject_reason='EC_PostOnlyWillTakeLiquidity')
         db = Mock()
         self.engine.manage_pending(db, self.bot, '', '', trade)
+        event = db.add.call_args.args[0]
+        self.assertEqual(event.data["reason"], "EC_PostOnlyWillTakeLiquidity")
+        self.assertEqual(event.data["entry_order"]["quote"]["bid"], 99.9)
         db.delete.assert_called_once_with(trade)
         self.client.cancel_order.assert_not_called()
         self.client.open_market.assert_not_called()
