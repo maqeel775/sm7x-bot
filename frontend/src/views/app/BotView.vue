@@ -78,7 +78,6 @@ const statusLine = computed(() => {
       ? 'Closing open positions, then the bot stops.'
       : 'No new trades. Open positions finish by take-profit, stop-loss or the time limit, then the bot stops.'
   }
-  if (b.rules.strategy === 'perp_spot_reference') return `Perpetual futures only · Up to ${b.rules.pairs} contracts · Spot prices provide the reference signal.`
   return 'Monitoring the market and managing your open positions.'
 })
 // The worker scans after every candle; nothing for 12 minutes means it is not running.
@@ -183,12 +182,11 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
         <p v-if="bot?.last_error && bot.status !== 'stopped'" role="alert" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-amber-300">
           {{ bot.last_error }}
         </p>
-        <p v-if="bot?.status === 'running' && bot.last_scan" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
-          Last scan {{ time(bot.last_scan.at) }}: {{ bot.last_scan.message }}
-          <template v-if="bot.last_scan.signals.length"> ({{ bot.last_scan.signals.join(', ') }})</template>
+        <p v-if="bot?.status === 'running' && bot.last_scan_at" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
+          Last update {{ time(bot.last_scan_at) }}
         </p>
         <p v-if="workerQuiet" role="alert" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-amber-300">
-          The bot has not reported a recent market scan. Check the server connection before starting new trades.
+          Status updates are delayed. Check back shortly.
         </p>
         <p v-if="bot?.status === 'stopped' && trading.hasExchange" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
           Starting enables automated trading on your connected Bybit account using {{ bot?.rules?.margin_mode || 'isolated' }} margin.

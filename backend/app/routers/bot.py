@@ -43,12 +43,14 @@ def _today_start() -> datetime:
 
 def _trade(t: BotTrade) -> dict:
     settlement = (t.signal or {}).get("settlement") or {}
+    trailing = (t.signal or {}).get("trailing") or {}
+    risk = (t.signal or {}).get("risk") or {}
     return {
         "id": t.id, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
         "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": None if (t.signal or {}).get("floating_tp") else t.take_profit,
         "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
-        "trailing": (t.signal or {}).get("trailing"),
-        "risk": (t.signal or {}).get("risk"),
+        "trailing": {k: trailing[k] for k in ("active_price", "distance", "immediate") if k in trailing} or None,
+        "risk": {"estimated_loss_usdt": risk["estimated_loss_usdt"]} if "estimated_loss_usdt" in risk else None,
         "settlement_wait": settlement.get("waiting_for"), "pnl_before_funding": settlement.get("before_funding"),
         "pnl": t.pnl, "status": t.status, "exit_reason": t.exit_reason, "network": t.network,
         "opened_at": t.opened_at, "closed_at": t.closed_at,
@@ -80,6 +82,22 @@ def _rules() -> dict:
     }
 
 
+# Only account-facing events cross the API boundary. Worker messages and data
+# stay available in the database for operations and research.
+ACCOUNT_ACTIVITY = {
+    "bot_started": "Automated trading started.",
+    "bot_stop": "Stop requested.",
+    "bot_stopped": "Automated trading stopped.",
+    "order_placed": "Entry order submitted.",
+    "trade_opened": "Position opened.",
+    "trade_closing": "Position close requested.",
+    "trade_closed": "Position closed.",
+    "no_balance": "Check the available balance on your exchange account.",
+    "telegram_linked": "Telegram alerts connected.",
+    "telegram_unlinked": "Telegram alerts disconnected.",
+}
+
+
 @router.get("/bot")
 def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     bot = _bot(db, user)
@@ -87,28 +105,23 @@ def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get
     today = daily_stats(db, user.id)
     open_trades = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id, BotTrade.status.in_(ACTIVE))
                              .order_by(BotTrade.opened_at)).all()
-    events = db.scalars(select(BotEvent).where(BotEvent.user_id == user.id)
+    events = db.execute(select(BotEvent.id, BotEvent.kind, BotEvent.created_at).where(BotEvent.user_id == user.id, BotEvent.kind.in_(ACCOUNT_ACTIVITY))
                         .order_by(BotEvent.id.desc()).limit(25)).all()
     link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user.id))
-    last_scan = db.scalar(select(BotEvent).where(BotEvent.kind == "scan").order_by(BotEvent.id.desc()).limit(1))
+    updated = db.scalar(select(BotEvent.created_at).where(BotEvent.kind == "scan").order_by(BotEvent.id.desc()).limit(1))
     network = bybit._site()
     return {
-        "last_scan_at": last_scan.created_at if last_scan else None,
-        "last_scan": {
-            "at": last_scan.created_at,
-            "message": last_scan.message,
-            "signals": [f"{s['symbol']} {'long' if s['side'] == 'Buy' else 'short'}" for s in (last_scan.data or {}).get("signals", [])],
-        } if last_scan else None,
+        "last_scan_at": updated,
         "status": bot.status,
         "close_positions": bot.close_positions,
         "started_at": bot.started_at,
-        "last_error": bot.last_error,
+        "last_error": "Your bot needs attention. Check your exchange connection and available balance." if bot.last_error else None,
         "network": network,
         "live_allowed": network != "main site" or settings.bot_live_trading,
-        "rules": _rules(),
-        "today": {**today, "target": settings.bot_min_trades_per_day},
+        "rules": {"margin_mode": settings.bot_margin_mode, "max_hold_minutes": settings.bot_max_hold_minutes},
+        "today": today,
         "open_trades": [_trade(t) for t in open_trades],
-        "events": [{"id": e.id, "kind": e.kind, "level": e.level, "message": e.message, "created_at": e.created_at} for e in events],
+        "events": [{"id": e.id, "kind": e.kind, "level": "warning" if e.kind == "no_balance" else "info", "message": ACCOUNT_ACTIVITY[e.kind], "created_at": e.created_at} for e in events],
         "telegram": {
             "configured": telegram.configured(),
             "linked": bool(link and link.chat_id),
@@ -124,7 +137,7 @@ def start_bot(user: User = Depends(get_current_user), db: Session = Depends(get_
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Connect an exchange before starting the bot.")
     if bybit._site() == "main site" and not settings.bot_live_trading:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "Live trading is switched off. The bot runs on Bybit testnet until BOT_LIVE_TRADING=true is set on the server.")
+                            "Live trading is unavailable. Connect a Demo Trading account.")
     bot = _bot(db, user)
     if bot.status == "running":
         return {"status": bot.status}
@@ -174,33 +187,6 @@ def stop_bot(data: StopRequest, user: User = Depends(get_current_user), db: Sess
     db.add(BotEvent(user_id=user.id, kind="bot_stop", level="info", message=message))
     db.commit()
     return {"status": bot.status}
-
-
-class BacktestRequest(BaseModel):
-    days: int = 7
-    pairs: int = 20
-    balance: float = 5000.0
-    fee_percent: float = 0.055  # Bybit taker fee per side, regular account
-    base_minutes: int = 1  # candle size loaded from Bybit; 5 allows longer periods
-    variants: list[dict] | None = None  # see backtest.Variant
-
-
-@router.post("/bot/backtest")
-def backtest(data: BacktestRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Replay real Bybit history (main site, public data) to compare strategies. Takes up to a minute."""
-    from app.bot import backtest as engine  # imported here: only needed for this route
-
-    days, pairs = max(1, min(data.days, 60)), max(3, min(data.pairs, 50))
-    base = data.base_minutes if data.base_minutes in (1, 5, 15) else 1
-    try:
-        report = engine.run(days=days, pairs=pairs, balance=data.balance, fee_percent=data.fee_percent,
-                            variants=data.variants, base_minutes=base)
-    except (RuntimeError, TypeError) as error:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from None
-    db.add(BotEvent(user_id=user.id, kind="backtest", level="info",
-                    message=f"Backtest: {days} days, {len(report['pairs'])} pairs.", data=report))
-    db.commit()
-    return report
 
 
 @router.get("/trades")
