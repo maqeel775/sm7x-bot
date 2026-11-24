@@ -146,7 +146,7 @@ function formatDate(value) {
   return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
-// The API key video guide opens by itself the first time each account visits
+// The API key guide opens by itself the first time each account visits
 // this page. "Seen" is remembered per account in this browser, so a new user on
 // a shared computer still gets it; the button below reopens it any time.
 const GUIDE_SEEN = `sm7x_api_key_guide_seen_${auth.accountId}`
@@ -157,7 +157,7 @@ const showGuide = ref(false)
 watch(
   () => trading.loaded && trading.planActive,
   (ready) => {
-    if (!ready || current.value || form.exchangeName !== 'Bybit') return
+    if (!ready || current.value) return
     let seen = false
     try {
       seen = localStorage.getItem(GUIDE_SEEN) === '1'
@@ -473,10 +473,9 @@ const checklist = [
         <button
           type="button"
           class="w-full h-10 rounded-lg border border-sm-teal/40 text-xs font-bold text-sm-teal hover:bg-sm-teal/10 transition-colors cursor-pointer"
-          v-if="(current?.exchange_name || form.exchangeName) === 'Bybit'"
           @click="showGuide = true"
         >
-          Watch the 29-second Demo guide
+          Watch the 30-second guide
         </button>
         <p class="mt-3 text-xs text-sm-muted">
           Prefer reading?
@@ -487,7 +486,7 @@ const checklist = [
 
 
     <Teleport to="body">
-      <ApiKeyGuideModal v-if="showGuide" @close="closeGuide" />
+      <ApiKeyGuideModal v-if="showGuide" :exchange="current?.exchange_name" @close="closeGuide" />
     </Teleport>
   </div>
 </template>

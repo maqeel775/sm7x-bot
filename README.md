@@ -96,7 +96,7 @@ SM7X BOT/
 │                           me, logout), exchanges.py (list, connect, remove)
 └── frontend/
     ├── vite.config.js      Sends /api calls to the backend, loads Tailwind
-    ├── public/guides/      bybit-api-key.mp4: the API key video guide
+    ├── public/             static files
     └── src/
         ├── main.js         Starts the Vue app
         ├── App.vue
