@@ -11,16 +11,17 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.bot import telegram
-from app.bot.statistics import day_bounds, daily_stats, history_days, period_stats, report_bounds
+from app.bot.statistics import day_bounds, daily_stats, history_days, period_stats, report_bounds, trade_scope
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
 from app.database import get_db
 from app.deps import get_current_user
 from app.exchanges import ExchangeError, bybit
+from app.exchanges.registry import CLIENTS
 from app.models import Bot, BotEvent, BotTrade, ExchangeConnection, TelegramLink, User
 
 router = APIRouter(tags=["bot"])
@@ -37,6 +38,10 @@ def _bot(db: Session, user: User) -> Bot:
     return bot
 
 
+def connected_name(db, user):
+    return db.scalar(select(ExchangeConnection.exchange_name).where(ExchangeConnection.user_id == user.id))
+
+
 def _today_start() -> datetime:
     return day_bounds()[0]
 
@@ -46,7 +51,7 @@ def _trade(t: BotTrade) -> dict:
     trailing = (t.signal or {}).get("trailing") or {}
     risk = (t.signal or {}).get("risk") or {}
     return {
-        "id": t.id, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
+        "id": t.id, "exchange_name": t.exchange_name, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
         "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": None if (t.signal or {}).get("floating_tp") else t.take_profit,
         "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
         "trailing": {k: trailing[k] for k in ("active_price", "distance", "immediate") if k in trailing} or None,
@@ -102,14 +107,19 @@ ACCOUNT_ACTIVITY = {
 def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     bot = _bot(db, user)
     db.commit()
-    today = daily_stats(db, user.id)
-    open_trades = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id, BotTrade.status.in_(ACTIVE))
+    venue = connected_name(db, user)
+    today = daily_stats(db, user.id, exchange_name=venue)
+    open_trades = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue), BotTrade.status.in_(ACTIVE))
                              .order_by(BotTrade.opened_at)).all()
-    events = db.execute(select(BotEvent.id, BotEvent.kind, BotEvent.created_at).where(BotEvent.user_id == user.id, BotEvent.kind.in_(ACCOUNT_ACTIVITY))
-                        .order_by(BotEvent.id.desc()).limit(25)).all()
+    event_venue = func.coalesce(BotEvent.data["exchange_name"].as_string(), "Bybit")
+    activity = select(BotEvent.id, BotEvent.kind, BotEvent.created_at).where(
+        BotEvent.user_id == user.id, BotEvent.kind.in_(ACCOUNT_ACTIVITY))
+    if venue:
+        activity = activity.where(or_(event_venue == venue, BotEvent.kind.in_(("telegram_linked", "telegram_unlinked"))))
+    events = db.execute(activity.order_by(BotEvent.id.desc()).limit(25)).all()
     link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user.id))
-    updated = db.scalar(select(BotEvent.created_at).where(BotEvent.kind == "scan").order_by(BotEvent.id.desc()).limit(1))
-    network = bybit._site()
+    updated = db.scalar(select(BotEvent.created_at).where(BotEvent.kind == "scan", event_venue == venue).order_by(BotEvent.id.desc()).limit(1))
+    network = CLIENTS[venue]._site() if venue else bybit._site()
     return {
         "last_scan_at": updated,
         "status": bot.status,
@@ -132,10 +142,12 @@ def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get
 
 @router.post("/bot/start")
 def start_bot(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     connection = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
     if connection is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Connect an exchange before starting the bot.")
-    if bybit._site() == "main site" and not settings.bot_live_trading:
+    client = CLIENTS[connection.exchange_name]
+    if client._site() == "main site" and not settings.bot_live_trading:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "Live trading is unavailable. Connect a Demo Trading account.")
     bot = _bot(db, user)
@@ -143,25 +155,25 @@ def start_bot(user: User = Depends(get_current_user), db: Session = Depends(get_
         return {"status": bot.status}
     try:
         key, secret = decrypt(connection.api_key_encrypted), decrypt(connection.api_secret_encrypted)
-        bybit.ensure_margin_mode(key, secret)
+        client.ensure_margin_mode(key, secret)
     except KeyStoreError:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
                             "The saved key cannot be read on this server. Disconnect and connect the exchange again.") from None
     except ExchangeError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Could not prepare the account: {error.message}") from None
     try:
-        equity, _ = bybit.trading_balance(key, secret)
+        equity, _ = client.trading_balance(key, secret)
     except ExchangeError:
         equity = None
     now = datetime.now(timezone.utc)
     bot.status, bot.close_positions, bot.started_at, bot.last_error = "running", False, now, None
     if equity is not None and equity <= 0:
         bot.last_error = ("The Unified Trading balance is 0, so the bot cannot open trades. "
-                          "Move funds from Funding to Unified Trading on Bybit.")
+                          "Check the balance on the connected futures account.")
         bot.last_error_at = now
     bot.last_summary_date = datetime.now(ZoneInfo(settings.bot_timezone)).date().isoformat()
     db.add(BotEvent(user_id=user.id, kind="bot_started", level="info",
-                    message=f"Bot started on Bybit {bybit._site()} ({settings.bot_margin_mode} margin).", data=_rules()))
+                    message=f"Bot started on {connection.exchange_name} {client._site()} ({settings.bot_margin_mode} margin).", data={**_rules(), "exchange_name": connection.exchange_name}))
     db.commit()
     return {"status": bot.status}
 
@@ -184,7 +196,8 @@ def stop_bot(data: StopRequest, user: User = Depends(get_current_user), db: Sess
         bot.status, bot.close_positions = "stopping", data.close_positions or bot.close_positions
         message = (f"Bot stopping: closing {active} open position(s) now." if bot.close_positions
                    else f"Bot stopping: no new trades; {active} open position(s) will finish by TP, SL or the time limit.")
-    db.add(BotEvent(user_id=user.id, kind="bot_stop", level="info", message=message))
+    db.add(BotEvent(user_id=user.id, kind="bot_stop", level="info", message=message,
+                    data={"exchange_name": connected_name(db, user)}))
     db.commit()
     return {"status": bot.status}
 
@@ -192,7 +205,8 @@ def stop_bot(data: StopRequest, user: User = Depends(get_current_user), db: Sess
 @router.get("/trades")
 def trade_history(limit: int = Query(default=200, ge=1, le=1000),
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    trades = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id)
+    venue = connected_name(db, user)
+    trades = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue))
                         .order_by(BotTrade.opened_at.desc()).limit(limit)).all()
     return [_trade(t) for t in trades]
 
@@ -206,15 +220,16 @@ def daily_trade_history(day: date | None = None, limit: int = Query(default=100,
     if selected > today:
         raise HTTPException(400, 'Choose today or an earlier UTC date.')
     start, end = day_bounds(selected)
-    stats = daily_stats(db, user.id, selected)
-    closed = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+    venue = connected_name(db, user)
+    stats = daily_stats(db, user.id, selected, venue)
+    closed = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue),
         BotTrade.status == 'closed', BotTrade.closed_at >= start, BotTrade.closed_at < end)
         .order_by(BotTrade.closed_at.desc(), BotTrade.id.desc()).offset(offset).limit(limit)).all()
-    opened = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+    opened = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue),
         BotTrade.status.in_(ACTIVE)).order_by(BotTrade.opened_at)).all()
     return dict(today=today.isoformat(), timezone='UTC', stats=stats,
                 open_trades=[_trade(t) for t in opened], trades=[_trade(t) for t in closed],
-                days=history_days(db, user.id, today), offset=offset, limit=limit,
+                days=history_days(db, user.id, today, venue), offset=offset, limit=limit,
                 has_more=offset+len(closed)<stats['closed'])
 
 
@@ -227,11 +242,12 @@ def trade_report(period: str = 'today', date_from: date | None = None, date_to: 
         start, end = report_bounds(period, today, date_from, date_to)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
-    stats = period_stats(db, user.id, start, end)
-    closed = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+    venue = connected_name(db, user)
+    stats = period_stats(db, user.id, start, end, venue)
+    closed = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue),
         BotTrade.status == 'closed', BotTrade.closed_at >= start, BotTrade.closed_at < end)
         .order_by(BotTrade.closed_at.desc(), BotTrade.id.desc()).offset(offset).limit(limit)).all()
-    opened = db.scalars(select(BotTrade).where(BotTrade.user_id == user.id,
+    opened = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue),
         BotTrade.status.in_(ACTIVE)).order_by(BotTrade.opened_at)).all()
     return dict(today=today.isoformat(), timezone='UTC', period=period, stats=stats,
                 open_trades=[_trade(t) for t in opened], trades=[_trade(t) for t in closed],
@@ -266,8 +282,8 @@ def telegram_unlink(user: User = Depends(get_current_user), db: Session = Depend
 
 
 @lru_cache(maxsize=64)
-def _closed_candles(symbol: str, interval: str, end_ms: int):
-    candles = bybit.chart_candles(symbol, interval, end_ms)
+def _closed_candles(symbol: str, interval: str, end_ms: int, venue="Bybit"):
+    candles = CLIENTS[venue].chart_candles(symbol, interval, end_ms)
     if not candles:
         raise ExchangeError("Closed chart candles are not available yet.")
     return candles
@@ -277,14 +293,22 @@ def _closed_candles(symbol: str, interval: str, end_ms: int):
 def position_chart(interval: str = Query("15", pattern="^(1|5|15|60|240)$"),
                    user: User = Depends(get_current_user), db: Session = Depends(get_db),
                    known_snapshot: str | None = None):
-    base = select(BotTrade).where(BotTrade.user_id == user.id)
+    venue = connected_name(db, user)
+    base = select(BotTrade).where(*trade_scope(user.id, venue))
     trade = db.scalar(base.where(BotTrade.status.in_(ACTIVE)).order_by(
         BotTrade.opened_at.desc(), BotTrade.id.desc()).limit(1))
     if trade is None:
         trade = db.scalar(base.where(BotTrade.status == "closed").order_by(
             BotTrade.closed_at.desc(), BotTrade.id.desc()).limit(1))
     if trade is None:
-        return {"trade": None}
+        if not venue:
+            return {"trade": None}
+        try:
+            candles = CLIENTS[venue].chart_candles("BTCUSDT", interval, None)
+        except ExchangeError as error:
+            raise HTTPException(502, error.message) from None
+        return {"trade": None, "exchange_name": venue, "symbol": "BTCUSDT", "candles": candles}
+    client = CLIENTS[trade.exchange_name]
     closed = trade.status == "closed"
     snapshot = None
     try:
@@ -294,9 +318,9 @@ def position_chart(interval: str = Query("15", pattern="^(1|5|15|60|240)$"),
             snapshot = f"{trade.id}/{interval}/{end_ms}"
             if snapshot == known_snapshot:
                 return {"trade": _trade(trade), "snapshot": snapshot}
-            candles = _closed_candles(trade.symbol, interval, end_ms)
+            candles = _closed_candles(trade.symbol, interval, end_ms, trade.exchange_name)
         else:
-            candles = bybit.chart_candles(trade.symbol, interval, None)
+            candles = client.chart_candles(trade.symbol, interval, None)
     except ExchangeError as error:
         raise HTTPException(502, error.message) from None
     trigger = None
@@ -305,7 +329,7 @@ def position_chart(interval: str = Query("15", pattern="^(1|5|15|60|240)$"),
             ExchangeConnection.user_id == user.id, ExchangeConnection.exchange_name == trade.exchange_name))
         if connection:
             try:
-                trigger = bybit.chart_trigger(decrypt(connection.api_key_encrypted),
+                trigger = client.chart_trigger(decrypt(connection.api_key_encrypted),
                                               decrypt(connection.api_secret_encrypted), trade)
             except (ExchangeError, KeyStoreError):
                 pass  # Show the saved activation separately if the exchange trigger is unavailable.

@@ -1,5 +1,6 @@
 """Exchange routes: list, connect (save and verify an API key), account summary, disconnect."""
 
+import json
 import logging
 from datetime import datetime, timezone
 from app.bot.statistics import day_bounds, daily_stats
@@ -12,16 +13,13 @@ from app.crypto import KeyStoreError, decrypt, encrypt
 from app.database import get_db
 from app.deps import get_current_user
 from app.exchanges import KNOWN_EXCHANGES, ExchangeError, bybit
+from app.exchanges.registry import CLIENTS
 from app.models import Bot, BotTrade, ExchangeConnection, User
 from app.schemas.exchange import ExchangeConnectRequest, ExchangeOut
 
 logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter(prefix="/exchanges", tags=["exchanges"])
-
-# Exchanges that can be connected today. Add a client module here to enable one.
-CLIENTS = {bybit.NAME: bybit}
-
 
 @router.get("", response_model=list[ExchangeOut])
 def list_exchanges(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -42,6 +40,7 @@ def connect_exchange(
     A user has one exchange connection at a time. To use a different key or
     exchange, they disconnect the current one first.
     """
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     existing = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
     if existing is not None:
         raise HTTPException(
@@ -57,8 +56,13 @@ def connect_exchange(
             f"{data.exchange_name} is not available yet. {' and '.join(CLIENTS)} can be connected now.",
         )
 
+    secret = data.api_secret
+    if data.exchange_name == "WEEX":
+        if not data.passphrase or not data.transfers_disabled:
+            raise HTTPException(400, "Enter the WEEX simulation key passphrase and confirm transfers are disabled.")
+        secret = json.dumps([secret, data.passphrase])
     try:
-        info = client.check_key(data.api_key, data.api_secret)
+        info = client.check_key(data.api_key, secret)
     except ExchangeError as error:
         raise HTTPException(error.status, error.message) from None
 
@@ -81,7 +85,7 @@ def connect_exchange(
 
     try:
         key_encrypted = encrypt(data.api_key)
-        secret_encrypted = encrypt(data.api_secret)
+        secret_encrypted = encrypt(secret)
     except KeyStoreError as error:
         logger.error("Cannot save exchange key: %s", error)
         raise HTTPException(
@@ -147,14 +151,15 @@ def exchange_summary(
         # whether the key or Bybit is at fault.
         raise HTTPException(error.status if error.status >= 500 else 502, error.message) from None
     bot_open = db.scalars(select(BotTrade).where(
-        BotTrade.user_id == user.id, BotTrade.status.in_(("open", "closing")))).all()
+        BotTrade.user_id == user.id, BotTrade.exchange_name == connection.exchange_name,
+        BotTrade.status.in_(("open", "closing")))).all()
     mine = {(t.symbol, t.side) for t in bot_open}
     if summary.get("positions") is not None:
         summary["positions"] = [p for p in summary["positions"] if (p["symbol"], p["side"]) in mine]
         summary["unrealised_pnl"] = round(sum(p["unrealised_pnl"] for p in summary["positions"]), 2)
     else:
         summary["unrealised_pnl"] = None
-    today = daily_stats(db, user.id)
+    today = daily_stats(db, user.id, exchange_name=connection.exchange_name)
     summary['today'] = today
     summary["trades_today"] = today['trades']
     summary["profit_today"] = today['pnl']
@@ -174,9 +179,10 @@ def disconnect_exchange(
     Refused while the bot is running or still has open positions: without the key
     it could not close them.
     """
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     bot = db.scalar(select(Bot).where(Bot.user_id == user.id))
     active = db.scalar(select(func.count()).select_from(BotTrade)
-                       .where(BotTrade.user_id == user.id, BotTrade.status.in_(("open", "closing")))) or 0
+                       .where(BotTrade.user_id == user.id, BotTrade.status.in_(("pending", "open", "closing")))) or 0
     if (bot is not None and bot.status in ("running", "stopping")) or active:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

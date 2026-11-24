@@ -76,19 +76,10 @@ const status = computed(() => {
   }
 })
 
-// The chart names no exchange until one is connected. After that it shows
-// that exchange's own BTCUSDT futures market when TradingView has it.
-const exchangeSymbols = { Bybit: 'BYBIT:BTCUSDT.P' }
-
 const market = computed(() => {
-  const connected = trading.exchanges[0]
-  const symbol = connected && exchangeSymbols[connected.exchange_name]
-  if (symbol) {
-    return {
-      symbol,
-      title: 'BTCUSDT perpetual',
-      caption: `${connected.exchange_name}, 15 minute candles`,
-    }
+  const exchange = trading.exchanges[0]
+  if (exchange) {
+    return { title: 'BTCUSDT perpetual', caption: exchange.exchange_name + ' · UTC' }
   }
   return { symbol: 'CRYPTO:BTCUSD', title: 'Bitcoin / US Dollar', caption: '15 minute candles' }
 })
@@ -399,7 +390,7 @@ const figures = computed(() => {
     </section>
 
     <div class="grid lg:grid-cols-3 gap-5">
-      <PositionChart :positions="summary?.positions || []" :fallback="market" />
+      <PositionChart :key="connected?.id || 'offline'" :positions="summary?.positions || []" :fallback="market" />
 
       <!-- Exchanges -->
       <section class="panel flex flex-col">

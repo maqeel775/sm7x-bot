@@ -54,6 +54,8 @@ def aware(moment: datetime | None) -> datetime | None:
 
 
 def record(db, user_id: int | None, kind: str, message: str, level: str = "info", **data) -> None:
+    if isinstance(getattr(db, "info", None), dict) and "exchange_name" in db.info:
+        data.setdefault("exchange_name", db.info["exchange_name"])
     db.add(BotEvent(user_id=user_id, kind=kind, level=level, message=message, data=data))
 
 
@@ -70,7 +72,8 @@ def to_candles(rows: list[list[float]]) -> list[Candle]:
 
 
 class Engine:
-    def __init__(self, client=bybit, tg=telegram, clock=time.time, session_factory=SessionLocal):
+    def __init__(self, client=bybit, tg=telegram, clock=time.time, session_factory=SessionLocal, venue_name="Bybit"):
+        self.venue_name = venue_name
         self.client, self.tg, self.clock, self.session_factory = client, tg, clock, session_factory
         self.rules = Rules()
         self.instrument_rules: dict = {}
@@ -89,6 +92,12 @@ class Engine:
         self.hourly: dict[str, tuple[int, list[Candle]]] = {}
 
     # ---- time -------------------------------------------------------------------
+    def site(self):
+        return bybit._site() if self.venue_name == "Bybit" else self.client._site()
+
+    def order_ref(self, trade):
+        return trade.order_link_id if self.venue_name == "Bybit" else trade.order_id
+
     def now(self) -> datetime:
         return datetime.fromtimestamp(self.clock(), timezone.utc)
 
@@ -106,8 +115,8 @@ class Engine:
 
     # ---- main loop --------------------------------------------------------------
     def run_forever(self) -> None:
-        log.info("SM7X bot worker started (Bybit %s, %s-minute candles, checks every %ss)",
-                 bybit._site(), settings.bot_candle_minutes, settings.bot_poll_seconds)
+        log.info("SM7X bot worker started (%s %s, %s-minute candles, checks every %ss)",
+                 self.venue_name, self.site(), settings.bot_candle_minutes, settings.bot_poll_seconds)
         while True:
             started = time.monotonic()
             try:
@@ -118,8 +127,11 @@ class Engine:
 
     def cycle(self) -> None:
         with self.session_factory() as db:
-            self.guard(db, None, self.poll_telegram, db)
-            bots = db.scalars(select(Bot).where(Bot.status.in_(("running", "stopping")))).all()
+            db.info["exchange_name"] = self.venue_name
+            if self.venue_name == "Bybit":
+                self.guard(db, None, self.poll_telegram, db)
+            bots = db.scalars(select(Bot).join(ExchangeConnection, ExchangeConnection.user_id == Bot.user_id).where(
+                ExchangeConnection.exchange_name == self.venue_name, Bot.status.in_(("running", "stopping")))).all()
             for bot in bots:
                 self.guard(db, bot, self.manage, db, bot)
 
@@ -141,7 +153,7 @@ class Engine:
 
     def retry_settlement(self, db):
         pending = select(BotTrade).join(ExchangeConnection, ExchangeConnection.user_id == BotTrade.user_id).where(
-            BotTrade.status == "closed", BotTrade.pnl.is_(None), BotTrade.network == bybit._site(),
+            BotTrade.exchange_name == self.venue_name, BotTrade.status == "closed", BotTrade.pnl.is_(None), BotTrade.network == self.site(),
             ExchangeConnection.exchange_name == BotTrade.exchange_name)
         due = func.coalesce(BotTrade.signal["settlement"]["next_retry_at"].as_integer(), 0)
         trade = db.scalar(pending.where(due <= int(self.clock())).order_by(due, BotTrade.id)
@@ -154,7 +166,7 @@ class Engine:
             self.defer_settlement(trade, "connection")
             return
         if self.settle(trade, key, secret):
-            record(db, trade.user_id, "trade_reconciled", f"Confirmed {trade.symbol} close on Bybit.",
+            record(db, trade.user_id, "trade_reconciled", f"Confirmed {trade.symbol} close on {self.venue_name}.",
                    trade_id=trade.id, pnl=trade.pnl, exit_price=trade.exit_price)
 
     def guard(self, db, bot: Bot | None, step, *args):
@@ -184,7 +196,8 @@ class Engine:
 
     # ---- keys -------------------------------------------------------------------
     def keys(self, db, user_id: int) -> tuple[ExchangeConnection, str, str]:
-        connection = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user_id))
+        connection = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user_id,
+            ExchangeConnection.exchange_name == self.venue_name))
         if connection is None:
             raise ExchangeError("No exchange is connected, so the bot cannot trade.")
         return connection, decrypt(connection.api_key_encrypted), decrypt(connection.api_secret_encrypted)
@@ -208,7 +221,7 @@ class Engine:
         last_hour = (now_ms - GRACE_MS) // HOUR_MS * HOUR_MS - HOUR_MS
 
         if settings.bot_strategy == "perp_spot_reference":
-            if bybit._site() == "main site":
+            if self.site() == "main site":
                 raise ExchangeError("Spot-reference strategy runs on testnet or demo trading only.")
             spot, perps = self.client.quote_maps()
             signals = []
@@ -252,7 +265,7 @@ class Engine:
             if candle_errors:
                 message += f" Candle data unavailable for {', '.join(candle_errors)}."
             record(db, None, "scan", message, "warning" if candle_errors else "info",
-                   candle_start=candle, candle_errors=candle_errors, skipped_candidates=skipped_candidates, signals=[s.to_dict() for s in signals])
+                   exchange_name=self.venue_name, candle_start=candle, candle_errors=candle_errors, skipped_candidates=skipped_candidates, signals=[s.to_dict() for s in signals])
             log.info("%s",message)
             return signals
 
@@ -317,7 +330,7 @@ class Engine:
         if unconfirmed:
             message += f" {len(unconfirmed)} not confirmed by the {settings.bot_trend_confirm_minutes}m trend."
         record(db, None, "scan", message, "warning" if counts else "info",
-               candle_start=candle, evaluated=evaluated, skipped=dict(counts), signals=[s.to_dict() for s in signals],
+               exchange_name=self.venue_name, candle_start=candle, evaluated=evaluated, skipped=dict(counts), signals=[s.to_dict() for s in signals],
                unconfirmed=sorted(unconfirmed))
         log.info("%s Skipped: %s", message, dict(counts))
         return signals
@@ -326,10 +339,10 @@ class Engine:
     def open_trades(self, db, bot: Bot, signals: list[strategy.Signal]) -> None:
         if not signals:
             return
-        if bybit._site() == "main site" and not settings.bot_live_trading:
+        if self.site() == "main site" and not settings.bot_live_trading:
             raise ExchangeError("The bot does not trade on Bybit's main site until BOT_LIVE_TRADING=true is set in backend/.env.")
         connection, key, secret = self.keys(db, bot.user_id)
-        active = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(TRACKED))).all()
+        active = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(TRACKED))).all()
         slots = settings.bot_max_positions - len(active)
         if slots <= 0:
             counts = Counter(trade.status for trade in active)
@@ -403,7 +416,9 @@ class Engine:
         if rules is None:
             skip("missing_instrument_rules", "instrument rules unavailable")
             return None
-        leverage = min(settings.bot_leverage, rules["max_leverage"])
+        maximum = (self.client.leverage_limit(key, secret, signal.symbol, signal.side)
+                   if self.venue_name == "BingX" else rules["max_leverage"])
+        leverage = min(settings.bot_leverage, maximum)
         if leverage_limit is not None:
             leverage = min(leverage, leverage_limit)
         take_profit, stop_loss = strategy.exits(signal.side, signal.price, signal.atr,
@@ -419,13 +434,13 @@ class Engine:
         sizing_stop = None
         exit_policy = None
         if settings.bot_exit_policy in risk_exits.VERSIONS:
-            if bybit._site() == 'main site':
+            if self.site() == 'main site':
                 raise ExchangeError(f'{settings.bot_exit_policy} is experimental: testnet or demo trading only.')
             try:
                 stop_loss = risk_exits.structural_stop(signal.side, signal.price, signal.atr,
                     signal.structure_stop, rules['tick'], settings.bot_min_stop_loss_percent,
                     settings.bot_stop_loss_atr)
-                if (settings.bot_demo_adaptive_stop and bybit._site() == 'demo trading'
+                if (settings.bot_demo_adaptive_stop and self.site() == 'demo trading'
                         and settings.bot_strategy == 'perp_spot_reference'
                         and settings.bot_exit_policy == 'risk_reward_v2'):
                     sizing_stop = stop_loss  # A tighter stop must not increase the position size.
@@ -438,10 +453,10 @@ class Engine:
                     settings.bot_exit_policy, settings.bot_reward_risk,
                     settings.bot_trail_atr, settings.bot_trail_risk,
                     settings.bot_tp_trail_steps, settings.bot_tp_step_risk)
-                if (settings.bot_demo_early_profit_trail and bybit._site() == 'demo trading'
+                if (settings.bot_demo_early_profit_trail and self.site() == 'demo trading'
                         and exit_policy['version'] == 'risk_reward_v2'):
                     exit_policy.update(trail_gap_cap_percent=0.05, trail_lock_percent=0.05)
-                if (settings.bot_demo_adaptive_reward and bybit._site() == 'demo trading'
+                if (settings.bot_demo_adaptive_reward and self.site() == 'demo trading'
                         and settings.bot_strategy == 'perp_spot_reference'
                         and exit_policy['version'] == 'risk_reward_v2'):
                     exit_policy = risk_exits.fit_spot_reward(
@@ -493,10 +508,13 @@ class Engine:
         risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                 "slippage_percent": settings.bot_risk_slippage_percent}
         limit = settings.bot_entry_order == "limit"
-        if limit and bybit._site() == "main site":
+        if limit and self.site() == "main site":
             raise ExchangeError("Limit entries are experimental: testnet or demo trading only.")
         try:
-            self.client.set_leverage(key, secret, signal.symbol, leverage)
+            if self.venue_name == "BingX":
+                self.client.prepare_leverage(key, secret, signal.symbol, leverage, signal.side)
+            else:
+                self.client.set_leverage(key, secret, signal.symbol, leverage)
             link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
             sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
                      bybit.format_step(stop_loss, rules["tick"]))
@@ -505,6 +523,8 @@ class Engine:
                 try:
                     quote = self.client.entry_quote(signal.symbol)
                 except ExchangeError as error:
+                    if self.venue_name != "Bybit":
+                        raise
                     quote = {"error": error.message}
                 order_id = self.client.open_limit(key, secret, signal.symbol, signal.side, sizes[0],
                                                   bybit.format_step(signal.price, rules["tick"]), sizes[1], sizes[2], link_id)
@@ -523,12 +543,13 @@ class Engine:
                 raise
             return self.open_one(db, bot, connection, key, secret, signal, margin, risk_budget, ceiling)
         trade = BotTrade(
-            user_id=bot.user_id, exchange_name=connection.exchange_name, network=bybit._site(),
+            user_id=bot.user_id, exchange_name=connection.exchange_name, network=self.site(),
             symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=position_margin,
             entry_price=signal.price, take_profit=take_profit, stop_loss=stop_loss,
             status="pending" if limit else "open", order_id=order_id, order_link_id=link_id,
             signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
                     "tp_floor_pct": settings.bot_min_take_profit_percent, "taker_fee_rate": fee_rate, "risk": risk,
+                    "instrument": {"tick": rules["tick"], "qty_step": rules["qty_step"]},
                     **({'exit_policy': exit_policy} if exit_policy else {}),
                     **({'entry_order': entry_order} if entry_order else {})}, opened_at=self.now(),
         )
@@ -563,14 +584,14 @@ class Engine:
     def manage_pending(self, db, bot: Bot, key: str, secret: str, trade: BotTrade) -> None:
         """Wait for a resting limit entry; cancel it after one signal candle.
         A partial fill becomes a normal trade for the filled size."""
-        order = self.client.order_state(key, secret, trade.symbol, trade.order_link_id)
+        order = self.client.order_state(key, secret, trade.symbol, self.order_ref(trade))
         expires = datetime.fromisoformat(trade.signal["entry_order"]["expires_at"])
         due = self.now() >= expires or bot.status == "stopping"
         status = order["status"] if order else None
         cancel_requested = status not in FINISHED_ORDER and due
         if cancel_requested:
-            self.client.cancel_order(key, secret, trade.symbol, trade.order_link_id)
-            order = self.client.order_state(key, secret, trade.symbol, trade.order_link_id)
+            self.client.cancel_order(key, secret, trade.symbol, self.order_ref(trade))
+            order = self.client.order_state(key, secret, trade.symbol, self.order_ref(trade))
             status = order["status"] if order else None
         if order is None:
             if self.now() < expires + timedelta(minutes=5):
@@ -607,7 +628,7 @@ class Engine:
         if order.get("avg_price"):
             trade.entry_price = order["avg_price"]
         trade.margin = trade.entry_price * trade.qty / trade.leverage
-        rules = self.instrument_rules.get(trade.symbol)
+        rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument")
         if rules:
             self.after_fill(db, bot, key, secret, trade, rules)
         else:
@@ -623,7 +644,7 @@ class Engine:
         if (trade.signal or {}).get("entry_fees", {}).get("complete"):
             return
         try:
-            fills = self.client.entry_executions(key, secret, trade.symbol, trade.order_link_id)
+            fills = self.client.entry_executions(key, secret, trade.symbol, self.order_ref(trade))
         except ExchangeError as error:
             log.warning("Entry fee lookup for trade %s failed: %s", trade.id, error.message)
             return  # management continues; next cycle retries delayed exchange data
@@ -642,7 +663,11 @@ class Engine:
     def sync_fill_target(self, db, bot, key, secret, trade, position, rules):
         """Apply the entry rule's profit distance to the exchange's average fill."""
         fill = position["entry_price"]
-        trade.qty = position["size"]
+        if self.venue_name == "Bybit":
+            trade.qty = position["size"]
+        elif position["size"] != trade.qty:
+            # A manual fill can change the account position average. Keep our order fill.
+            fill = trade.entry_price
         if fill <= 0:
             return
         trade.entry_price = fill
@@ -664,6 +689,8 @@ class Engine:
             signal = {**signal, "risk": {**risk, "estimated_loss_usdt": trade.qty * strategy.stop_loss_cost(
                 fill, trade.stop_loss, fee_rate, risk["slippage_percent"])}}
             trade.signal = signal
+        if self.venue_name != "Bybit":
+            return  # The exchange holds the bracket submitted with the entry.
         raw = strategy.net_profit_price(trade.side, fill, fee_rate,
                                         settings.bot_net_take_profit_percent,
                                         settings.bot_exit_cost_buffer_percent)
@@ -706,7 +733,7 @@ class Engine:
 
     def release_profit_cap(self, db, bot, key, secret, trade):
         """Remove the fixed TP only after exchange trailing setup succeeded."""
-        if (trade.signal or {}).get('exit_policy'):
+        if self.venue_name != "Bybit" or (trade.signal or {}).get('exit_policy'):
             return  # risk-reward trades retain a real exchange TP alongside trailing
         if not settings.bot_trailing_profit or not (trade.signal or {}).get("trailing"):
             return
@@ -756,6 +783,8 @@ class Engine:
         registered = signal.get("trailing") or {}
         if all(registered.get(k) == v for k, v in config.items()):
             return registered  # preserve the exchange's best price across worker cycles
+        if self.venue_name != "Bybit":
+            return {**config, "managed_by": "worker"}
         retry = signal.get("trailing_retry") or {}
         if retry.get("config") == config and self.clock() < retry["after"]:
             return None
@@ -783,29 +812,37 @@ class Engine:
 
     # ---- managing open trades -----------------------------------------------------
     def manage(self, db, bot: Bot) -> None:
-        trades = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.status.in_(TRACKED))).all()
+        trades = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(TRACKED))).all()
         if not trades:
             if bot.status == "stopping":
                 bot.status, bot.stopped_at, bot.close_positions = "stopped", self.now(), False
                 record(db, bot.user_id, "bot_stopped", "Bot stopped: no positions left open.")
             return
         _, key, secret = self.keys(db, bot.user_id)
-        positions = {p["symbol"]: p for p in self.client.open_positions(key, secret)}
+        positions = {(p["symbol"], p["side"]): p for p in self.client.open_positions(key, secret)}
         for trade in trades:
             if trade.status == "pending":
                 self.manage_pending(db, bot, key, secret, trade)
                 continue
             self.capture_entry_fees(db, key, secret, trade)
-            position = positions.get(trade.symbol)
+            position = positions.get((trade.symbol, trade.side))
             if position and position["side"] == trade.side and position["size"] > 0:
                 trade.close_checks = 0
+                retry_reason = None
+                if trade.status == "closing" and (trade.signal or {}).get("close_order_id"):
+                    state = self.client.order_state(key, secret, trade.symbol, trade.signal["close_order_id"])
+                    if state and state["status"] in ("Rejected", "Cancelled", "PartiallyFilledCanceled"):
+                        retry_reason = trade.exit_reason
+                        trade.status = "open"
                 if trade.status != "open":
                     continue
                 held = (self.now() - aware(trade.opened_at)).total_seconds() / 60
-                reason = None
+                reason = retry_reason
                 if bot.status == "stopping" and bot.close_positions:
                     reason = "stopped"
-                elif settings.bot_max_hold_minutes > 0 and held >= settings.bot_max_hold_minutes:
+                elif not reason and self.venue_name != "Bybit" and self.worker_trail(trade, position["mark_price"]):
+                    reason = "trailing_stop"
+                elif not reason and settings.bot_max_hold_minutes > 0 and held >= settings.bot_max_hold_minutes:
                     net = self.net_open_profit(trade, position)
                     if settings.bot_hold_while_in_profit and net is not None and net > 0:
                         # In profit after both fees: let the trailing stop / TP close it.
@@ -818,25 +855,44 @@ class Engine:
                     else:
                         reason = "time_limit"
                 if reason:
-                    step = (self.instrument_rules.get(trade.symbol) or {}).get("qty_step") or 0.001
-                    self.client.close_market(key, secret, trade.symbol, trade.side,
-                                             bybit.format_step(position["size"], step), f"sm7x-c-{secrets.token_hex(8)}")
+                    rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}
+                    step = rules.get("qty_step") or 0.001
+                    qty = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
+                    close_id = self.client.close_market(key, secret, trade.symbol, trade.side,
+                                                        bybit.format_step(qty, step), f"sm7x-c-{secrets.token_hex(8)}")
+                    if self.venue_name != "Bybit":
+                        trade.signal = {**trade.signal, "close_order_id": close_id}
                     trade.status, trade.exit_reason = "closing", reason
-                    detail = f"{settings.bot_max_hold_minutes}-minute limit reached" if reason == "time_limit" else "bot stopped"
+                    detail = f"{settings.bot_max_hold_minutes}-minute limit reached" if reason == "time_limit" else reason.replace("_", " ")
                     record(db, bot.user_id, "trade_closing",
                            f"Closing {trade.symbol}: {detail}.",
                            trade_id=trade.id)
                 else:
-                    rules = self.instrument_rules.get(trade.symbol)
+                    rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument")
                     self.sync_fill_target(db, bot, key, secret, trade, position, rules)
                     if rules:
                         trailing = self.add_trailing_stop(db, bot, key, secret, trade, rules)
                         if trailing:
                             trade.signal = {**trade.signal, "trailing": trailing}
                             self.release_profit_cap(db, bot, key, secret, trade)
-                            self.step_take_profit(db, bot, key, secret, trade, position, rules)
+                            if self.venue_name == "Bybit":
+                                self.step_take_profit(db, bot, key, secret, trade, position, rules)
                 continue
             self.finish(db, bot, trade, key, secret)
+
+    @staticmethod
+    def worker_trail(trade, mark):
+        config = (trade.signal or {}).get("trailing") or {}
+        if config.get("managed_by") != "worker" or not mark or mark <= 0:
+            return False
+        direction = 1 if trade.side == "Buy" else -1
+        best = config.get("best")
+        if best is None and direction * (mark - config["active_price"]) < 0:
+            return False
+        if best is None or direction * (mark - best) > 0:
+            config = {**config, "best": mark, "trigger": mark - direction * config["distance"]}
+            trade.signal = {**trade.signal, "trailing": config}
+        return direction * (mark - config["trigger"]) <= 0
 
     def step_take_profit(self, db, bot, key, secret, trade: BotTrade, position: dict, rules: dict) -> None:
         """risk_reward_v2: once the trailing stop is live and the trade is net positive,
@@ -902,7 +958,7 @@ class Engine:
         end = aware(trade.closed_at) or self.now()
         try:
             result = self.client.trade_settlement(key, secret, trade.symbol, trade.side, trade.qty,
-                                                  trade.order_link_id, round(end.timestamp() * 1000),
+                                                  self.order_ref(trade), round(end.timestamp() * 1000),
                                                   opened_ms=round(aware(trade.opened_at).timestamp() * 1000))
         except ExchangeError:
             self.defer_settlement(trade, "exchange")
@@ -913,7 +969,7 @@ class Engine:
             return False
         trade.exit_price = result["exit_price"]
         trade.closed_at = datetime.fromtimestamp(result["closed_ms"] / 1000, timezone.utc)
-        if trade.exit_reason in (None, "closed_on_bybit"):
+        if trade.exit_reason in (None, "closed_on_bybit", "closed_on_exchange"):
             trade.exit_reason = result["reason"] or self.exit_reason(trade)
         details = {k: result[k] for k in ("source", "exit_order_ids", "funding", "before_funding") if k in result}
         if result["pnl"] is None:
@@ -930,7 +986,7 @@ class Engine:
             if trade.exit_price is None and trade.close_checks < CLOSE_CHECKS:
                 return
             trade.closed_at = aware(trade.closed_at) or self.now()
-            trade.exit_reason = trade.exit_reason or "closed_on_bybit"
+            trade.exit_reason = trade.exit_reason or ("closed_on_bybit" if self.venue_name == "Bybit" else "closed_on_exchange")
         trade.status = "closed"
         minutes = int((trade.closed_at - aware(trade.opened_at)).total_seconds() // 60)
         record(db, bot.user_id, "trade_closed",
@@ -941,6 +997,8 @@ class Engine:
 
     @staticmethod
     def exit_reason(trade: BotTrade) -> str:
+        if getattr(trade, "exchange_name", "Bybit") not in (None, "Bybit"):
+            return "closed_on_exchange"
         if trade.exit_price is None:
             return "closed_on_bybit"
         tolerance = abs(trade.take_profit - trade.entry_price) * 0.25
@@ -969,9 +1027,9 @@ class Engine:
         start = datetime.combine(day, datetime.min.time(), zone).astimezone(timezone.utc)
         end = start + timedelta(days=1)
         count = db.scalar(select(func.count()).select_from(BotTrade).where(
-            BotTrade.user_id == bot.user_id, BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
+            BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
         pnl = db.scalar(select(func.coalesce(func.sum(BotTrade.pnl), 0.0)).where(
-            BotTrade.user_id == bot.user_id, BotTrade.closed_at >= start, BotTrade.closed_at < end)) or 0.0
+            BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.closed_at >= start, BotTrade.closed_at < end)) or 0.0
         bot.last_summary_date = today.isoformat()
         target = settings.bot_min_trades_per_day
         record(db, bot.user_id, "daily_summary", f"{day.isoformat()}: {count} trade(s), {pnl:+.2f} USDT.",

@@ -1,0 +1,180 @@
+import base64
+import hashlib
+import hmac
+import json
+import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.parse import parse_qsl, urlsplit
+
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.bot.engine import Engine
+from app.bot.statistics import daily_stats
+from app.database import Base
+from app.exchanges.base import ExchangeError, KeyInfo
+from app.exchanges.bingx import BingX
+from app.exchanges.registry import CLIENTS
+from app.exchanges.weex import Weex
+from app.models import Bot, BotTrade, ExchangeConnection
+from app.routers.bot import position_chart, trade_history
+from app.routers.exchanges import connect_exchange, disconnect_exchange
+from app.schemas.exchange import ExchangeConnectRequest
+
+
+class SignedDemoTests(unittest.TestCase):
+    @patch("app.exchanges.weex.request_json")
+    def test_weex_entry_bracket_signature_and_reduce_only_exit(self, transport):
+        client = Weex()
+        transport.return_value = {"success": True, "orderId": "987"}
+        secret = json.dumps(["api-secret", "passphrase"])
+        self.assertEqual(client.open_limit("api-key", secret, "BTCUSDT", "Sell", "1", "100", "95", "102", "entry"), "987")
+        _, url, method, headers, body = transport.call_args.args
+        self.assertEqual(url, "https://api-sim.weex.com/capi/v3/order")
+        signed_bytes = (headers["ACCESS-TIMESTAMP"] + method + "/capi/v3/order").encode() + body
+        signature = base64.b64encode(hmac.digest(b"api-secret", signed_bytes, "sha256")).decode()
+        self.assertEqual(headers["ACCESS-SIGN"], signature)
+        params = json.loads(body)
+        self.assertEqual((params["positionSide"], params["side"], params["timeInForce"],
+                          params["tpTriggerPrice"], params["slTriggerPrice"]), ("SHORT", "SELL", "POST_ONLY", "95", "102"))
+        client.close_market("api-key", secret, "BTCUSDT", "Sell", "1", "close")
+        close = json.loads(transport.call_args.args[-1])
+        self.assertEqual((close["side"], close["positionSide"], close["reduceOnly"]), ("BUY", "SHORT", True))
+
+    @patch("app.exchanges.bingx.request_json")
+    def test_bingx_vst_order_signature_bracket_and_close_in_both_modes(self, transport):
+        client = BingX()
+        for hedge in (True, False):
+            with self.subTest(hedge=hedge):
+                transport.side_effect = [
+                    {"code": 0, "data": {"dualSidePosition": hedge}},
+                    {"code": 0, "data": {"order": {"orderId": 987}}},
+                ] * 2
+                self.assertEqual(client.open_limit("api-key", "secret", "BTCUSDT", "Buy", ".1", "90", "100", "85", "entry"), "987")
+                _, url, method, headers = transport.call_args.args
+                self.assertEqual((urlsplit(url).hostname, method, headers["X-BX-APIKEY"]),
+                                 ("open-api-vst.bingx.com", "POST", "api-key"))
+                params = dict(parse_qsl(urlsplit(url).query))
+                signature = params.pop("signature")
+                raw = "&".join(f"{k}={params[k]}" for k in sorted(params))
+                self.assertEqual(signature, hmac.new(b"secret", raw.encode(), hashlib.sha256).hexdigest())
+                self.assertEqual(params["timeInForce"], "PostOnly")
+                self.assertEqual(json.loads(params["stopLoss"])["stopPrice"], 85)
+                self.assertEqual(json.loads(params["takeProfit"])["stopPrice"], 100)
+                client.close_market("api-key", "secret", "BTCUSDT", "Buy", ".1", "close")
+                close = dict(parse_qsl(urlsplit(transport.call_args.args[1]).query))
+                self.assertEqual(close["side"], "SELL")
+                self.assertEqual(close["positionSide"], "LONG" if hedge else "BOTH")
+                self.assertEqual(close.get("reduceOnly"), None if hedge else "true")
+
+    def test_missing_permissions_cannot_be_treated_as_safe(self):
+        with patch.object(BingX, "call", side_effect=[{"enableFutures": True}, []]), self.assertRaises(ExchangeError):
+            BingX().check_key("key", "secret")
+        with patch.object(Weex, "call", side_effect=[{"canTrade": True, "canWithdraw": "unknown"}, []]), self.assertRaises(ExchangeError):
+            Weex().check_key("key", "secret")
+
+    def test_settlement_from_bingx_legacy_fills_with_fees_and_funding(self):
+        client = BingX()
+        def fake_call(path, params, **kwargs):
+            if path.endswith("/order"):
+                return {"order": {"time": 1000, "updateTime": 1200, "positionSide": "LONG",
+                                  "side": "BUY" if params["orderId"] == "1" else "SELL"}}
+            if path.endswith("/income"):
+                return [{"income": "-0.5", "symbol": "BTC-USDT", "incomeType": "FUNDING_FEE"}]
+            self.assertEqual((path, params["symbol"], params["pageIndex"]), ("swap/v2/trade/fillHistory", "BTC-USDT", 1))
+            entry = dict(volume="2", price="100", currency="VST", orderId="1", commission="-0.10", filledTm=1100)
+            exit_fill = dict(volume="2", price="102", currency="VST", orderId="2", commission="-0.20", filledTm=1800)
+            hedge_entry = dict(exit_fill, orderId="3", side="SELL", positionSide="SHORT", price="90", filledTm=1400)
+            return {"fill_orders": [entry] if params.get("orderId") else [entry, hedge_entry, exit_fill]}
+        with patch.object(client, "call", side_effect=fake_call):
+            result = client.trade_settlement("key", "secret", "BTCUSDT", "Buy", 2, "1", 1900, opened_ms=1100)
+        self.assertAlmostEqual(result["pnl"], 3.2)
+        self.assertEqual(result["exit_price"], 102)
+
+    def test_trailing_on_both_sides(self):
+        for side, sign in (("Buy", 1), ("Sell", -1)):
+            trade = SimpleNamespace(side=side, signal={"trailing": {"managed_by": "worker", "distance": 2, "active_price": 100}})
+            self.assertFalse(Engine.worker_trail(trade, 100 - sign))
+            self.assertFalse(Engine.worker_trail(trade, 100))
+            self.assertFalse(Engine.worker_trail(trade, 100 + 4 * sign))
+            self.assertFalse(Engine.worker_trail(trade, 100 + 3 * sign))
+            self.assertEqual(trade.signal["trailing"]["trigger"], 100 + 2 * sign)
+            self.assertTrue(Engine.worker_trail(trade, 100 + sign))
+
+
+class VenueRoutingTests(unittest.TestCase):
+    def setUp(self):
+        engine = create_engine("sqlite://")
+        Base.metadata.create_all(engine)
+        self.db = Session(engine)
+        self.addCleanup(engine.dispose)
+        self.addCleanup(self.db.close)
+        self.now = datetime.now(timezone.utc)
+        self.user = SimpleNamespace(id=1)
+
+    def connect(self, user_id, venue):
+        connection = ExchangeConnection(user_id=user_id, exchange_name=venue, api_key_hint="demo",
+                                        api_key_encrypted="fixture", api_secret_encrypted="fixture", verified_at=self.now)
+        self.db.add(connection)
+        self.db.flush()
+        return connection
+
+    def trade(self, venue, pnl):
+        self.db.add(BotTrade(user_id=1, exchange_name=venue, network="demo trading", symbol="BTCUSDT", side="Buy",
+                             qty=1, leverage=5, margin=20, entry_price=100, take_profit=105, stop_loss=98, status="closed",
+                             opened_at=self.now, closed_at=self.now, pnl=pnl, order_link_id=venue))
+        self.db.flush()
+
+    def test_chart_and_reporting_use_only_connection_venue(self):
+        connection = self.connect(1, "BingX")
+        self.trade("Bybit", 200)
+        self.trade("WEEX", -40)
+        for name, pnl in (("BingX", 0), ("WEEX", -40), ("Bybit", 200)):
+            with self.subTest(name=name), patch.object(CLIENTS[name], "chart_candles", return_value=[{"close": 123}]) as candles:
+                connection.exchange_name = name
+                data = position_chart("15", self.user, self.db)
+                self.assertEqual(data["candles"][0]["close"], 123)
+                self.assertEqual(candles.call_args.args[0], "BTCUSDT")
+                trades = trade_history(10, self.user, self.db)
+                self.assertEqual({t["exchange_name"] for t in trades}, {name} if pnl else set())
+                self.assertEqual(daily_stats(self.db, 1, exchange_name=name)["pnl"], pnl)
+                if pnl:
+                    self.assertEqual(data["trade"]["exchange_name"], name)
+                else:
+                    self.assertEqual((data["exchange_name"], data["trade"]), (name, None))
+
+    def test_worker_only_calls_users_connected_to_its_venue(self):
+        for uid, name in enumerate(CLIENTS, 1):
+            self.connect(uid, name)
+            self.db.add(Bot(user_id=uid, status="running"))
+        self.db.commit()
+        for uid, name in enumerate(CLIENTS, 1):
+            engine = Engine(client=CLIENTS[name], venue_name=name, session_factory=lambda: Session(self.db.bind))
+            managed, opened = [], []
+            with patch.object(engine, "manage", side_effect=lambda db, bot: managed.append(bot.user_id)), \
+                 patch.object(engine, "open_trades", side_effect=lambda db, bot, sig: opened.append(bot.user_id)), \
+                 patch.object(engine, "scan", return_value=["signal"]), patch.object(engine, "daily_summary"), \
+                 patch.object(engine, "retry_settlement"), patch.object(engine, "poll_telegram") as poll:
+                engine.cycle()
+                self.assertEqual((managed, opened), ([uid], [uid]))
+                self.assertEqual(poll.call_count, int(name == "Bybit"))
+
+    def test_weex_passphrase_packed_and_existing_connection_preserved(self):
+        req = ExchangeConnectRequest(exchange_name="WEEX", api_key="1234", api_secret="secret",
+                                     passphrase="demo-pass", transfers_disabled=True)
+        with patch.object(CLIENTS["WEEX"], "check_key", return_value=KeyInfo(True, False, False, None)) as verify, \
+             patch("app.routers.exchanges.encrypt", return_value="ciphertext"):
+            connection = connect_exchange(req, self.user, self.db)
+            self.assertEqual(json.loads(verify.call_args.args[1]), ["secret", "demo-pass"])
+            self.assertEqual(connection.api_secret_encrypted, "ciphertext")
+            with self.assertRaises(HTTPException) as conflict:
+                connect_exchange(req, self.user, self.db)
+            self.assertEqual(conflict.exception.status_code, 409)
+            self.db.add(Bot(user_id=1, status="running"))
+            self.db.flush()
+            with self.assertRaises(HTTPException) as busy:
+                disconnect_exchange(connection.id, self.user, self.db)
+            self.assertEqual(busy.exception.status_code, 409)

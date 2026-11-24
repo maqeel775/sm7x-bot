@@ -31,11 +31,12 @@ export const useTradingStore = defineStore('trading', {
     },
     // The backend checks the key with the exchange before saving it.
     // One exchange per user: the backend refuses a second connection.
-    async connect({ exchangeName, apiKey, apiSecret }) {
+    async connect({ exchangeName, apiKey, apiSecret, passphrase, transfersDisabled }) {
       const saved = await api.post('/exchanges', {
         exchange_name: exchangeName,
         api_key: apiKey,
         api_secret: apiSecret,
+        ...(exchangeName === 'WEEX' ? { passphrase, transfers_disabled: transfersDisabled } : {}),
       })
       if (saved) {
         this.exchanges = [...this.exchanges.filter((item) => item.id !== saved.id), saved]

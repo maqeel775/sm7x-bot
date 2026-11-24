@@ -1,0 +1,213 @@
+"""BingX VST perpetual trading and public BingX spot references."""
+import hashlib
+import hmac
+import json
+import time
+from datetime import datetime
+from urllib.parse import urlencode
+
+from app.config import settings
+from app.exchanges.base import ExchangeError, KeyInfo
+from app.exchanges.demo import DemoPerpetual, accepted, flag, permission, interval_name, order_state, quotes, request_json
+
+
+def contract(symbol):
+    return symbol.removesuffix("USDT") + "-USDT"
+
+
+class BingX(DemoPerpetual):
+    NAME = "BingX"
+    host = "https://open-api-vst.bingx.com"
+
+    def call(self, path, params=None, *, auth=None, method="GET"):
+        p = dict(params or {})
+        headers = {"X-SOURCE-KEY": "BX-AI-SKILL"}
+        if auth:
+            key, secret = auth
+            headers["X-BX-APIKEY"] = key
+            p["timestamp"] = time.time_ns()//1_000_000
+            p = dict(sorted(p.items()))
+            raw = "&".join(f"{k}={v}" for k, v in p.items())
+            p["signature"] = hmac.new(secret.encode(), raw.encode(), hashlib.sha256).hexdigest()
+        url = self.host + "/openApi/" + path
+        if p:
+            url += "?" + urlencode(p)
+        result = request_json(self.NAME, url, method, headers)
+        if str(result.get("code")) != "0":
+            raise ExchangeError(f"BingX rejected the request (code {result.get('code')}).")
+        return result["data"]
+
+    def check_key(self, key, secret):
+        p = self.call("v1/account/apiPermissions", auth=(key, secret))
+        self.trading_balance(key, secret)
+        return KeyInfo(permission(p, "enableFutures"), permission(p, "enableWithdrawals"),
+                       permission(p, "enableInternalTransfer") or permission(p, "permitsUniversalTransfer"), None)
+
+    def hedge(self, key, secret):
+        r = self.call("swap/v1/positionSide/dual", auth=(key, secret))
+        return permission(r, "dualSidePosition")
+
+    def ensure_margin_mode(self, key, secret):
+        self.hedge(key, secret)  # margin mode is selected per contract during entry
+
+    def instruments(self):
+        rows = self.call("swap/v2/quote/contracts")
+        return {r["symbol"].replace("-", ""): dict(tick=10**-int(r["pricePrecision"]),
+                qty_step=10**-int(r["quantityPrecision"]), min_qty=float(r["tradeMinQuantity"]),
+                max_market_qty=float(r.get("maxMarketQty") or "inf"), min_notional=float(r["tradeMinUSDT"]))
+                for r in rows if r["symbol"].endswith("-USDT") and str(r["status"]) == "1"
+                and flag(r["apiStateOpen"]) and flag(r["apiStateClose"])}
+
+    def leverage_limit(self, key, secret, symbol, side):
+        r = self.call("swap/v2/trade/leverage", dict(symbol=contract(symbol)), auth=(key, secret))
+        return int(r["maxLongLeverage" if side == "Buy" else "maxShortLeverage"])
+
+    def tickers(self):
+        return self.call("swap/v2/quote/ticker")
+
+    def quote_maps(self):
+        spot = request_json(self.NAME, "https://open-api.bingx.com/openApi/spot/v1/ticker/bookTicker",
+                            headers={"X-SOURCE-KEY":"BX-AI-SKILL"})
+        if str(spot.get("code")) != "0":
+            raise ExchangeError("BingX spot quotes are unavailable.")
+        return quotes(spot["data"]), quotes(self.tickers())
+
+    def entry_quote(self, symbol):
+        r = self.call("swap/v2/quote/ticker", dict(symbol=contract(symbol)))
+        if symbol not in quotes([r]):
+            raise ExchangeError("BingX order book is unavailable or stale.")
+        return dict(bid=float(r["bidPrice"]), ask=float(r["askPrice"]), exchange_ms=int(r["closeTime"]),
+                    received_ms=time.time_ns()//1_000_000)
+
+    def bars(self, symbol, interval, limit, end):
+        params = dict(symbol=contract(symbol), interval=interval_name(interval), limit=limit)
+        if end is not None:
+            params["endTime"] = end
+        rows = self.call("swap/v3/quote/klines", params)
+        return sorted(([int(r["time"]), *[float(r[k]) for k in ("open","high","low","close","volume")]]
+                       for r in rows), key=lambda r:r[0])
+
+    def trading_balance(self, key, secret):
+        rows = self.call("swap/v3/user/balance", auth=(key, secret))
+        row = next((r for asset in ("VST","USDT") for r in rows if r["asset"] == asset), None)
+        return (float(row["equity"]), float(row["availableMargin"])) if row else (0, 0)
+
+    def open_positions(self, key, secret):
+        result = []
+        for r in self.call("swap/v2/user/positions", auth=(key, secret)):
+            qty = abs(float(r["positionAmt"]))
+            if qty == 0 or not r["symbol"].endswith("-USDT"):
+                continue
+            long = r["positionSide"] == "LONG" or (r["positionSide"] == "BOTH" and float(r["positionAmt"]) > 0)
+            entry, pnl = float(r["avgPrice"]), float(r["unrealizedProfit"])
+            result.append(dict(symbol=r["symbol"].replace("-", ""), side="Buy" if long else "Sell", size=qty,
+                               entry_price=entry, mark_price=float(r.get("markPrice") or entry+(pnl if long else -pnl)/qty),
+                               unrealised_pnl=pnl, leverage=float(r["leverage"])))
+        return result
+
+    def taker_fee_rate(self, key, secret, symbol):
+        r = self.call("swap/v2/user/commissionRate", auth=(key, secret))
+        return float(r["commission"]["takerCommissionRate"])
+
+    def prepare_leverage(self, key, secret, symbol, leverage, side):
+        auth = (key, secret)
+        p = dict(symbol=contract(symbol))
+        mode = "CROSSED" if settings.bot_margin_mode == "cross" else "ISOLATED"
+        if self.call("swap/v2/trade/marginType", p, auth=auth)["marginType"] != mode:
+            self.call("swap/v2/trade/marginType", dict(p, marginType=mode), auth=auth, method="POST")
+        direction = ("LONG" if side == "Buy" else "SHORT") if self.hedge(key, secret) else "BOTH"
+        self.call("swap/v2/trade/leverage", dict(p, side=direction, leverage=int(leverage)), auth=auth, method="POST")
+
+    def order(self, key, secret, symbol, side, qty, link_id, *, price=None, tp=None, sl=None, closing=False):
+        hedge = self.hedge(key, secret)
+        direction = ("LONG" if side == "Buy" else "SHORT") if hedge else "BOTH"
+        action = ("Sell" if side == "Buy" else "Buy") if closing else side
+        p = dict(symbol=contract(symbol), side=action.upper(), positionSide=direction,
+                 type="LIMIT" if price else "MARKET", quantity=qty, clientOrderId=link_id)
+        if price:
+            p.update(price=price, timeInForce="PostOnly")
+        if closing:
+            if not hedge:
+                p["reduceOnly"] = "true"
+        else:
+            source = "MARK_PRICE" if settings.bot_trigger_price == "MarkPrice" else "CONTRACT_PRICE"
+            for field, kind, level in (("takeProfit","TAKE_PROFIT_MARKET",tp), ("stopLoss","STOP_MARKET",sl)):
+                p[field] = json.dumps(dict(type=kind, stopPrice=float(level), workingType=source), separators=(",",":"))
+        r = self.call("swap/v2/trade/order", p, auth=(key, secret), method="POST")
+        return accepted(self.NAME, r.get("order", r))
+
+    def order_state(self, key, secret, symbol, order_id):
+        r = self.call("swap/v2/trade/order", dict(symbol=contract(symbol), orderId=order_id), auth=(key, secret))
+        return order_state(r.get("order", r))
+
+    def cancel_order(self, key, secret, symbol, order_id):
+        self.call("swap/v2/trade/order", dict(symbol=contract(symbol), orderId=order_id), auth=(key, secret), method="DELETE")
+
+    def fills(self, key, secret, symbol, *, order_id=None, start=None, end=None):
+        auth = (key, secret)
+        pair = contract(symbol)
+        orders = {}
+
+        def details(oid):
+            if oid not in orders:
+                result = self.call("swap/v2/trade/order", dict(symbol=pair, orderId=oid), auth=auth)
+                orders[oid] = result.get("order", result)
+            return orders[oid]
+
+        try:
+            if order_id:
+                order = details(str(order_id))
+                start = int(order["time"]) - 1000
+                end = int(order["updateTime"]) + 1000
+            params = dict(symbol=pair, startTs=start, endTs=end, pageSize=200)
+            if order_id:
+                params["orderId"] = order_id
+            fills = {}
+            for page in range(1, 21):
+                data = self.call("swap/v2/trade/fillHistory", dict(params, pageIndex=page), auth=auth)
+                rows = data if isinstance(data, list) else data["fill_orders"]
+                before = len(fills)
+                for index, row in enumerate(rows):
+                    oid = str(row["orderId"])
+                    if row.get("symbol", pair) != pair or (order_id and oid != str(order_id)):
+                        continue
+                    fill_id = row.get("tradeId") or row.get("fillId") or row.get("id")
+                    if fill_id is None:
+                        if page != 1 or len(rows) >= params["pageSize"]:
+                            raise ExchangeError("BingX did not identify its paginated fills.", 502)
+                        fill_id = f"{oid}/{index}"
+                    fill_id = str(fill_id)
+                    side = str(row.get("side") or details(oid)["side"]).upper()
+                    if side not in ("BUY", "SELL", "BID", "ASK"):
+                        raise ValueError("Unknown side")
+                    stamp = str(row.get("time") or row.get("filledTm") or row.get("tradeTime") or row["filledTime"])
+                    if stamp.isdigit():
+                        millis = int(stamp)
+                    else:
+                        dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                        if dt.tzinfo is None:
+                            raise ValueError("Missing timezone")
+                        millis = int(dt.timestamp() * 1000)
+                    fill = dict(id=fill_id, order_id=oid, time=millis,
+                                position_side=row.get("positionSide") or details(oid)["positionSide"],
+                                side="Buy" if side in ("BUY", "BID") else "Sell",
+                                qty=float(row.get("qty") or row["volume"]), price=float(row.get("price") or row["tradePrice"]),
+                                fee=-float(row["fee"]) if "fee" in row else -float(row["commission"]),
+                                fee_currency=row.get("commissionAsset") or row.get("currency") or "USDT",
+                                is_maker=flag(row["maker"]) if "maker" in row else None,
+                                realized=float(row["realizedPnl"]) if row.get("realizedPnl") is not None else None)
+                    fills[(oid, fill_id)] = fill
+                if len(rows) < params["pageSize"]:
+                    return list(fills.values())
+                if len(fills) == before:
+                    break
+        except (TypeError, ValueError, KeyError, AttributeError):
+            raise ExchangeError("BingX returned incomplete execution details.", 502) from None
+        raise ExchangeError("BingX execution history could not be fully retrieved.", 502)
+
+    def funding(self, key, secret, symbol, start, end):
+        rows = self.call("swap/v2/user/income", dict(symbol=contract(symbol), incomeType="FUNDING_FEE",
+                         startTime=start, endTime=end, limit=100), auth=(key, secret))
+        if len(rows) >= 100:
+            raise ExchangeError("BingX funding window exceeds one page.")
+        return sum(float(r["income"]) for r in rows if r["symbol"] == contract(symbol) and r["incomeType"] == "FUNDING_FEE")

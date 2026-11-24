@@ -13,9 +13,16 @@ def day_bounds(day: date | None = None, now: datetime | None = None):
     return start, start + timedelta(days=1)
 
 
-def daily_stats(db, user_id, day=None):
+def trade_scope(user_id, exchange_name):
+    conditions = [BotTrade.user_id == user_id]
+    if exchange_name:
+        conditions.append(BotTrade.exchange_name == exchange_name)
+    return conditions
+
+
+def daily_stats(db, user_id, day=None, exchange_name=None):
     start, end = day_bounds(day)
-    return period_stats(db, user_id, start, end)
+    return period_stats(db, user_id, start, end, exchange_name)
 
 
 def report_bounds(period, today, date_from=None, date_to=None):
@@ -42,9 +49,9 @@ def report_bounds(period, today, date_from=None, date_to=None):
     return day_bounds(first)[0], day_bounds(last)[1]
 
 
-def period_stats(db, user_id, start, end):
+def period_stats(db, user_id, start, end, exchange_name=None):
     opened = db.scalar(select(func.count()).select_from(BotTrade).where(
-        BotTrade.user_id == user_id, BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
+        *trade_scope(user_id, exchange_name), BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
     row = db.execute(select(
         func.count(), func.count(BotTrade.pnl),
         func.coalesce(func.sum(case((BotTrade.pnl > 0, 1), else_=0)), 0),
@@ -52,7 +59,7 @@ def period_stats(db, user_id, start, end):
         func.coalesce(func.sum(case((BotTrade.pnl > 0, BotTrade.pnl), else_=0)), 0),
         func.coalesce(func.sum(case((BotTrade.pnl < 0, BotTrade.pnl), else_=0)), 0),
         func.coalesce(func.sum(BotTrade.pnl), 0),
-    ).where(BotTrade.user_id == user_id, BotTrade.status == 'closed',
+    ).where(*trade_scope(user_id, exchange_name), BotTrade.status == 'closed',
             BotTrade.closed_at >= start, BotTrade.closed_at < end)).one()
     closed, known, wins, losses, profit, loss, net = row
     return dict(day=start.date().isoformat(), date_from=start.date().isoformat(),
@@ -63,11 +70,11 @@ def period_stats(db, user_id, start, end):
                 starts_at=start, resets_at=end)
 
 
-def history_days(db, user_id, today):
+def history_days(db, user_id, today, exchange_name=None):
     """PostgreSQL timezone conversion is explicit, independent of session timezone."""
     start, _ = day_bounds(today)
     bucket = func.date(func.timezone('UTC', BotTrade.closed_at))
     rows = db.execute(select(bucket, func.count(), func.coalesce(func.sum(BotTrade.pnl), 0))
-        .where(BotTrade.user_id == user_id, BotTrade.status == 'closed', BotTrade.closed_at < start)
+        .where(*trade_scope(user_id, exchange_name), BotTrade.status == 'closed', BotTrade.closed_at < start)
         .group_by(bucket).order_by(bucket.desc())).all()
     return [dict(day=str(day), closed=count, pnl=round(float(pnl), 2)) for day, count, pnl in rows]

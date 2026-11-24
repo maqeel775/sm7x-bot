@@ -10,6 +10,9 @@ class ExchangeConnectRequest(BaseModel):
     api_key: str = Field(min_length=1, max_length=256)
     api_secret: str = Field(min_length=1, max_length=4096)
 
+    passphrase: str | None = Field(default=None, min_length=1, max_length=256)
+    transfers_disabled: bool = False
+
     @field_validator("exchange_name", "api_key", "api_secret")
     @classmethod
     def strip(cls, value: str) -> str:

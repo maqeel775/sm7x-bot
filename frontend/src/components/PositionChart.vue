@@ -12,6 +12,7 @@ const result = ref(null)
 const error = ref(false)
 const host = ref(null)
 const trade = computed(() => result.value?.trade)
+const symbol = computed(() => trade.value?.symbol || result.value?.symbol)
 const live = computed(() => trade.value && trade.value.status !== 'closed'
   ? props.positions.find(p => p.symbol === trade.value.symbol && p.side === trade.value.side)
   : null)
@@ -54,7 +55,7 @@ function destroy() {
 }
 
 function render() {
-  if (!host.value || !trade.value) { destroy(); return }
+  if (!host.value || !symbol.value) { destroy(); return }
   const t = trade.value
   const data = result.value
   prices = levels.value.map(([, price]) => price)
@@ -98,7 +99,7 @@ function render() {
   lines = levels.value.map(([title, price, color]) => series.createPriceLine({
     price, color, lineWidth: 1, lineStyle: title === 'Entry' ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: false,
   }))
-  const key = t.id + '/' + data.interval
+  const key = (t?.id || data.exchange_name + '/' + symbol.value) + '/' + data.interval
   if (identity !== key && data.candles.length) {
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.candles.length - 55), to: data.candles.length + 3 })
     identity = key
@@ -113,17 +114,17 @@ onBeforeUnmount(() => { generation++; destroy() })
   <section class="panel lg:col-span-2 overflow-hidden min-w-0">
     <header class="chart-head">
       <div>
-        <h2 class="font-bold text-lg">{{ trade?.symbol || props.fallback.title }}</h2>
-        <p v-if="trade" class="text-xs text-sm-muted mt-1">Bybit perpetual · UTC · {{ trade.status === 'closed' ? 'Last closed position' : 'Open position' }}</p>
+        <h2 class="font-bold text-lg">{{ symbol || props.fallback.title }}</h2>
+        <p v-if="trade" class="text-xs text-sm-muted mt-1">{{ trade.exchange_name }} perpetual · UTC · {{ trade.status === 'closed' ? 'Last closed position' : 'Open position' }}</p>
       </div>
       <div v-if="pnl != null" class="text-right">
         <div class="text-xs text-sm-muted">{{ trade.status === 'closed' ? 'Closed P&L' : 'Open P&L' }}</div>
         <strong class="tabular-nums" :class="pnl < 0 ? 'text-red-300' : pnl > 0 ? 'text-sm-teal' : ''">{{ money.format(pnl) }} <small>USDT</small></strong>
       </div>
-      <span v-if="!trade" class="text-xs text-sm-muted">{{ props.fallback.caption }}</span>
+      <span v-if="!trade" class="text-xs text-sm-muted">{{ result?.exchange_name ? result.exchange_name + ' perpetual · UTC' : props.fallback.caption }}</span>
     </header>
-    <div v-if="trade" class="chart-tools">
-      <div class="flex items-center flex-wrap gap-2 text-xs">
+    <div v-if="symbol" class="chart-tools">
+      <div v-if="trade" class="flex items-center flex-wrap gap-2 text-xs">
         <strong :class="trade.side === 'Buy' ? 'text-sm-teal' : 'text-red-300'">{{ trade.side === 'Buy' ? 'Long' : 'Short' }} {{ trade.leverage }}×</strong>
         <span class="text-sm-muted">Qty {{ number.format(trade.qty) }}</span>
       </div>
@@ -133,9 +134,9 @@ onBeforeUnmount(() => { generation++; destroy() })
     </div>
     <p v-if="error" class="text-xs text-amber-300 px-6 py-2">Chart update unavailable · retrying</p>
     <div class="chart-plot relative isolate">
-      <div v-if="trade" ref="host" class="h-full w-full" :aria-label="trade.symbol + ' position chart'"></div>
-      <ChartWatermark v-if="trade" />
-      <TradingChart v-else-if="result && visible" :symbol="props.fallback.symbol" :key="props.fallback.symbol" />
+      <div v-if="symbol" ref="host" class="h-full w-full" :aria-label="symbol + ' perpetual chart'"></div>
+      <ChartWatermark v-if="symbol" />
+      <TradingChart v-else-if="result && visible && props.fallback.symbol" :symbol="props.fallback.symbol" :key="props.fallback.symbol" />
       <p v-else-if="!error" class="px-6 py-4 text-sm text-sm-muted">Loading chart…</p>
     </div>
     <dl v-if="levels.length" class="levels" aria-label="Position price levels">

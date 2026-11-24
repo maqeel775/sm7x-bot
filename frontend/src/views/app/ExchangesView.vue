@@ -15,15 +15,26 @@ const current = computed(() => trading.exchanges[0] || null)
 
 const preselected = trading.supported.includes(route.query.exchange) ? route.query.exchange : trading.supported[0]
 
-const form = reactive({ exchangeName: preselected, apiKey: '', apiSecret: '', withdrawalsOff: false })
+const form = reactive({ exchangeName: preselected, apiKey: '', apiSecret: '', passphrase: '', withdrawalsOff: false })
 const showSecret = ref(false)
 const busy = ref(false)
 const message = reactive({ text: '', ok: false })
+
+watch(() => form.exchangeName, () => {
+  form.apiKey = form.apiSecret = form.passphrase = ''
+  form.withdrawalsOff = showSecret.value = false
+  message.text = ''
+})
 
 async function submit() {
   message.text = ''
   if (!form.apiKey.trim() || !form.apiSecret.trim()) {
     message.text = 'Paste both the API key and the API secret.'
+    message.ok = false
+    return
+  }
+  if (form.exchangeName === 'WEEX' && !form.passphrase) {
+    message.text = 'Enter the passphrase for your WEEX simulation key.'
     message.ok = false
     return
   }
@@ -39,10 +50,11 @@ async function submit() {
       exchangeName: form.exchangeName,
       apiKey: form.apiKey.trim(),
       apiSecret: form.apiSecret.trim(),
+      passphrase: form.passphrase, transfersDisabled: form.withdrawalsOff,
     })
     message.text = `${form.exchangeName} connected.`
     message.ok = true
-    form.apiKey = ''
+    form.passphrase = form.apiKey = ''
     form.apiSecret = ''
     form.withdrawalsOff = false
   } catch (error) {
@@ -91,7 +103,7 @@ const showGuide = ref(false)
 watch(
   () => trading.loaded,
   (loaded) => {
-    if (!loaded || current.value) return
+    if (!loaded || current.value || form.exchangeName !== 'Bybit') return
     let seen = false
     try {
       seen = localStorage.getItem(GUIDE_SEEN) === '1'
@@ -113,7 +125,7 @@ function closeGuide() {
 }
 
 const checklist = [
-  { title: 'Turn on trading', text: 'Enable Read-Write with Futures/Spot trading on the key.' },
+  { title: 'Turn on trading', text: 'Enable read and trade permissions for perpetual futures.' },
   { title: 'Leave withdrawals off', text: 'Never enable Withdrawals or Transfers for a bot key.' },
   { title: 'Copy the secret once', text: 'Most exchanges show the secret a single time, when the key is created.' },
 ]
@@ -161,7 +173,7 @@ const checklist = [
             >
               {{ name }}
               <span class="mt-0.5 text-[11px] font-semibold" :class="name === current.exchange_name ? 'text-sm-teal' : ''">
-                {{ name === current.exchange_name ? 'Connected' : 'Unavailable' }}
+                {{ name === current.exchange_name ? 'Connected' : 'Disconnected' }}
               </span>
             </div>
           </div>
@@ -205,7 +217,7 @@ const checklist = [
       </div>
 
       <form v-else class="p-6 space-y-6" novalidate @submit.prevent="submit">
-        <fieldset>
+        <fieldset :disabled="busy">
           <legend class="text-xs font-semibold text-sm-muted mb-2">Exchange</legend>
           <div class="grid grid-cols-3 gap-3">
             <label v-for="name in trading.supported" :key="name" class="cursor-pointer">
@@ -218,6 +230,9 @@ const checklist = [
             </label>
           </div>
         </fieldset>
+        <p v-if="form.exchangeName !== 'Bybit'" class="text-xs text-sm-muted">
+          {{ form.exchangeName === 'WEEX' ? 'Connect a WEEX simulation futures key.' : 'Connect a BingX account with VST perpetual trading enabled.' }}
+        </p>
 
         <div>
           <label for="ex_key" class="block text-xs font-semibold text-sm-muted mb-2">API key</label>
@@ -254,6 +269,10 @@ const checklist = [
           </div>
         </div>
 
+        <div v-if="form.exchangeName === 'WEEX'">
+          <label for="weex_passphrase" class="block text-xs font-semibold text-sm-muted mb-2">Simulation key passphrase</label>
+          <input id="weex_passphrase" v-model="form.passphrase" type="password" autocomplete="off" class="field" required />
+        </div>
         <label class="flex items-start gap-3 text-sm text-gray-300 leading-snug cursor-pointer">
           <input v-model="form.withdrawalsOff" type="checkbox" class="mt-0.5 w-4 h-4 shrink-0 accent-sm-teal" />
           Withdrawals and transfers are turned off on this key.
@@ -300,6 +319,7 @@ const checklist = [
         <button
           type="button"
           class="w-full h-10 rounded-lg border border-sm-teal/40 text-xs font-bold text-sm-teal hover:bg-sm-teal/10 transition-colors cursor-pointer"
+          v-if="(current?.exchange_name || form.exchangeName) === 'Bybit'"
           @click="showGuide = true"
         >
           Watch the 29-second Demo guide

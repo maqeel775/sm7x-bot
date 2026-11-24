@@ -174,7 +174,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
         </div>
 
         <p v-if="bot && !bot.live_allowed" class="px-6 py-3 border-t border-sm-line text-xs font-semibold text-amber-300">
-          Live trading is unavailable. Connect a Bybit Demo Trading account to use simulated funds.
+          Live trading is unavailable. Connect a demo trading account to use simulated funds.
         </p>
         <p v-if="actionError" role="alert" class="px-6 py-3 border-t border-red-900/50 bg-red-900/20 text-xs font-semibold text-red-200">
           {{ actionError }}
@@ -189,7 +189,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           Status updates are delayed. Check back shortly.
         </p>
         <p v-if="bot?.status === 'stopped' && trading.hasExchange" class="px-6 py-3 border-t border-sm-line text-xs text-sm-muted">
-          Starting enables automated trading on your connected Bybit account using {{ bot?.rules?.margin_mode || 'isolated' }} margin.
+          Starting enables automated trading on your connected exchange account using {{ bot?.rules?.margin_mode || 'isolated' }} margin.
         </p>
       </section>
 
