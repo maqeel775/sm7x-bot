@@ -1,0 +1,5070 @@
+{
+ "symbols": [
+  "BTCUSDT",
+  "ETHUSDT",
+  "SOLUSDT",
+  "XRPUSDT",
+  "LTCUSDT",
+  "LINKUSDT"
+ ],
+ "first_bar": {
+  "BTCUSDT": "2020-06-01",
+  "ETHUSDT": "2021-03-15",
+  "SOLUSDT": "2021-10-15",
+  "XRPUSDT": "2021-05-13",
+  "LTCUSDT": "2020-10-21",
+  "LINKUSDT": "2020-10-21"
+ },
+ "exit_modes": {
+  "base": "hard stop 2 ATR, close on signal flip",
+  "tp_1r": "base + take full profit at +1R",
+  "tp_1r_no_stop": "take profit at +1R, NO stop: a loser runs until the signal flips",
+  "breakeven_1r": "base + after +1R move stop to entry (fees covered)",
+  "trail_3atr": "base + after +1R trail stop 3 ATR behind best price",
+  "trail_2atr": "base + after +1R trail stop 2 ATR behind best price",
+  "half_at_1r": "base + close 50% at +1R, stop to entry on the rest"
+ },
+ "last_bar": "2026-11-24T16:00:00+00:00",
+ "results": {
+  "donchian/base@0.0002": {
+   "dev": {
+    "trades": 651,
+    "win_rate": 28.0,
+    "net": 17881.0,
+    "avg_win": 337.8,
+    "avg_loss": -93.0,
+    "expectancy_r": 0.275,
+    "profit_factor": 1.41,
+    "max_drawdown": 4966.0,
+    "avg_hold_days": 5.7,
+    "funding": -3786.0,
+    "fees": 1693.0
+   },
+   "holdout": {
+    "trades": 360,
+    "win_rate": 30.0,
+    "net": 4094.0,
+    "avg_win": 259.9,
+    "avg_loss": -95.2,
+    "expectancy_r": 0.114,
+    "profit_factor": 1.17,
+    "max_drawdown": 4750.0,
+    "avg_hold_days": 5.4,
+    "funding": -408.0,
+    "fees": 1136.0
+   },
+   "worst_trade": -246.0,
+   "years": {
+    "2021": -3211.0,
+    "2022": 1339.0,
+    "2023": 8248.0,
+    "2024": 11506.0,
+    "2025": -1602.0,
+    "2026": 5697.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -356.0,
+    "ETHUSDT": 1262.0,
+    "SOLUSDT": 1631.0,
+    "XRPUSDT": 390.0,
+    "LTCUSDT": 579.0,
+    "LINKUSDT": 589.0
+   }
+  },
+  "donchian/base@0.0005": {
+   "dev": {
+    "trades": 651,
+    "win_rate": 28.0,
+    "net": 16958.0,
+    "avg_win": 336.3,
+    "avg_loss": -94.4,
+    "expectancy_r": 0.26,
+    "profit_factor": 1.38,
+    "max_drawdown": 5043.0,
+    "avg_hold_days": 5.7,
+    "funding": -3786.0,
+    "fees": 1693.0
+   },
+   "holdout": {
+    "trades": 360,
+    "win_rate": 30.0,
+    "net": 3475.0,
+    "avg_win": 258.2,
+    "avg_loss": -96.9,
+    "expectancy_r": 0.097,
+    "profit_factor": 1.14,
+    "max_drawdown": 4861.0,
+    "avg_hold_days": 5.4,
+    "funding": -408.0,
+    "fees": 1136.0
+   },
+   "worst_trade": -247.0,
+   "years": {
+    "2021": -3353.0,
+    "2022": 1128.0,
+    "2023": 7943.0,
+    "2024": 11239.0,
+    "2025": -1905.0,
+    "2026": 5379.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -512.0,
+    "ETHUSDT": 1170.0,
+    "SOLUSDT": 1545.0,
+    "XRPUSDT": 289.0,
+    "LTCUSDT": 481.0,
+    "LINKUSDT": 502.0
+   }
+  },
+  "donchian/tp_1r@0.0002": {
+   "dev": {
+    "trades": 1421,
+    "win_rate": 50.6,
+    "net": -2672.0,
+    "avg_win": 95.6,
+    "avg_loss": -101.8,
+    "expectancy_r": -0.019,
+    "profit_factor": 0.96,
+    "max_drawdown": 5658.0,
+    "avg_hold_days": 1.5,
+    "funding": -1571.0,
+    "fees": 3433.0
+   },
+   "holdout": {
+    "trades": 774,
+    "win_rate": 53.1,
+    "net": 2185.0,
+    "avg_win": 95.6,
+    "avg_loss": -102.2,
+    "expectancy_r": 0.028,
+    "profit_factor": 1.06,
+    "max_drawdown": 3899.0,
+    "avg_hold_days": 1.4,
+    "funding": -160.0,
+    "fees": 2270.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -5226.0,
+    "2022": 1792.0,
+    "2023": -594.0,
+    "2024": 1355.0,
+    "2025": 273.0,
+    "2026": 1912.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 54.0,
+    "ETHUSDT": 478.0,
+    "SOLUSDT": 482.0,
+    "XRPUSDT": 300.0,
+    "LTCUSDT": 727.0,
+    "LINKUSDT": 144.0
+   }
+  },
+  "donchian/tp_1r@0.0005": {
+   "dev": {
+    "trades": 1421,
+    "win_rate": 50.6,
+    "net": -4545.0,
+    "avg_win": 94.3,
+    "avg_loss": -103.0,
+    "expectancy_r": -0.032,
+    "profit_factor": 0.94,
+    "max_drawdown": 6811.0,
+    "avg_hold_days": 1.5,
+    "funding": -1571.0,
+    "fees": 3433.0
+   },
+   "holdout": {
+    "trades": 774,
+    "win_rate": 53.1,
+    "net": 947.0,
+    "avg_win": 94.0,
+    "avg_loss": -103.8,
+    "expectancy_r": 0.012,
+    "profit_factor": 1.03,
+    "max_drawdown": 4080.0,
+    "avg_hold_days": 1.4,
+    "funding": -160.0,
+    "fees": 2270.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -5520.0,
+    "2022": 1355.0,
+    "2023": -1179.0,
+    "2024": 799.0,
+    "2025": -325.0,
+    "2026": 1273.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -259.0,
+    "ETHUSDT": 284.0,
+    "SOLUSDT": 309.0,
+    "XRPUSDT": 100.0,
+    "LTCUSDT": 536.0,
+    "LINKUSDT": -23.0
+   }
+  },
+  "donchian/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 1328,
+    "win_rate": 65.7,
+    "net": 7113.0,
+    "avg_win": 94.6,
+    "avg_loss": -165.9,
+    "expectancy_r": 0.054,
+    "profit_factor": 1.09,
+    "max_drawdown": 4845.0,
+    "avg_hold_days": 2.9,
+    "funding": -2805.0,
+    "fees": 3230.0
+   },
+   "holdout": {
+    "trades": 728,
+    "win_rate": 65.7,
+    "net": 2935.0,
+    "avg_win": 95.5,
+    "avg_loss": -170.9,
+    "expectancy_r": 0.04,
+    "profit_factor": 1.07,
+    "max_drawdown": 3935.0,
+    "avg_hold_days": 2.8,
+    "funding": -230.0,
+    "fees": 2122.0
+   },
+   "worst_trade": -553.0,
+   "years": {
+    "2021": -379.0,
+    "2022": 3157.0,
+    "2023": 1571.0,
+    "2024": 2765.0,
+    "2025": -1164.0,
+    "2026": 4099.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 170.0,
+    "ETHUSDT": 161.0,
+    "SOLUSDT": 1308.0,
+    "XRPUSDT": -385.0,
+    "LTCUSDT": 1226.0,
+    "LINKUSDT": 455.0
+   }
+  },
+  "donchian/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 1328,
+    "win_rate": 65.7,
+    "net": 5351.0,
+    "avg_win": 93.2,
+    "avg_loss": -167.1,
+    "expectancy_r": 0.04,
+    "profit_factor": 1.07,
+    "max_drawdown": 4936.0,
+    "avg_hold_days": 2.9,
+    "funding": -2805.0,
+    "fees": 3230.0
+   },
+   "holdout": {
+    "trades": 728,
+    "win_rate": 65.7,
+    "net": 1778.0,
+    "avg_win": 93.9,
+    "avg_loss": -172.5,
+    "expectancy_r": 0.024,
+    "profit_factor": 1.04,
+    "max_drawdown": 4071.0,
+    "avg_hold_days": 2.8,
+    "funding": -230.0,
+    "fees": 2122.0
+   },
+   "worst_trade": -554.0,
+   "years": {
+    "2021": -647.0,
+    "2022": 2744.0,
+    "2023": 1010.0,
+    "2024": 2244.0,
+    "2025": -1721.0,
+    "2026": 3499.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -118.0,
+    "ETHUSDT": -22.0,
+    "SOLUSDT": 1142.0,
+    "XRPUSDT": -570.0,
+    "LTCUSDT": 1045.0,
+    "LINKUSDT": 301.0
+   }
+  },
+  "donchian/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 731,
+    "win_rate": 33.2,
+    "net": 15317.0,
+    "avg_win": 211.6,
+    "avg_loss": -74.0,
+    "expectancy_r": 0.21,
+    "profit_factor": 1.42,
+    "max_drawdown": 4131.0,
+    "avg_hold_days": 4.2,
+    "funding": -3126.0,
+    "fees": 1869.0
+   },
+   "holdout": {
+    "trades": 394,
+    "win_rate": 36.3,
+    "net": 4766.0,
+    "avg_win": 170.1,
+    "avg_loss": -77.9,
+    "expectancy_r": 0.121,
+    "profit_factor": 1.24,
+    "max_drawdown": 3947.0,
+    "avg_hold_days": 4.0,
+    "funding": -352.0,
+    "fees": 1232.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -3804.0,
+    "2022": 2561.0,
+    "2023": 5964.0,
+    "2024": 10597.0,
+    "2025": -541.0,
+    "2026": 5307.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 314.0,
+    "ETHUSDT": 1643.0,
+    "SOLUSDT": 2033.0,
+    "XRPUSDT": 101.0,
+    "LTCUSDT": -81.0,
+    "LINKUSDT": 755.0
+   }
+  },
+  "donchian/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 735,
+    "win_rate": 37.4,
+    "net": 14128.0,
+    "avg_win": 185.5,
+    "avg_loss": -80.2,
+    "expectancy_r": 0.192,
+    "profit_factor": 1.38,
+    "max_drawdown": 4323.0,
+    "avg_hold_days": 4.2,
+    "funding": -3121.0,
+    "fees": 1880.0
+   },
+   "holdout": {
+    "trades": 396,
+    "win_rate": 42.7,
+    "net": 3980.0,
+    "avg_win": 141.6,
+    "avg_loss": -87.9,
+    "expectancy_r": 0.101,
+    "profit_factor": 1.2,
+    "max_drawdown": 4010.0,
+    "avg_hold_days": 4.0,
+    "funding": -349.0,
+    "fees": 1238.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -3888.0,
+    "2022": 2342.0,
+    "2023": 5731.0,
+    "2024": 9943.0,
+    "2025": -832.0,
+    "2026": 4812.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 192.0,
+    "ETHUSDT": 1493.0,
+    "SOLUSDT": 1986.0,
+    "XRPUSDT": 48.0,
+    "LTCUSDT": -122.0,
+    "LINKUSDT": 382.0
+   }
+  },
+  "donchian/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 794,
+    "win_rate": 36.8,
+    "net": 3094.0,
+    "avg_win": 153.7,
+    "avg_loss": -83.2,
+    "expectancy_r": 0.039,
+    "profit_factor": 1.07,
+    "max_drawdown": 4516.0,
+    "avg_hold_days": 2.8,
+    "funding": -1879.0,
+    "fees": 1976.0
+   },
+   "holdout": {
+    "trades": 421,
+    "win_rate": 38.2,
+    "net": 4796.0,
+    "avg_win": 170.8,
+    "avg_loss": -87.3,
+    "expectancy_r": 0.114,
+    "profit_factor": 1.21,
+    "max_drawdown": 4186.0,
+    "avg_hold_days": 2.8,
+    "funding": -232.0,
+    "fees": 1302.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -4443.0,
+    "2022": 2051.0,
+    "2023": 4360.0,
+    "2024": 1125.0,
+    "2025": 1082.0,
+    "2026": 3713.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 522.0,
+    "ETHUSDT": 2464.0,
+    "SOLUSDT": 1876.0,
+    "XRPUSDT": 552.0,
+    "LTCUSDT": -108.0,
+    "LINKUSDT": -510.0
+   }
+  },
+  "donchian/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 794,
+    "win_rate": 36.6,
+    "net": 2016.0,
+    "avg_win": 152.8,
+    "avg_loss": -84.4,
+    "expectancy_r": 0.025,
+    "profit_factor": 1.05,
+    "max_drawdown": 4695.0,
+    "avg_hold_days": 2.8,
+    "funding": -1879.0,
+    "fees": 1976.0
+   },
+   "holdout": {
+    "trades": 421,
+    "win_rate": 38.0,
+    "net": 4085.0,
+    "avg_win": 170.2,
+    "avg_loss": -88.7,
+    "expectancy_r": 0.097,
+    "profit_factor": 1.18,
+    "max_drawdown": 4315.0,
+    "avg_hold_days": 2.8,
+    "funding": -232.0,
+    "fees": 1302.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -4621.0,
+    "2022": 1809.0,
+    "2023": 4019.0,
+    "2024": 808.0,
+    "2025": 742.0,
+    "2026": 3344.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 342.0,
+    "ETHUSDT": 2360.0,
+    "SOLUSDT": 1782.0,
+    "XRPUSDT": 435.0,
+    "LTCUSDT": -222.0,
+    "LINKUSDT": -611.0
+   }
+  },
+  "donchian/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 922,
+    "win_rate": 46.3,
+    "net": -1375.0,
+    "avg_win": 103.7,
+    "avg_loss": -92.2,
+    "expectancy_r": -0.015,
+    "profit_factor": 0.97,
+    "max_drawdown": 5419.0,
+    "avg_hold_days": 2.0,
+    "funding": -1381.0,
+    "fees": 2263.0
+   },
+   "holdout": {
+    "trades": 487,
+    "win_rate": 47.6,
+    "net": 1033.0,
+    "avg_win": 109.2,
+    "avg_loss": -95.3,
+    "expectancy_r": 0.021,
+    "profit_factor": 1.04,
+    "max_drawdown": 3666.0,
+    "avg_hold_days": 1.9,
+    "funding": -170.0,
+    "fees": 1477.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -4113.0,
+    "2022": -239.0,
+    "2023": 1774.0,
+    "2024": 1204.0,
+    "2025": 421.0,
+    "2026": 612.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -493.0,
+    "ETHUSDT": 1030.0,
+    "SOLUSDT": 413.0,
+    "XRPUSDT": 31.0,
+    "LTCUSDT": 996.0,
+    "LINKUSDT": -944.0
+   }
+  },
+  "donchian/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 922,
+    "win_rate": 45.9,
+    "net": -2609.0,
+    "avg_win": 103.2,
+    "avg_loss": -92.7,
+    "expectancy_r": -0.028,
+    "profit_factor": 0.94,
+    "max_drawdown": 6084.0,
+    "avg_hold_days": 2.0,
+    "funding": -1381.0,
+    "fees": 2263.0
+   },
+   "holdout": {
+    "trades": 487,
+    "win_rate": 46.4,
+    "net": 227.0,
+    "avg_win": 110.4,
+    "avg_loss": -94.7,
+    "expectancy_r": 0.005,
+    "profit_factor": 1.01,
+    "max_drawdown": 3881.0,
+    "avg_hold_days": 1.9,
+    "funding": -170.0,
+    "fees": 1477.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -4312.0,
+    "2022": -524.0,
+    "2023": 1386.0,
+    "2024": 840.0,
+    "2025": 32.0,
+    "2026": 195.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -699.0,
+    "ETHUSDT": 907.0,
+    "SOLUSDT": 298.0,
+    "XRPUSDT": -100.0,
+    "LTCUSDT": 880.0,
+    "LINKUSDT": -1058.0
+   }
+  },
+  "donchian/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 731,
+    "win_rate": 52.0,
+    "net": 8206.0,
+    "avg_win": 114.3,
+    "avg_loss": -100.3,
+    "expectancy_r": 0.112,
+    "profit_factor": 1.23,
+    "max_drawdown": 2969.0,
+    "avg_hold_days": 4.2,
+    "funding": -1917.0,
+    "fees": 1862.0
+   },
+   "holdout": {
+    "trades": 394,
+    "win_rate": 51.8,
+    "net": 2370.0,
+    "avg_win": 106.8,
+    "avg_loss": -102.2,
+    "expectancy_r": 0.06,
+    "profit_factor": 1.12,
+    "max_drawdown": 3156.0,
+    "avg_hold_days": 4.0,
+    "funding": -202.0,
+    "fees": 1230.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -2926.0,
+    "2022": 2483.0,
+    "2023": 2711.0,
+    "2024": 5938.0,
+    "2025": -118.0,
+    "2026": 2488.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -33.0,
+    "ETHUSDT": 890.0,
+    "SOLUSDT": 1403.0,
+    "XRPUSDT": -280.0,
+    "LTCUSDT": 327.0,
+    "LINKUSDT": 64.0
+   }
+  },
+  "donchian/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 735,
+    "win_rate": 51.7,
+    "net": 6911.0,
+    "avg_win": 113.1,
+    "avg_loss": -101.6,
+    "expectancy_r": 0.094,
+    "profit_factor": 1.19,
+    "max_drawdown": 3093.0,
+    "avg_hold_days": 4.2,
+    "funding": -1917.0,
+    "fees": 1873.0
+   },
+   "holdout": {
+    "trades": 396,
+    "win_rate": 51.8,
+    "net": 1635.0,
+    "avg_win": 104.8,
+    "avg_loss": -103.9,
+    "expectancy_r": 0.041,
+    "profit_factor": 1.08,
+    "max_drawdown": 3247.0,
+    "avg_hold_days": 4.0,
+    "funding": -201.0,
+    "fees": 1237.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -3049.0,
+    "2022": 2209.0,
+    "2023": 2428.0,
+    "2024": 5323.0,
+    "2025": -478.0,
+    "2026": 2113.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -178.0,
+    "ETHUSDT": 712.0,
+    "SOLUSDT": 1336.0,
+    "XRPUSDT": -366.0,
+    "LTCUSDT": 252.0,
+    "LINKUSDT": -122.0
+   }
+  },
+  "donchian_long/base@0.0002": {
+   "dev": {
+    "trades": 325,
+    "win_rate": 28.9,
+    "net": 24189.0,
+    "avg_win": 501.0,
+    "avg_loss": -99.2,
+    "expectancy_r": 0.744,
+    "profit_factor": 2.06,
+    "max_drawdown": 3842.0,
+    "avg_hold_days": 6.1,
+    "funding": -4067.0,
+    "fees": 903.0
+   },
+   "holdout": {
+    "trades": 167,
+    "win_rate": 29.3,
+    "net": 3715.0,
+    "avg_win": 318.5,
+    "avg_loss": -100.8,
+    "expectancy_r": 0.222,
+    "profit_factor": 1.31,
+    "max_drawdown": 4310.0,
+    "avg_hold_days": 4.9,
+    "funding": -505.0,
+    "fees": 580.0
+   },
+   "worst_trade": -246.0,
+   "years": {
+    "2021": -795.0,
+    "2022": -1831.0,
+    "2023": 11461.0,
+    "2024": 15355.0,
+    "2025": 1295.0,
+    "2026": 2421.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -581.0,
+    "ETHUSDT": 1174.0,
+    "SOLUSDT": 1155.0,
+    "XRPUSDT": 640.0,
+    "LTCUSDT": 165.0,
+    "LINKUSDT": 1161.0
+   }
+  },
+  "donchian_long/base@0.0005": {
+   "dev": {
+    "trades": 325,
+    "win_rate": 28.9,
+    "net": 23697.0,
+    "avg_win": 499.2,
+    "avg_loss": -100.6,
+    "expectancy_r": 0.729,
+    "profit_factor": 2.02,
+    "max_drawdown": 3953.0,
+    "avg_hold_days": 6.1,
+    "funding": -4067.0,
+    "fees": 903.0
+   },
+   "holdout": {
+    "trades": 167,
+    "win_rate": 29.3,
+    "net": 3399.0,
+    "avg_win": 316.5,
+    "avg_loss": -102.6,
+    "expectancy_r": 0.204,
+    "profit_factor": 1.28,
+    "max_drawdown": 4457.0,
+    "avg_hold_days": 4.9,
+    "funding": -505.0,
+    "fees": 580.0
+   },
+   "worst_trade": -247.0,
+   "years": {
+    "2021": -880.0,
+    "2022": -1922.0,
+    "2023": 11289.0,
+    "2024": 15210.0,
+    "2025": 1133.0,
+    "2026": 2266.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -664.0,
+    "ETHUSDT": 1132.0,
+    "SOLUSDT": 1110.0,
+    "XRPUSDT": 590.0,
+    "LTCUSDT": 112.0,
+    "LINKUSDT": 1119.0
+   }
+  },
+  "donchian_long/tp_1r@0.0002": {
+   "dev": {
+    "trades": 819,
+    "win_rate": 51.8,
+    "net": -1139.0,
+    "avg_win": 94.4,
+    "avg_loss": -104.2,
+    "expectancy_r": -0.014,
+    "profit_factor": 0.97,
+    "max_drawdown": 4697.0,
+    "avg_hold_days": 1.4,
+    "funding": -1863.0,
+    "fees": 2101.0
+   },
+   "holdout": {
+    "trades": 368,
+    "win_rate": 53.0,
+    "net": 448.0,
+    "avg_win": 94.8,
+    "avg_loss": -104.3,
+    "expectancy_r": 0.012,
+    "profit_factor": 1.02,
+    "max_drawdown": 3068.0,
+    "avg_hold_days": 1.2,
+    "funding": -227.0,
+    "fees": 1207.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -3091.0,
+    "2022": -574.0,
+    "2023": 1164.0,
+    "2024": 1361.0,
+    "2025": 398.0,
+    "2026": 50.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -385.0,
+    "ETHUSDT": 716.0,
+    "SOLUSDT": 110.0,
+    "XRPUSDT": 125.0,
+    "LTCUSDT": 52.0,
+    "LINKUSDT": -169.0
+   }
+  },
+  "donchian_long/tp_1r@0.0005": {
+   "dev": {
+    "trades": 819,
+    "win_rate": 51.8,
+    "net": -2285.0,
+    "avg_win": 92.9,
+    "avg_loss": -105.5,
+    "expectancy_r": -0.028,
+    "profit_factor": 0.95,
+    "max_drawdown": 5272.0,
+    "avg_hold_days": 1.4,
+    "funding": -1863.0,
+    "fees": 2101.0
+   },
+   "holdout": {
+    "trades": 368,
+    "win_rate": 53.0,
+    "net": -210.0,
+    "avg_win": 93.0,
+    "avg_loss": -106.0,
+    "expectancy_r": -0.006,
+    "profit_factor": 0.99,
+    "max_drawdown": 3356.0,
+    "avg_hold_days": 1.2,
+    "funding": -227.0,
+    "fees": 1207.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -3294.0,
+    "2022": -758.0,
+    "2023": 774.0,
+    "2024": 994.0,
+    "2025": 46.0,
+    "2026": -256.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -565.0,
+    "ETHUSDT": 620.0,
+    "SOLUSDT": 15.0,
+    "XRPUSDT": 30.0,
+    "LTCUSDT": -49.0,
+    "LINKUSDT": -261.0
+   }
+  },
+  "donchian_long/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 756,
+    "win_rate": 70.4,
+    "net": 7974.0,
+    "avg_win": 92.7,
+    "avg_loss": -184.5,
+    "expectancy_r": 0.105,
+    "profit_factor": 1.19,
+    "max_drawdown": 3442.0,
+    "avg_hold_days": 2.8,
+    "funding": -3287.0,
+    "fees": 1967.0
+   },
+   "holdout": {
+    "trades": 343,
+    "win_rate": 64.7,
+    "net": -933.0,
+    "avg_win": 94.5,
+    "avg_loss": -181.1,
+    "expectancy_r": -0.027,
+    "profit_factor": 0.96,
+    "max_drawdown": 4293.0,
+    "avg_hold_days": 2.7,
+    "funding": -384.0,
+    "fees": 1117.0
+   },
+   "worst_trade": -553.0,
+   "years": {
+    "2021": 603.0,
+    "2022": -518.0,
+    "2023": 3935.0,
+    "2024": 3953.0,
+    "2025": -849.0,
+    "2026": -84.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 13.0,
+    "ETHUSDT": -658.0,
+    "SOLUSDT": -47.0,
+    "XRPUSDT": -928.0,
+    "LTCUSDT": 234.0,
+    "LINKUSDT": 454.0
+   }
+  },
+  "donchian_long/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 756,
+    "win_rate": 70.4,
+    "net": 6901.0,
+    "avg_win": 91.2,
+    "avg_loss": -185.8,
+    "expectancy_r": 0.091,
+    "profit_factor": 1.17,
+    "max_drawdown": 3559.0,
+    "avg_hold_days": 2.8,
+    "funding": -3287.0,
+    "fees": 1967.0
+   },
+   "holdout": {
+    "trades": 343,
+    "win_rate": 64.7,
+    "net": -1542.0,
+    "avg_win": 92.7,
+    "avg_loss": -182.8,
+    "expectancy_r": -0.045,
+    "profit_factor": 0.93,
+    "max_drawdown": 4489.0,
+    "avg_hold_days": 2.7,
+    "funding": -384.0,
+    "fees": 1117.0
+   },
+   "worst_trade": -554.0,
+   "years": {
+    "2021": 418.0,
+    "2022": -696.0,
+    "2023": 3568.0,
+    "2024": 3612.0,
+    "2025": -1174.0,
+    "2026": -368.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -149.0,
+    "ETHUSDT": -750.0,
+    "SOLUSDT": -138.0,
+    "XRPUSDT": -1018.0,
+    "LTCUSDT": 143.0,
+    "LINKUSDT": 369.0
+   }
+  },
+  "donchian_long/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 381,
+    "win_rate": 22.6,
+    "net": 20680.0,
+    "avg_win": 455.7,
+    "avg_loss": -62.8,
+    "expectancy_r": 0.543,
+    "profit_factor": 2.12,
+    "max_drawdown": 2687.0,
+    "avg_hold_days": 4.4,
+    "funding": -3358.0,
+    "fees": 1030.0
+   },
+   "holdout": {
+    "trades": 180,
+    "win_rate": 25.0,
+    "net": 4369.0,
+    "avg_win": 303.2,
+    "avg_loss": -68.7,
+    "expectancy_r": 0.243,
+    "profit_factor": 1.47,
+    "max_drawdown": 3003.0,
+    "avg_hold_days": 3.8,
+    "funding": -413.0,
+    "fees": 618.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -610.0,
+    "2022": -285.0,
+    "2023": 8535.0,
+    "2024": 13040.0,
+    "2025": 1509.0,
+    "2026": 2860.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -91.0,
+    "ETHUSDT": 1491.0,
+    "SOLUSDT": 1321.0,
+    "XRPUSDT": 608.0,
+    "LTCUSDT": -353.0,
+    "LINKUSDT": 1393.0
+   }
+  },
+  "donchian_long/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 384,
+    "win_rate": 30.2,
+    "net": 19914.0,
+    "avg_win": 335.1,
+    "avg_loss": -70.7,
+    "expectancy_r": 0.519,
+    "profit_factor": 2.05,
+    "max_drawdown": 2708.0,
+    "avg_hold_days": 4.3,
+    "funding": -3351.0,
+    "fees": 1038.0
+   },
+   "holdout": {
+    "trades": 182,
+    "win_rate": 35.2,
+    "net": 3750.0,
+    "avg_win": 207.3,
+    "avg_loss": -80.6,
+    "expectancy_r": 0.206,
+    "profit_factor": 1.39,
+    "max_drawdown": 3060.0,
+    "avg_hold_days": 3.7,
+    "funding": -409.0,
+    "fees": 624.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -656.0,
+    "2022": -423.0,
+    "2023": 8445.0,
+    "2024": 12548.0,
+    "2025": 1285.0,
+    "2026": 2465.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -169.0,
+    "ETHUSDT": 1372.0,
+    "SOLUSDT": 1294.0,
+    "XRPUSDT": 578.0,
+    "LTCUSDT": -375.0,
+    "LINKUSDT": 1050.0
+   }
+  },
+  "donchian_long/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 432,
+    "win_rate": 36.6,
+    "net": 4726.0,
+    "avg_win": 171.2,
+    "avg_loss": -81.5,
+    "expectancy_r": 0.109,
+    "profit_factor": 1.21,
+    "max_drawdown": 2570.0,
+    "avg_hold_days": 3.0,
+    "funding": -2176.0,
+    "fees": 1126.0
+   },
+   "holdout": {
+    "trades": 196,
+    "win_rate": 35.7,
+    "net": 2497.0,
+    "avg_win": 194.6,
+    "avg_loss": -88.3,
+    "expectancy_r": 0.127,
+    "profit_factor": 1.22,
+    "max_drawdown": 3026.0,
+    "avg_hold_days": 2.6,
+    "funding": -283.0,
+    "fees": 664.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -1861.0,
+    "2022": -337.0,
+    "2023": 5040.0,
+    "2024": 1884.0,
+    "2025": 915.0,
+    "2026": 1583.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -480.0,
+    "ETHUSDT": 1690.0,
+    "SOLUSDT": 1037.0,
+    "XRPUSDT": 666.0,
+    "LTCUSDT": -181.0,
+    "LINKUSDT": -235.0
+   }
+  },
+  "donchian_long/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 432,
+    "win_rate": 36.3,
+    "net": 4112.0,
+    "avg_win": 170.7,
+    "avg_loss": -82.5,
+    "expectancy_r": 0.095,
+    "profit_factor": 1.18,
+    "max_drawdown": 2647.0,
+    "avg_hold_days": 3.0,
+    "funding": -2176.0,
+    "fees": 1126.0
+   },
+   "holdout": {
+    "trades": 196,
+    "win_rate": 35.2,
+    "net": 2135.0,
+    "avg_win": 195.4,
+    "avg_loss": -89.4,
+    "expectancy_r": 0.109,
+    "profit_factor": 1.19,
+    "max_drawdown": 3159.0,
+    "avg_hold_days": 2.6,
+    "funding": -283.0,
+    "fees": 664.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -1974.0,
+    "2022": -438.0,
+    "2023": 4831.0,
+    "2024": 1694.0,
+    "2025": 725.0,
+    "2026": 1410.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -582.0,
+    "ETHUSDT": 1642.0,
+    "SOLUSDT": 988.0,
+    "XRPUSDT": 614.0,
+    "LTCUSDT": -240.0,
+    "LINKUSDT": -287.0
+   }
+  },
+  "donchian_long/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 516,
+    "win_rate": 47.9,
+    "net": 266.0,
+    "avg_win": 101.9,
+    "avg_loss": -92.6,
+    "expectancy_r": 0.005,
+    "profit_factor": 1.01,
+    "max_drawdown": 3210.0,
+    "avg_hold_days": 2.0,
+    "funding": -1670.0,
+    "fees": 1336.0
+   },
+   "holdout": {
+    "trades": 232,
+    "win_rate": 44.8,
+    "net": 108.0,
+    "avg_win": 119.6,
+    "avg_loss": -96.3,
+    "expectancy_r": 0.005,
+    "profit_factor": 1.01,
+    "max_drawdown": 2694.0,
+    "avg_hold_days": 1.7,
+    "funding": -208.0,
+    "fees": 768.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -2095.0,
+    "2022": -681.0,
+    "2023": 2231.0,
+    "2024": 810.0,
+    "2025": -697.0,
+    "2026": 805.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -526.0,
+    "ETHUSDT": 767.0,
+    "SOLUSDT": -254.0,
+    "XRPUSDT": -29.0,
+    "LTCUSDT": 548.0,
+    "LINKUSDT": -398.0
+   }
+  },
+  "donchian_long/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 516,
+    "win_rate": 47.7,
+    "net": -463.0,
+    "avg_win": 100.8,
+    "avg_loss": -93.6,
+    "expectancy_r": -0.009,
+    "profit_factor": 0.98,
+    "max_drawdown": 3602.0,
+    "avg_hold_days": 2.0,
+    "funding": -1670.0,
+    "fees": 1336.0
+   },
+   "holdout": {
+    "trades": 232,
+    "win_rate": 44.0,
+    "net": -311.0,
+    "avg_win": 120.0,
+    "avg_loss": -96.6,
+    "expectancy_r": -0.013,
+    "profit_factor": 0.98,
+    "max_drawdown": 2890.0,
+    "avg_hold_days": 1.7,
+    "funding": -208.0,
+    "fees": 768.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -2225.0,
+    "2022": -801.0,
+    "2023": 1983.0,
+    "2024": 579.0,
+    "2025": -922.0,
+    "2026": 611.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -640.0,
+    "ETHUSDT": 707.0,
+    "SOLUSDT": -318.0,
+    "XRPUSDT": -89.0,
+    "LTCUSDT": 487.0,
+    "LINKUSDT": -458.0
+   }
+  },
+  "donchian_long/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 381,
+    "win_rate": 55.1,
+    "net": 11357.0,
+    "avg_win": 138.4,
+    "avg_loss": -103.6,
+    "expectancy_r": 0.298,
+    "profit_factor": 1.64,
+    "max_drawdown": 2075.0,
+    "avg_hold_days": 4.4,
+    "funding": -2166.0,
+    "fees": 1024.0
+   },
+   "holdout": {
+    "trades": 180,
+    "win_rate": 51.1,
+    "net": 1924.0,
+    "avg_win": 121.0,
+    "avg_loss": -104.7,
+    "expectancy_r": 0.107,
+    "profit_factor": 1.21,
+    "max_drawdown": 1897.0,
+    "avg_hold_days": 3.8,
+    "funding": -263.0,
+    "fees": 617.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": -711.0,
+    "2022": 236.0,
+    "2023": 4776.0,
+    "2024": 7056.0,
+    "2025": 270.0,
+    "2026": 1654.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -169.0,
+    "ETHUSDT": 979.0,
+    "SOLUSDT": 713.0,
+    "XRPUSDT": -126.0,
+    "LTCUSDT": -106.0,
+    "LINKUSDT": 632.0
+   }
+  },
+  "donchian_long/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 384,
+    "win_rate": 54.7,
+    "net": 10554.0,
+    "avg_win": 137.1,
+    "avg_loss": -104.8,
+    "expectancy_r": 0.275,
+    "profit_factor": 1.58,
+    "max_drawdown": 2108.0,
+    "avg_hold_days": 4.3,
+    "funding": -2165.0,
+    "fees": 1032.0
+   },
+   "holdout": {
+    "trades": 182,
+    "win_rate": 51.1,
+    "net": 1440.0,
+    "avg_win": 117.3,
+    "avg_loss": -106.4,
+    "expectancy_r": 0.079,
+    "profit_factor": 1.15,
+    "max_drawdown": 2078.0,
+    "avg_hold_days": 3.7,
+    "funding": -262.0,
+    "fees": 623.0
+   },
+   "worst_trade": -150.0,
+   "years": {
+    "2021": -783.0,
+    "2022": 68.0,
+    "2023": 4632.0,
+    "2024": 6637.0,
+    "2025": 19.0,
+    "2026": 1421.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -252.0,
+    "ETHUSDT": 844.0,
+    "SOLUSDT": 676.0,
+    "XRPUSDT": -169.0,
+    "LTCUSDT": -145.0,
+    "LINKUSDT": 485.0
+   }
+  },
+  "supertrend/base@0.0002": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 28.9,
+    "net": 15509.0,
+    "avg_win": 313.5,
+    "avg_loss": -90.8,
+    "expectancy_r": 0.261,
+    "profit_factor": 1.4,
+    "max_drawdown": 5953.0,
+    "avg_hold_days": 5.7,
+    "funding": -2447.0,
+    "fees": 1632.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 35.9,
+    "net": 8345.0,
+    "avg_win": 234.5,
+    "avg_loss": -91.1,
+    "expectancy_r": 0.258,
+    "profit_factor": 1.44,
+    "max_drawdown": 3705.0,
+    "avg_hold_days": 5.7,
+    "funding": -292.0,
+    "fees": 1001.0
+   },
+   "worst_trade": -145.0,
+   "years": {
+    "2021": 2215.0,
+    "2022": -273.0,
+    "2023": 4690.0,
+    "2024": 8876.0,
+    "2025": 471.0,
+    "2026": 7874.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 3375.0,
+    "ETHUSDT": 2372.0,
+    "SOLUSDT": 2476.0,
+    "XRPUSDT": 411.0,
+    "LTCUSDT": -612.0,
+    "LINKUSDT": 324.0
+   }
+  },
+  "supertrend/base@0.0005": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 28.6,
+    "net": 14619.0,
+    "avg_win": 315.7,
+    "avg_loss": -91.9,
+    "expectancy_r": 0.246,
+    "profit_factor": 1.37,
+    "max_drawdown": 6297.0,
+    "avg_hold_days": 5.7,
+    "funding": -2447.0,
+    "fees": 1632.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 35.9,
+    "net": 7799.0,
+    "avg_win": 232.7,
+    "avg_loss": -92.7,
+    "expectancy_r": 0.241,
+    "profit_factor": 1.41,
+    "max_drawdown": 3785.0,
+    "avg_hold_days": 5.7,
+    "funding": -292.0,
+    "fees": 1001.0
+   },
+   "worst_trade": -147.0,
+   "years": {
+    "2021": 2109.0,
+    "2022": -493.0,
+    "2023": 4406.0,
+    "2024": 8598.0,
+    "2025": 217.0,
+    "2026": 7582.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 3240.0,
+    "ETHUSDT": 2299.0,
+    "SOLUSDT": 2407.0,
+    "XRPUSDT": 321.0,
+    "LTCUSDT": -713.0,
+    "LINKUSDT": 245.0
+   }
+  },
+  "supertrend/tp_1r@0.0002": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 51.6,
+    "net": 170.0,
+    "avg_win": 95.8,
+    "avg_loss": -101.5,
+    "expectancy_r": 0.003,
+    "profit_factor": 1.01,
+    "max_drawdown": 4146.0,
+    "avg_hold_days": 1.8,
+    "funding": -432.0,
+    "fees": 1622.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 53.3,
+    "net": 963.0,
+    "avg_win": 95.5,
+    "avg_loss": -102.4,
+    "expectancy_r": 0.03,
+    "profit_factor": 1.06,
+    "max_drawdown": 2355.0,
+    "avg_hold_days": 1.8,
+    "funding": -54.0,
+    "fees": 998.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1010.0,
+    "2022": -58.0,
+    "2023": -1925.0,
+    "2024": 1143.0,
+    "2025": 1158.0,
+    "2026": -195.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 914.0,
+    "ETHUSDT": -172.0,
+    "SOLUSDT": -459.0,
+    "XRPUSDT": 366.0,
+    "LTCUSDT": 213.0,
+    "LINKUSDT": 100.0
+   }
+  },
+  "supertrend/tp_1r@0.0005": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 51.6,
+    "net": -715.0,
+    "avg_win": 94.3,
+    "avg_loss": -103.0,
+    "expectancy_r": -0.012,
+    "profit_factor": 0.98,
+    "max_drawdown": 4557.0,
+    "avg_hold_days": 1.8,
+    "funding": -432.0,
+    "fees": 1622.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 53.3,
+    "net": 419.0,
+    "avg_win": 93.8,
+    "avg_loss": -104.0,
+    "expectancy_r": 0.013,
+    "profit_factor": 1.03,
+    "max_drawdown": 2581.0,
+    "avg_hold_days": 1.8,
+    "funding": -54.0,
+    "fees": 998.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 903.0,
+    "2022": -279.0,
+    "2023": -2208.0,
+    "2024": 868.0,
+    "2025": 905.0,
+    "2026": -487.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 780.0,
+    "ETHUSDT": -245.0,
+    "SOLUSDT": -528.0,
+    "XRPUSDT": 277.0,
+    "LTCUSDT": 113.0,
+    "LINKUSDT": 22.0
+   }
+  },
+  "supertrend/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 60.2,
+    "net": -2083.0,
+    "avg_win": 95.1,
+    "avg_loss": -152.4,
+    "expectancy_r": -0.035,
+    "profit_factor": 0.94,
+    "max_drawdown": 5990.0,
+    "avg_hold_days": 2.7,
+    "funding": -670.0,
+    "fees": 1625.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 59.4,
+    "net": -1596.0,
+    "avg_win": 95.5,
+    "avg_loss": -152.1,
+    "expectancy_r": -0.049,
+    "profit_factor": 0.92,
+    "max_drawdown": 3390.0,
+    "avg_hold_days": 2.7,
+    "funding": -44.0,
+    "fees": 998.0
+   },
+   "worst_trade": -761.0,
+   "years": {
+    "2021": 715.0,
+    "2022": -716.0,
+    "2023": -2026.0,
+    "2024": -55.0,
+    "2025": -252.0,
+    "2026": -1344.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 305.0,
+    "ETHUSDT": -75.0,
+    "SOLUSDT": -518.0,
+    "XRPUSDT": -687.0,
+    "LTCUSDT": -683.0,
+    "LINKUSDT": 64.0
+   }
+  },
+  "supertrend/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 60.2,
+    "net": -2969.0,
+    "avg_win": 93.6,
+    "avg_loss": -153.9,
+    "expectancy_r": -0.05,
+    "profit_factor": 0.92,
+    "max_drawdown": 6630.0,
+    "avg_hold_days": 2.7,
+    "funding": -670.0,
+    "fees": 1625.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 59.4,
+    "net": -2140.0,
+    "avg_win": 93.8,
+    "avg_loss": -153.8,
+    "expectancy_r": -0.066,
+    "profit_factor": 0.89,
+    "max_drawdown": 3749.0,
+    "avg_hold_days": 2.7,
+    "funding": -44.0,
+    "fees": 998.0
+   },
+   "worst_trade": -763.0,
+   "years": {
+    "2021": 609.0,
+    "2022": -938.0,
+    "2023": -2310.0,
+    "2024": -330.0,
+    "2025": -504.0,
+    "2026": -1636.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 170.0,
+    "ETHUSDT": -148.0,
+    "SOLUSDT": -588.0,
+    "XRPUSDT": -777.0,
+    "LTCUSDT": -783.0,
+    "LINKUSDT": -15.0
+   }
+  },
+  "supertrend/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 37.8,
+    "net": 18280.0,
+    "avg_win": 213.9,
+    "avg_loss": -80.6,
+    "expectancy_r": 0.307,
+    "profit_factor": 1.61,
+    "max_drawdown": 4483.0,
+    "avg_hold_days": 4.6,
+    "funding": -1864.0,
+    "fees": 1633.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 42.7,
+    "net": 6669.0,
+    "avg_win": 160.8,
+    "avg_loss": -83.9,
+    "expectancy_r": 0.206,
+    "profit_factor": 1.43,
+    "max_drawdown": 3355.0,
+    "avg_hold_days": 4.7,
+    "funding": -294.0,
+    "fees": 1001.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1246.0,
+    "2022": 577.0,
+    "2023": 5656.0,
+    "2024": 10802.0,
+    "2025": 788.0,
+    "2026": 5881.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1667.0,
+    "ETHUSDT": 2811.0,
+    "SOLUSDT": 1613.0,
+    "XRPUSDT": 760.0,
+    "LTCUSDT": -771.0,
+    "LINKUSDT": 589.0
+   }
+  },
+  "supertrend/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 40.2,
+    "net": 17745.0,
+    "avg_win": 200.7,
+    "avg_loss": -84.9,
+    "expectancy_r": 0.298,
+    "profit_factor": 1.59,
+    "max_drawdown": 4680.0,
+    "avg_hold_days": 4.6,
+    "funding": -1865.0,
+    "fees": 1633.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 47.1,
+    "net": 6339.0,
+    "avg_win": 145.3,
+    "avg_loss": -92.1,
+    "expectancy_r": 0.196,
+    "profit_factor": 1.4,
+    "max_drawdown": 3400.0,
+    "avg_hold_days": 4.7,
+    "funding": -294.0,
+    "fees": 1001.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1193.0,
+    "2022": 448.0,
+    "2023": 5497.0,
+    "2024": 10607.0,
+    "2025": 620.0,
+    "2026": 5719.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1593.0,
+    "ETHUSDT": 2760.0,
+    "SOLUSDT": 1567.0,
+    "XRPUSDT": 715.0,
+    "LTCUSDT": -824.0,
+    "LINKUSDT": 529.0
+   }
+  },
+  "supertrend/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 38.8,
+    "net": 3012.0,
+    "avg_win": 148.9,
+    "avg_loss": -86.2,
+    "expectancy_r": 0.051,
+    "profit_factor": 1.1,
+    "max_drawdown": 3659.0,
+    "avg_hold_days": 3.1,
+    "funding": -923.0,
+    "fees": 1621.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 44.9,
+    "net": 12271.0,
+    "avg_win": 195.5,
+    "avg_loss": -90.3,
+    "expectancy_r": 0.38,
+    "profit_factor": 1.76,
+    "max_drawdown": 3039.0,
+    "avg_hold_days": 3.3,
+    "funding": -186.0,
+    "fees": 999.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1520.0,
+    "2022": -16.0,
+    "2023": -384.0,
+    "2024": 1892.0,
+    "2025": 3644.0,
+    "2026": 8627.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 4698.0,
+    "ETHUSDT": 3391.0,
+    "SOLUSDT": 1666.0,
+    "XRPUSDT": 1823.0,
+    "LTCUSDT": 111.0,
+    "LINKUSDT": 582.0
+   }
+  },
+  "supertrend/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 38.3,
+    "net": 2128.0,
+    "avg_win": 149.4,
+    "avg_loss": -87.0,
+    "expectancy_r": 0.036,
+    "profit_factor": 1.07,
+    "max_drawdown": 4098.0,
+    "avg_hold_days": 3.1,
+    "funding": -923.0,
+    "fees": 1621.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 44.9,
+    "net": 11726.0,
+    "avg_win": 193.8,
+    "avg_loss": -92.0,
+    "expectancy_r": 0.363,
+    "profit_factor": 1.72,
+    "max_drawdown": 3123.0,
+    "avg_hold_days": 3.3,
+    "funding": -186.0,
+    "fees": 999.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1414.0,
+    "2022": -237.0,
+    "2023": -666.0,
+    "2024": 1617.0,
+    "2025": 3391.0,
+    "2026": 8335.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 4564.0,
+    "ETHUSDT": 3319.0,
+    "SOLUSDT": 1596.0,
+    "XRPUSDT": 1734.0,
+    "LTCUSDT": 10.0,
+    "LINKUSDT": 504.0
+   }
+  },
+  "supertrend/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 48.6,
+    "net": 1794.0,
+    "avg_win": 108.3,
+    "avg_loss": -96.4,
+    "expectancy_r": 0.03,
+    "profit_factor": 1.06,
+    "max_drawdown": 4497.0,
+    "avg_hold_days": 2.4,
+    "funding": -583.0,
+    "fees": 1623.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 51.4,
+    "net": 5797.0,
+    "avg_win": 128.3,
+    "avg_loss": -98.7,
+    "expectancy_r": 0.179,
+    "profit_factor": 1.37,
+    "max_drawdown": 3085.0,
+    "avg_hold_days": 2.4,
+    "funding": -140.0,
+    "fees": 1000.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1236.0,
+    "2022": 848.0,
+    "2023": -1973.0,
+    "2024": 1683.0,
+    "2025": 4409.0,
+    "2026": 1389.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1049.0,
+    "ETHUSDT": 1688.0,
+    "SOLUSDT": -378.0,
+    "XRPUSDT": 1020.0,
+    "LTCUSDT": 1370.0,
+    "LINKUSDT": 1049.0
+   }
+  },
+  "supertrend/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 48.1,
+    "net": 909.0,
+    "avg_win": 107.9,
+    "avg_loss": -96.9,
+    "expectancy_r": 0.015,
+    "profit_factor": 1.03,
+    "max_drawdown": 5051.0,
+    "avg_hold_days": 2.4,
+    "funding": -583.0,
+    "fees": 1623.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 51.4,
+    "net": 5252.0,
+    "avg_win": 126.6,
+    "avg_loss": -100.4,
+    "expectancy_r": 0.163,
+    "profit_factor": 1.33,
+    "max_drawdown": 3319.0,
+    "avg_hold_days": 2.4,
+    "funding": -140.0,
+    "fees": 1000.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1130.0,
+    "2022": 626.0,
+    "2023": -2256.0,
+    "2024": 1409.0,
+    "2025": 4156.0,
+    "2026": 1096.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 914.0,
+    "ETHUSDT": 1615.0,
+    "SOLUSDT": -448.0,
+    "XRPUSDT": 930.0,
+    "LTCUSDT": 1269.0,
+    "LINKUSDT": 971.0
+   }
+  },
+  "supertrend/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 51.6,
+    "net": 9225.0,
+    "avg_win": 125.3,
+    "avg_loss": -101.5,
+    "expectancy_r": 0.155,
+    "profit_factor": 1.32,
+    "max_drawdown": 3716.0,
+    "avg_hold_days": 4.6,
+    "funding": -1148.0,
+    "fees": 1628.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 53.3,
+    "net": 3816.0,
+    "avg_win": 112.1,
+    "avg_loss": -102.4,
+    "expectancy_r": 0.118,
+    "profit_factor": 1.25,
+    "max_drawdown": 2551.0,
+    "avg_hold_days": 4.7,
+    "funding": -174.0,
+    "fees": 1000.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1128.0,
+    "2022": 260.0,
+    "2023": 1866.0,
+    "2024": 5972.0,
+    "2025": 973.0,
+    "2026": 2843.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1291.0,
+    "ETHUSDT": 1319.0,
+    "SOLUSDT": 577.0,
+    "XRPUSDT": 563.0,
+    "LTCUSDT": -279.0,
+    "LINKUSDT": 345.0
+   }
+  },
+  "supertrend/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 595,
+    "win_rate": 51.6,
+    "net": 8515.0,
+    "avg_win": 124.3,
+    "avg_loss": -103.0,
+    "expectancy_r": 0.143,
+    "profit_factor": 1.29,
+    "max_drawdown": 3987.0,
+    "avg_hold_days": 4.6,
+    "funding": -1149.0,
+    "fees": 1628.0
+   },
+   "holdout": {
+    "trades": 323,
+    "win_rate": 53.3,
+    "net": 3379.0,
+    "avg_win": 111.0,
+    "avg_loss": -104.0,
+    "expectancy_r": 0.105,
+    "profit_factor": 1.22,
+    "max_drawdown": 2616.0,
+    "avg_hold_days": 4.7,
+    "funding": -174.0,
+    "fees": 1000.0
+   },
+   "worst_trade": -130.0,
+   "years": {
+    "2021": 1048.0,
+    "2022": 84.0,
+    "2023": 1645.0,
+    "2024": 5737.0,
+    "2025": 763.0,
+    "2026": 2616.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1186.0,
+    "ETHUSDT": 1257.0,
+    "SOLUSDT": 519.0,
+    "XRPUSDT": 496.0,
+    "LTCUSDT": -355.0,
+    "LINKUSDT": 275.0
+   }
+  },
+  "supertrend_long/base@0.0002": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 24.0,
+    "net": 12013.0,
+    "avg_win": 486.0,
+    "avg_loss": -97.9,
+    "expectancy_r": 0.424,
+    "profit_factor": 1.57,
+    "max_drawdown": 4746.0,
+    "avg_hold_days": 5.3,
+    "funding": -3012.0,
+    "fees": 811.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 35.9,
+    "net": 5465.0,
+    "avg_win": 287.9,
+    "avg_loss": -96.0,
+    "expectancy_r": 0.417,
+    "profit_factor": 1.68,
+    "max_drawdown": 3363.0,
+    "avg_hold_days": 4.8,
+    "funding": -400.0,
+    "fees": 463.0
+   },
+   "worst_trade": -145.0,
+   "years": {
+    "2021": -481.0,
+    "2022": -1315.0,
+    "2023": 4557.0,
+    "2024": 9252.0,
+    "2025": 746.0,
+    "2026": 4719.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1607.0,
+    "ETHUSDT": 847.0,
+    "SOLUSDT": 2097.0,
+    "XRPUSDT": -167.0,
+    "LTCUSDT": 984.0,
+    "LINKUSDT": 97.0
+   }
+  },
+  "supertrend_long/base@0.0005": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 24.0,
+    "net": 11571.0,
+    "avg_win": 484.4,
+    "avg_loss": -99.4,
+    "expectancy_r": 0.409,
+    "profit_factor": 1.54,
+    "max_drawdown": 4972.0,
+    "avg_hold_days": 5.3,
+    "funding": -3012.0,
+    "fees": 811.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 35.9,
+    "net": 5213.0,
+    "avg_win": 285.7,
+    "avg_loss": -97.8,
+    "expectancy_r": 0.398,
+    "profit_factor": 1.63,
+    "max_drawdown": 3474.0,
+    "avg_hold_days": 4.8,
+    "funding": -400.0,
+    "fees": 463.0
+   },
+   "worst_trade": -147.0,
+   "years": {
+    "2021": -541.0,
+    "2022": -1385.0,
+    "2023": 4392.0,
+    "2024": 9104.0,
+    "2025": 638.0,
+    "2026": 4575.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1533.0,
+    "ETHUSDT": 807.0,
+    "SOLUSDT": 2067.0,
+    "XRPUSDT": -202.0,
+    "LTCUSDT": 942.0,
+    "LINKUSDT": 65.0
+   }
+  },
+  "supertrend_long/tp_1r@0.0002": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 46.6,
+    "net": -3131.0,
+    "avg_win": 93.8,
+    "avg_loss": -102.7,
+    "expectancy_r": -0.111,
+    "profit_factor": 0.8,
+    "max_drawdown": 4198.0,
+    "avg_hold_days": 1.7,
+    "funding": -689.0,
+    "fees": 801.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 50.4,
+    "net": -490.0,
+    "avg_win": 94.1,
+    "avg_loss": -103.1,
+    "expectancy_r": -0.037,
+    "profit_factor": 0.93,
+    "max_drawdown": 1674.0,
+    "avg_hold_days": 1.5,
+    "funding": -95.0,
+    "fees": 459.0
+   },
+   "worst_trade": -127.0,
+   "years": {
+    "2021": -421.0,
+    "2022": -365.0,
+    "2023": -1845.0,
+    "2024": -500.0,
+    "2025": 175.0,
+    "2026": -664.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 153.0,
+    "ETHUSDT": -497.0,
+    "SOLUSDT": -185.0,
+    "XRPUSDT": -300.0,
+    "LTCUSDT": 534.0,
+    "LINKUSDT": -194.0
+   }
+  },
+  "supertrend_long/tp_1r@0.0005": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 46.6,
+    "net": -3568.0,
+    "avg_win": 92.2,
+    "avg_loss": -104.2,
+    "expectancy_r": -0.126,
+    "profit_factor": 0.77,
+    "max_drawdown": 4569.0,
+    "avg_hold_days": 1.7,
+    "funding": -689.0,
+    "fees": 801.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 50.4,
+    "net": -740.0,
+    "avg_win": 92.0,
+    "avg_loss": -104.8,
+    "expectancy_r": -0.057,
+    "profit_factor": 0.89,
+    "max_drawdown": 1808.0,
+    "avg_hold_days": 1.5,
+    "funding": -95.0,
+    "fees": 459.0
+   },
+   "worst_trade": -128.0,
+   "years": {
+    "2021": -480.0,
+    "2022": -435.0,
+    "2023": -2008.0,
+    "2024": -645.0,
+    "2025": 67.0,
+    "2026": -807.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 80.0,
+    "ETHUSDT": -537.0,
+    "SOLUSDT": -214.0,
+    "XRPUSDT": -335.0,
+    "LTCUSDT": 492.0,
+    "LINKUSDT": -226.0
+   }
+  },
+  "supertrend_long/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 59.4,
+    "net": -2132.0,
+    "avg_win": 92.5,
+    "avg_loss": -153.7,
+    "expectancy_r": -0.075,
+    "profit_factor": 0.88,
+    "max_drawdown": 3885.0,
+    "avg_hold_days": 2.7,
+    "funding": -1032.0,
+    "fees": 802.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 57.3,
+    "net": -1780.0,
+    "avg_win": 93.9,
+    "avg_loss": -157.6,
+    "expectancy_r": -0.136,
+    "profit_factor": 0.8,
+    "max_drawdown": 2301.0,
+    "avg_hold_days": 2.5,
+    "funding": -129.0,
+    "fees": 459.0
+   },
+   "worst_trade": -345.0,
+   "years": {
+    "2021": -383.0,
+    "2022": -91.0,
+    "2023": -808.0,
+    "2024": -850.0,
+    "2025": -912.0,
+    "2026": -868.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -295.0,
+    "ETHUSDT": -725.0,
+    "SOLUSDT": -64.0,
+    "XRPUSDT": -940.0,
+    "LTCUSDT": -50.0,
+    "LINKUSDT": 295.0
+   }
+  },
+  "supertrend_long/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 59.4,
+    "net": -2569.0,
+    "avg_win": 90.9,
+    "avg_loss": -155.1,
+    "expectancy_r": -0.091,
+    "profit_factor": 0.86,
+    "max_drawdown": 4256.0,
+    "avg_hold_days": 2.7,
+    "funding": -1032.0,
+    "fees": 802.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 57.3,
+    "net": -2030.0,
+    "avg_win": 91.9,
+    "avg_loss": -159.4,
+    "expectancy_r": -0.155,
+    "profit_factor": 0.77,
+    "max_drawdown": 2539.0,
+    "avg_hold_days": 2.5,
+    "funding": -129.0,
+    "fees": 459.0
+   },
+   "worst_trade": -348.0,
+   "years": {
+    "2021": -442.0,
+    "2022": -161.0,
+    "2023": -971.0,
+    "2024": -994.0,
+    "2025": -1020.0,
+    "2026": -1010.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -368.0,
+    "ETHUSDT": -765.0,
+    "SOLUSDT": -93.0,
+    "XRPUSDT": -975.0,
+    "LTCUSDT": -92.0,
+    "LINKUSDT": 263.0
+   }
+  },
+  "supertrend_long/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 22.3,
+    "net": 14345.0,
+    "avg_win": 482.4,
+    "avg_loss": -72.9,
+    "expectancy_r": 0.507,
+    "profit_factor": 1.89,
+    "max_drawdown": 3266.0,
+    "avg_hold_days": 4.3,
+    "funding": -2260.0,
+    "fees": 811.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 33.6,
+    "net": 4687.0,
+    "avg_win": 259.8,
+    "avg_loss": -77.5,
+    "expectancy_r": 0.358,
+    "profit_factor": 1.69,
+    "max_drawdown": 2678.0,
+    "avg_hold_days": 4.2,
+    "funding": -356.0,
+    "fees": 462.0
+   },
+   "worst_trade": -127.0,
+   "years": {
+    "2021": -963.0,
+    "2022": -550.0,
+    "2023": 5082.0,
+    "2024": 10775.0,
+    "2025": 1265.0,
+    "2026": 3422.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 92.0,
+    "ETHUSDT": 1100.0,
+    "SOLUSDT": 2106.0,
+    "XRPUSDT": -35.0,
+    "LTCUSDT": 1120.0,
+    "LINKUSDT": 305.0
+   }
+  },
+  "supertrend_long/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 25.8,
+    "net": 14079.0,
+    "avg_win": 415.3,
+    "avg_loss": -77.3,
+    "expectancy_r": 0.497,
+    "profit_factor": 1.87,
+    "max_drawdown": 3399.0,
+    "avg_hold_days": 4.3,
+    "funding": -2260.0,
+    "fees": 812.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 39.7,
+    "net": 4510.0,
+    "avg_win": 218.4,
+    "avg_loss": -86.7,
+    "expectancy_r": 0.344,
+    "profit_factor": 1.66,
+    "max_drawdown": 2743.0,
+    "avg_hold_days": 4.2,
+    "funding": -356.0,
+    "fees": 462.0
+   },
+   "worst_trade": -128.0,
+   "years": {
+    "2021": -993.0,
+    "2022": -588.0,
+    "2023": 4978.0,
+    "2024": 10683.0,
+    "2025": 1176.0,
+    "2026": 3333.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 37.0,
+    "ETHUSDT": 1072.0,
+    "SOLUSDT": 2080.0,
+    "XRPUSDT": -54.0,
+    "LTCUSDT": 1092.0,
+    "LINKUSDT": 282.0
+   }
+  },
+  "supertrend_long/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 33.9,
+    "net": -3045.0,
+    "avg_win": 143.6,
+    "avg_loss": -90.0,
+    "expectancy_r": -0.108,
+    "profit_factor": 0.82,
+    "max_drawdown": 4784.0,
+    "avg_hold_days": 2.9,
+    "funding": -1282.0,
+    "fees": 801.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 44.3,
+    "net": 5814.0,
+    "avg_win": 219.7,
+    "avg_loss": -94.9,
+    "expectancy_r": 0.444,
+    "profit_factor": 1.84,
+    "max_drawdown": 2249.0,
+    "avg_hold_days": 2.8,
+    "funding": -226.0,
+    "fees": 463.0
+   },
+   "worst_trade": -127.0,
+   "years": {
+    "2021": -501.0,
+    "2022": -822.0,
+    "2023": -1065.0,
+    "2024": -656.0,
+    "2025": 1382.0,
+    "2026": 4432.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1998.0,
+    "ETHUSDT": 1292.0,
+    "SOLUSDT": 933.0,
+    "XRPUSDT": 362.0,
+    "LTCUSDT": 1408.0,
+    "LINKUSDT": -178.0
+   }
+  },
+  "supertrend_long/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 32.9,
+    "net": -3482.0,
+    "avg_win": 146.7,
+    "avg_loss": -90.1,
+    "expectancy_r": -0.123,
+    "profit_factor": 0.8,
+    "max_drawdown": 5183.0,
+    "avg_hold_days": 2.9,
+    "funding": -1282.0,
+    "fees": 801.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 44.3,
+    "net": 5562.0,
+    "avg_win": 217.6,
+    "avg_loss": -96.7,
+    "expectancy_r": 0.425,
+    "profit_factor": 1.79,
+    "max_drawdown": 2360.0,
+    "avg_hold_days": 2.8,
+    "funding": -226.0,
+    "fees": 463.0
+   },
+   "worst_trade": -128.0,
+   "years": {
+    "2021": -560.0,
+    "2022": -892.0,
+    "2023": -1229.0,
+    "2024": -801.0,
+    "2025": 1274.0,
+    "2026": 4288.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1924.0,
+    "ETHUSDT": 1252.0,
+    "SOLUSDT": 903.0,
+    "XRPUSDT": 327.0,
+    "LTCUSDT": 1366.0,
+    "LINKUSDT": -209.0
+   }
+  },
+  "supertrend_long/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 42.8,
+    "net": -2386.0,
+    "avg_win": 109.9,
+    "avg_loss": -96.8,
+    "expectancy_r": -0.084,
+    "profit_factor": 0.85,
+    "max_drawdown": 3836.0,
+    "avg_hold_days": 2.2,
+    "funding": -896.0,
+    "fees": 801.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 47.3,
+    "net": 3217.0,
+    "avg_win": 160.4,
+    "avg_loss": -97.5,
+    "expectancy_r": 0.246,
+    "profit_factor": 1.48,
+    "max_drawdown": 1924.0,
+    "avg_hold_days": 2.1,
+    "funding": -155.0,
+    "fees": 461.0
+   },
+   "worst_trade": -127.0,
+   "years": {
+    "2021": -427.0,
+    "2022": -249.0,
+    "2023": -946.0,
+    "2024": -764.0,
+    "2025": 1823.0,
+    "2026": 1394.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 492.0,
+    "ETHUSDT": 766.0,
+    "SOLUSDT": 199.0,
+    "XRPUSDT": -421.0,
+    "LTCUSDT": 2029.0,
+    "LINKUSDT": 151.0
+   }
+  },
+  "supertrend_long/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 42.4,
+    "net": -2823.0,
+    "avg_win": 109.2,
+    "avg_loss": -97.7,
+    "expectancy_r": -0.1,
+    "profit_factor": 0.82,
+    "max_drawdown": 4206.0,
+    "avg_hold_days": 2.2,
+    "funding": -896.0,
+    "fees": 801.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 47.3,
+    "net": 2965.0,
+    "avg_win": 158.4,
+    "avg_loss": -99.3,
+    "expectancy_r": 0.226,
+    "profit_factor": 1.43,
+    "max_drawdown": 2035.0,
+    "avg_hold_days": 2.1,
+    "funding": -155.0,
+    "fees": 461.0
+   },
+   "worst_trade": -128.0,
+   "years": {
+    "2021": -486.0,
+    "2022": -319.0,
+    "2023": -1109.0,
+    "2024": -909.0,
+    "2025": 1714.0,
+    "2026": 1251.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 419.0,
+    "ETHUSDT": 726.0,
+    "SOLUSDT": 170.0,
+    "XRPUSDT": -456.0,
+    "LTCUSDT": 1987.0,
+    "LINKUSDT": 119.0
+   }
+  },
+  "supertrend_long/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 46.6,
+    "net": 5607.0,
+    "avg_win": 160.0,
+    "avg_loss": -102.7,
+    "expectancy_r": 0.198,
+    "profit_factor": 1.36,
+    "max_drawdown": 3028.0,
+    "avg_hold_days": 4.3,
+    "funding": -1474.0,
+    "fees": 806.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 50.4,
+    "net": 2099.0,
+    "avg_win": 133.3,
+    "avg_loss": -103.1,
+    "expectancy_r": 0.16,
+    "profit_factor": 1.31,
+    "max_drawdown": 2079.0,
+    "avg_hold_days": 4.2,
+    "funding": -226.0,
+    "fees": 461.0
+   },
+   "worst_trade": -127.0,
+   "years": {
+    "2021": -692.0,
+    "2022": -457.0,
+    "2023": 1618.0,
+    "2024": 5137.0,
+    "2025": 720.0,
+    "2026": 1379.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 123.0,
+    "ETHUSDT": 301.0,
+    "SOLUSDT": 960.0,
+    "XRPUSDT": -168.0,
+    "LTCUSDT": 827.0,
+    "LINKUSDT": 55.0
+   }
+  },
+  "supertrend_long/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 283,
+    "win_rate": 46.6,
+    "net": 5255.0,
+    "avg_win": 159.1,
+    "avg_loss": -104.2,
+    "expectancy_r": 0.186,
+    "profit_factor": 1.33,
+    "max_drawdown": 3206.0,
+    "avg_hold_days": 4.3,
+    "funding": -1474.0,
+    "fees": 806.0
+   },
+   "holdout": {
+    "trades": 131,
+    "win_rate": 50.4,
+    "net": 1885.0,
+    "avg_win": 131.8,
+    "avg_loss": -104.8,
+    "expectancy_r": 0.144,
+    "profit_factor": 1.28,
+    "max_drawdown": 2167.0,
+    "avg_hold_days": 4.2,
+    "funding": -225.0,
+    "fees": 461.0
+   },
+   "worst_trade": -128.0,
+   "years": {
+    "2021": -737.0,
+    "2022": -512.0,
+    "2023": 1485.0,
+    "2024": 5019.0,
+    "2025": 621.0,
+    "2026": 1263.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 59.0,
+    "ETHUSDT": 268.0,
+    "SOLUSDT": 933.0,
+    "XRPUSDT": -195.0,
+    "LTCUSDT": 792.0,
+    "LINKUSDT": 28.0
+   }
+  },
+  "ema_cross/base@0.0002": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 27.6,
+    "net": 25998.0,
+    "avg_win": 415.6,
+    "avg_loss": -89.2,
+    "expectancy_r": 0.502,
+    "profit_factor": 1.78,
+    "max_drawdown": 3753.0,
+    "avg_hold_days": 8.2,
+    "funding": -2650.0,
+    "fees": 1345.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 29.8,
+    "net": 9364.0,
+    "avg_win": 357.1,
+    "avg_loss": -90.5,
+    "expectancy_r": 0.43,
+    "profit_factor": 1.68,
+    "max_drawdown": 2752.0,
+    "avg_hold_days": 8.1,
+    "funding": -221.0,
+    "fees": 680.0
+   },
+   "worst_trade": -146.0,
+   "years": {
+    "2021": 4801.0,
+    "2022": -779.0,
+    "2023": 10486.0,
+    "2024": 11489.0,
+    "2025": -2566.0,
+    "2026": 11930.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 3417.0,
+    "ETHUSDT": 826.0,
+    "SOLUSDT": 4190.0,
+    "XRPUSDT": -651.0,
+    "LTCUSDT": 1144.0,
+    "LINKUSDT": 438.0
+   }
+  },
+  "ema_cross/base@0.0005": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 27.4,
+    "net": 25264.0,
+    "avg_win": 417.1,
+    "avg_loss": -90.3,
+    "expectancy_r": 0.488,
+    "profit_factor": 1.74,
+    "max_drawdown": 3839.0,
+    "avg_hold_days": 8.2,
+    "funding": -2650.0,
+    "fees": 1345.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 29.8,
+    "net": 8993.0,
+    "avg_win": 355.3,
+    "avg_loss": -92.2,
+    "expectancy_r": 0.413,
+    "profit_factor": 1.64,
+    "max_drawdown": 2923.0,
+    "avg_hold_days": 8.1,
+    "funding": -221.0,
+    "fees": 680.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": 4709.0,
+    "2022": -964.0,
+    "2023": 10243.0,
+    "2024": 11276.0,
+    "2025": -2740.0,
+    "2026": 11733.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 3320.0,
+    "ETHUSDT": 769.0,
+    "SOLUSDT": 4136.0,
+    "XRPUSDT": -725.0,
+    "LTCUSDT": 1091.0,
+    "LINKUSDT": 402.0
+   }
+  },
+  "ema_cross/tp_1r@0.0002": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 52.5,
+    "net": 3232.0,
+    "avg_win": 96.6,
+    "avg_loss": -93.7,
+    "expectancy_r": 0.062,
+    "profit_factor": 1.14,
+    "max_drawdown": 965.0,
+    "avg_hold_days": 1.9,
+    "funding": 70.0,
+    "fees": 1326.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 52.3,
+    "net": 447.0,
+    "avg_win": 94.7,
+    "avg_loss": -99.5,
+    "expectancy_r": 0.021,
+    "profit_factor": 1.04,
+    "max_drawdown": 1743.0,
+    "avg_hold_days": 1.7,
+    "funding": -17.0,
+    "fees": 681.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 15.0,
+    "2022": 1447.0,
+    "2023": 61.0,
+    "2024": 1709.0,
+    "2025": 248.0,
+    "2026": 199.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 477.0,
+    "ETHUSDT": -511.0,
+    "SOLUSDT": 581.0,
+    "XRPUSDT": -576.0,
+    "LTCUSDT": 378.0,
+    "LINKUSDT": 99.0
+   }
+  },
+  "ema_cross/tp_1r@0.0005": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 52.5,
+    "net": 2508.0,
+    "avg_win": 95.2,
+    "avg_loss": -95.1,
+    "expectancy_r": 0.048,
+    "profit_factor": 1.11,
+    "max_drawdown": 1026.0,
+    "avg_hold_days": 1.9,
+    "funding": 70.0,
+    "fees": 1326.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 52.3,
+    "net": 76.0,
+    "avg_win": 92.9,
+    "avg_loss": -101.1,
+    "expectancy_r": 0.003,
+    "profit_factor": 1.01,
+    "max_drawdown": 1803.0,
+    "avg_hold_days": 1.7,
+    "funding": -17.0,
+    "fees": 681.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": -75.0,
+    "2022": 1261.0,
+    "2023": -178.0,
+    "2024": 1501.0,
+    "2025": 75.0,
+    "2026": 1.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 380.0,
+    "ETHUSDT": -569.0,
+    "SOLUSDT": 527.0,
+    "XRPUSDT": -650.0,
+    "LTCUSDT": 324.0,
+    "LINKUSDT": 64.0
+   }
+  },
+  "ema_cross/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 57.3,
+    "net": 2746.0,
+    "avg_win": 96.6,
+    "avg_loss": -117.4,
+    "expectancy_r": 0.053,
+    "profit_factor": 1.11,
+    "max_drawdown": 1496.0,
+    "avg_hold_days": 2.5,
+    "funding": 12.0,
+    "fees": 1326.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 59.2,
+    "net": -32.0,
+    "avg_win": 94.9,
+    "avg_loss": -137.9,
+    "expectancy_r": -0.001,
+    "profit_factor": 1.0,
+    "max_drawdown": 2862.0,
+    "avg_hold_days": 2.4,
+    "funding": -10.0,
+    "fees": 680.0
+   },
+   "worst_trade": -368.0,
+   "years": {
+    "2021": 270.0,
+    "2022": 991.0,
+    "2023": 856.0,
+    "2024": 628.0,
+    "2025": 194.0,
+    "2026": -225.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 381.0,
+    "ETHUSDT": -1231.0,
+    "SOLUSDT": 531.0,
+    "XRPUSDT": -912.0,
+    "LTCUSDT": 612.0,
+    "LINKUSDT": 588.0
+   }
+  },
+  "ema_cross/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 57.3,
+    "net": 2022.0,
+    "avg_win": 95.2,
+    "avg_loss": -118.8,
+    "expectancy_r": 0.039,
+    "profit_factor": 1.08,
+    "max_drawdown": 1642.0,
+    "avg_hold_days": 2.5,
+    "funding": 12.0,
+    "fees": 1326.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 59.2,
+    "net": -402.0,
+    "avg_win": 93.1,
+    "avg_loss": -139.5,
+    "expectancy_r": -0.018,
+    "profit_factor": 0.97,
+    "max_drawdown": 2917.0,
+    "avg_hold_days": 2.4,
+    "funding": -10.0,
+    "fees": 680.0
+   },
+   "worst_trade": -370.0,
+   "years": {
+    "2021": 180.0,
+    "2022": 804.0,
+    "2023": 617.0,
+    "2024": 421.0,
+    "2025": 20.0,
+    "2026": -423.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 284.0,
+    "ETHUSDT": -1289.0,
+    "SOLUSDT": 477.0,
+    "XRPUSDT": -985.0,
+    "LTCUSDT": 558.0,
+    "LINKUSDT": 553.0
+   }
+  },
+  "ema_cross/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 37.3,
+    "net": 22240.0,
+    "avg_win": 236.2,
+    "avg_loss": -71.8,
+    "expectancy_r": 0.429,
+    "profit_factor": 1.95,
+    "max_drawdown": 3269.0,
+    "avg_hold_days": 6.0,
+    "funding": -1789.0,
+    "fees": 1340.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 37.2,
+    "net": 7012.0,
+    "avg_win": 215.2,
+    "avg_loss": -76.1,
+    "expectancy_r": 0.322,
+    "profit_factor": 1.67,
+    "max_drawdown": 2969.0,
+    "avg_hold_days": 5.8,
+    "funding": -235.0,
+    "fees": 681.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 3960.0,
+    "2022": 918.0,
+    "2023": 5610.0,
+    "2024": 11753.0,
+    "2025": -2697.0,
+    "2026": 9709.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 2395.0,
+    "ETHUSDT": 365.0,
+    "SOLUSDT": 4429.0,
+    "XRPUSDT": -374.0,
+    "LTCUSDT": 728.0,
+    "LINKUSDT": -531.0
+   }
+  },
+  "ema_cross/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 42.7,
+    "net": 21462.0,
+    "avg_win": 204.1,
+    "avg_loss": -79.6,
+    "expectancy_r": 0.414,
+    "profit_factor": 1.91,
+    "max_drawdown": 3793.0,
+    "avg_hold_days": 5.9,
+    "funding": -1776.0,
+    "fees": 1340.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 44.0,
+    "net": 6847.0,
+    "avg_win": 181.4,
+    "avg_loss": -86.6,
+    "expectancy_r": 0.314,
+    "profit_factor": 1.65,
+    "max_drawdown": 3023.0,
+    "avg_hold_days": 5.8,
+    "funding": -235.0,
+    "fees": 681.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": 3907.0,
+    "2022": 825.0,
+    "2023": 5501.0,
+    "2024": 11228.0,
+    "2025": -2752.0,
+    "2026": 9600.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 2361.0,
+    "ETHUSDT": 333.0,
+    "SOLUSDT": 4400.0,
+    "XRPUSDT": -412.0,
+    "LTCUSDT": 710.0,
+    "LINKUSDT": -544.0
+   }
+  },
+  "ema_cross/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 39.0,
+    "net": 3776.0,
+    "avg_win": 143.8,
+    "avg_loss": -79.9,
+    "expectancy_r": 0.073,
+    "profit_factor": 1.15,
+    "max_drawdown": 2335.0,
+    "avg_hold_days": 3.2,
+    "funding": -148.0,
+    "fees": 1330.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 40.8,
+    "net": 3860.0,
+    "avg_win": 166.2,
+    "avg_loss": -84.8,
+    "expectancy_r": 0.177,
+    "profit_factor": 1.35,
+    "max_drawdown": 3244.0,
+    "avg_hold_days": 3.0,
+    "funding": -101.0,
+    "fees": 683.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": -190.0,
+    "2022": 702.0,
+    "2023": 2198.0,
+    "2024": 1066.0,
+    "2025": 597.0,
+    "2026": 3263.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1938.0,
+    "ETHUSDT": -564.0,
+    "SOLUSDT": 1880.0,
+    "XRPUSDT": 272.0,
+    "LTCUSDT": 249.0,
+    "LINKUSDT": 85.0
+   }
+  },
+  "ema_cross/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 38.2,
+    "net": 3050.0,
+    "avg_win": 145.2,
+    "avg_loss": -80.3,
+    "expectancy_r": 0.059,
+    "profit_factor": 1.12,
+    "max_drawdown": 2448.0,
+    "avg_hold_days": 3.2,
+    "funding": -148.0,
+    "fees": 1330.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 40.8,
+    "net": 3488.0,
+    "avg_win": 164.4,
+    "avg_loss": -86.4,
+    "expectancy_r": 0.16,
+    "profit_factor": 1.31,
+    "max_drawdown": 3408.0,
+    "avg_hold_days": 3.0,
+    "funding": -101.0,
+    "fees": 683.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": -281.0,
+    "2022": 516.0,
+    "2023": 1958.0,
+    "2024": 857.0,
+    "2025": 423.0,
+    "2026": 3064.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1841.0,
+    "ETHUSDT": -621.0,
+    "SOLUSDT": 1825.0,
+    "XRPUSDT": 199.0,
+    "LTCUSDT": 195.0,
+    "LINKUSDT": 50.0
+   }
+  },
+  "ema_cross/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 49.2,
+    "net": 2807.0,
+    "avg_win": 101.7,
+    "avg_loss": -88.0,
+    "expectancy_r": 0.054,
+    "profit_factor": 1.12,
+    "max_drawdown": 1545.0,
+    "avg_hold_days": 2.5,
+    "funding": 68.0,
+    "fees": 1329.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 50.5,
+    "net": 1996.0,
+    "avg_win": 112.3,
+    "avg_loss": -95.9,
+    "expectancy_r": 0.092,
+    "profit_factor": 1.19,
+    "max_drawdown": 2497.0,
+    "avg_hold_days": 2.2,
+    "funding": -71.0,
+    "fees": 682.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 313.0,
+    "2022": 980.0,
+    "2023": 133.0,
+    "2024": 1380.0,
+    "2025": 1129.0,
+    "2026": 866.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 854.0,
+    "ETHUSDT": -622.0,
+    "SOLUSDT": 958.0,
+    "XRPUSDT": -220.0,
+    "LTCUSDT": 632.0,
+    "LINKUSDT": 393.0
+   }
+  },
+  "ema_cross/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 48.5,
+    "net": 2082.0,
+    "avg_win": 102.0,
+    "avg_loss": -88.0,
+    "expectancy_r": 0.04,
+    "profit_factor": 1.09,
+    "max_drawdown": 1632.0,
+    "avg_hold_days": 2.5,
+    "funding": 68.0,
+    "fees": 1329.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 50.5,
+    "net": 1624.0,
+    "avg_win": 110.5,
+    "avg_loss": -97.5,
+    "expectancy_r": 0.074,
+    "profit_factor": 1.15,
+    "max_drawdown": 2662.0,
+    "avg_hold_days": 2.2,
+    "funding": -71.0,
+    "fees": 682.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": 222.0,
+    "2022": 794.0,
+    "2023": -106.0,
+    "2024": 1172.0,
+    "2025": 956.0,
+    "2026": 668.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 757.0,
+    "ETHUSDT": -680.0,
+    "SOLUSDT": 904.0,
+    "XRPUSDT": -293.0,
+    "LTCUSDT": 578.0,
+    "LINKUSDT": 357.0
+   }
+  },
+  "ema_cross/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 52.5,
+    "net": 12736.0,
+    "avg_win": 131.6,
+    "avg_loss": -93.7,
+    "expectancy_r": 0.246,
+    "profit_factor": 1.55,
+    "max_drawdown": 1647.0,
+    "avg_hold_days": 6.0,
+    "funding": -859.0,
+    "fees": 1333.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 52.3,
+    "net": 3730.0,
+    "avg_win": 123.5,
+    "avg_loss": -99.5,
+    "expectancy_r": 0.171,
+    "profit_factor": 1.36,
+    "max_drawdown": 1637.0,
+    "avg_hold_days": 5.8,
+    "funding": -126.0,
+    "fees": 681.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 1988.0,
+    "2022": 1183.0,
+    "2023": 2835.0,
+    "2024": 6731.0,
+    "2025": -1224.0,
+    "2026": 4954.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1436.0,
+    "ETHUSDT": -73.0,
+    "SOLUSDT": 2505.0,
+    "XRPUSDT": -475.0,
+    "LTCUSDT": 553.0,
+    "LINKUSDT": -216.0
+   }
+  },
+  "ema_cross/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 518,
+    "win_rate": 52.5,
+    "net": 11985.0,
+    "avg_win": 130.1,
+    "avg_loss": -95.1,
+    "expectancy_r": 0.231,
+    "profit_factor": 1.51,
+    "max_drawdown": 1933.0,
+    "avg_hold_days": 5.9,
+    "funding": -853.0,
+    "fees": 1333.0
+   },
+   "holdout": {
+    "trades": 218,
+    "win_rate": 52.3,
+    "net": 3461.0,
+    "avg_win": 122.6,
+    "avg_loss": -101.1,
+    "expectancy_r": 0.159,
+    "profit_factor": 1.33,
+    "max_drawdown": 1752.0,
+    "avg_hold_days": 5.8,
+    "funding": -126.0,
+    "fees": 681.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": 1916.0,
+    "2022": 1043.0,
+    "2023": 2661.0,
+    "2024": 6365.0,
+    "2025": -1339.0,
+    "2026": 4800.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1370.0,
+    "ETHUSDT": -118.0,
+    "SOLUSDT": 2464.0,
+    "XRPUSDT": -531.0,
+    "LTCUSDT": 517.0,
+    "LINKUSDT": -240.0
+   }
+  },
+  "ema_cross_long/base@0.0002": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 25.7,
+    "net": 26603.0,
+    "avg_win": 690.0,
+    "avg_loss": -94.9,
+    "expectancy_r": 1.068,
+    "profit_factor": 2.52,
+    "max_drawdown": 3234.0,
+    "avg_hold_days": 8.1,
+    "funding": -3454.0,
+    "fees": 702.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 26.6,
+    "net": 2045.0,
+    "avg_win": 328.0,
+    "avg_loss": -93.3,
+    "expectancy_r": 0.188,
+    "profit_factor": 1.27,
+    "max_drawdown": 3335.0,
+    "avg_hold_days": 6.7,
+    "funding": -361.0,
+    "fees": 343.0
+   },
+   "worst_trade": -146.0,
+   "years": {
+    "2021": 3752.0,
+    "2022": -2427.0,
+    "2023": 11822.0,
+    "2024": 13456.0,
+    "2025": -2428.0,
+    "2026": 4473.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1639.0,
+    "ETHUSDT": -990.0,
+    "SOLUSDT": 1578.0,
+    "XRPUSDT": -793.0,
+    "LTCUSDT": -292.0,
+    "LINKUSDT": 904.0
+   }
+  },
+  "ema_cross_long/base@0.0005": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 25.7,
+    "net": 26220.0,
+    "avg_win": 688.3,
+    "avg_loss": -96.4,
+    "expectancy_r": 1.053,
+    "profit_factor": 2.47,
+    "max_drawdown": 3299.0,
+    "avg_hold_days": 8.1,
+    "funding": -3454.0,
+    "fees": 702.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 26.6,
+    "net": 1858.0,
+    "avg_win": 325.8,
+    "avg_loss": -94.9,
+    "expectancy_r": 0.17,
+    "profit_factor": 1.24,
+    "max_drawdown": 3472.0,
+    "avg_hold_days": 6.7,
+    "funding": -361.0,
+    "fees": 343.0
+   },
+   "worst_trade": -148.0,
+   "years": {
+    "2021": 3701.0,
+    "2022": -2522.0,
+    "2023": 11692.0,
+    "2024": 13348.0,
+    "2025": -2516.0,
+    "2026": 4374.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1594.0,
+    "ETHUSDT": -1016.0,
+    "SOLUSDT": 1550.0,
+    "XRPUSDT": -830.0,
+    "LTCUSDT": -322.0,
+    "LINKUSDT": 881.0
+   }
+  },
+  "ema_cross_long/tp_1r@0.0002": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 50.2,
+    "net": -219.0,
+    "avg_win": 95.1,
+    "avg_loss": -97.6,
+    "expectancy_r": -0.009,
+    "profit_factor": 0.98,
+    "max_drawdown": 1455.0,
+    "avg_hold_days": 1.5,
+    "funding": -299.0,
+    "fees": 685.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 47.7,
+    "net": -859.0,
+    "avg_win": 94.4,
+    "avg_loss": -101.2,
+    "expectancy_r": -0.079,
+    "profit_factor": 0.85,
+    "max_drawdown": 1691.0,
+    "avg_hold_days": 1.5,
+    "funding": -62.0,
+    "fees": 342.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": -172.0,
+    "2022": 125.0,
+    "2023": -274.0,
+    "2024": 101.0,
+    "2025": -834.0,
+    "2026": -26.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 178.0,
+    "ETHUSDT": -406.0,
+    "SOLUSDT": 149.0,
+    "XRPUSDT": -907.0,
+    "LTCUSDT": 95.0,
+    "LINKUSDT": 31.0
+   }
+  },
+  "ema_cross_long/tp_1r@0.0005": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 50.2,
+    "net": -593.0,
+    "avg_win": 93.5,
+    "avg_loss": -99.1,
+    "expectancy_r": -0.024,
+    "profit_factor": 0.95,
+    "max_drawdown": 1509.0,
+    "avg_hold_days": 1.5,
+    "funding": -299.0,
+    "fees": 685.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 47.7,
+    "net": -1046.0,
+    "avg_win": 92.4,
+    "avg_loss": -102.6,
+    "expectancy_r": -0.096,
+    "profit_factor": 0.82,
+    "max_drawdown": 1781.0,
+    "avg_hold_days": 1.5,
+    "funding": -62.0,
+    "fees": 342.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": -220.0,
+    "2022": 30.0,
+    "2023": -401.0,
+    "2024": -2.0,
+    "2025": -922.0,
+    "2026": -124.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 134.0,
+    "ETHUSDT": -432.0,
+    "SOLUSDT": 121.0,
+    "XRPUSDT": -944.0,
+    "LTCUSDT": 65.0,
+    "LINKUSDT": 9.0
+   }
+  },
+  "ema_cross_long/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 55.4,
+    "net": -624.0,
+    "avg_win": 94.9,
+    "avg_loss": -123.6,
+    "expectancy_r": -0.025,
+    "profit_factor": 0.95,
+    "max_drawdown": 2378.0,
+    "avg_hold_days": 2.1,
+    "funding": -415.0,
+    "fees": 685.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 52.3,
+    "net": -2239.0,
+    "avg_win": 94.4,
+    "avg_loss": -146.6,
+    "expectancy_r": -0.205,
+    "profit_factor": 0.71,
+    "max_drawdown": 2730.0,
+    "avg_hold_days": 2.3,
+    "funding": -72.0,
+    "fees": 341.0
+   },
+   "worst_trade": -356.0,
+   "years": {
+    "2021": 2.0,
+    "2022": -247.0,
+    "2023": 508.0,
+    "2024": -887.0,
+    "2025": -1595.0,
+    "2026": -643.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -117.0,
+    "ETHUSDT": -1010.0,
+    "SOLUSDT": -240.0,
+    "XRPUSDT": -1427.0,
+    "LTCUSDT": 369.0,
+    "LINKUSDT": 186.0
+   }
+  },
+  "ema_cross_long/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 55.4,
+    "net": -997.0,
+    "avg_win": 93.4,
+    "avg_loss": -125.1,
+    "expectancy_r": -0.04,
+    "profit_factor": 0.93,
+    "max_drawdown": 2446.0,
+    "avg_hold_days": 2.1,
+    "funding": -415.0,
+    "fees": 685.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 52.3,
+    "net": -2425.0,
+    "avg_win": 92.5,
+    "avg_loss": -148.0,
+    "expectancy_r": -0.222,
+    "profit_factor": 0.68,
+    "max_drawdown": 2824.0,
+    "avg_hold_days": 2.3,
+    "funding": -72.0,
+    "fees": 341.0
+   },
+   "worst_trade": -359.0,
+   "years": {
+    "2021": -47.0,
+    "2022": -342.0,
+    "2023": 381.0,
+    "2024": -989.0,
+    "2025": -1683.0,
+    "2026": -741.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -161.0,
+    "ETHUSDT": -1035.0,
+    "SOLUSDT": -268.0,
+    "XRPUSDT": -1464.0,
+    "LTCUSDT": 339.0,
+    "LINKUSDT": 164.0
+   }
+  },
+  "ema_cross_long/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 21.3,
+    "net": 20727.0,
+    "avg_win": 624.9,
+    "avg_loss": -63.2,
+    "expectancy_r": 0.832,
+    "profit_factor": 2.67,
+    "max_drawdown": 2325.0,
+    "avg_hold_days": 5.8,
+    "funding": -2367.0,
+    "fees": 698.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 22.9,
+    "net": 2183.0,
+    "avg_win": 320.8,
+    "avg_loss": -69.5,
+    "expectancy_r": 0.2,
+    "profit_factor": 1.37,
+    "max_drawdown": 3035.0,
+    "avg_hold_days": 4.8,
+    "funding": -287.0,
+    "fees": 343.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 4023.0,
+    "2022": -1807.0,
+    "2023": 5968.0,
+    "2024": 12544.0,
+    "2025": -2020.0,
+    "2026": 4203.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1781.0,
+    "ETHUSDT": -765.0,
+    "SOLUSDT": 1626.0,
+    "XRPUSDT": -523.0,
+    "LTCUSDT": 140.0,
+    "LINKUSDT": -76.0
+   }
+  },
+  "ema_cross_long/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 30.9,
+    "net": 20320.0,
+    "avg_win": 426.6,
+    "avg_loss": -72.8,
+    "expectancy_r": 0.816,
+    "profit_factor": 2.62,
+    "max_drawdown": 2412.0,
+    "avg_hold_days": 5.7,
+    "funding": -2355.0,
+    "fees": 698.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 32.1,
+    "net": 2092.0,
+    "avg_win": 228.3,
+    "avg_loss": -79.7,
+    "expectancy_r": 0.192,
+    "profit_factor": 1.35,
+    "max_drawdown": 3071.0,
+    "avg_hold_days": 4.8,
+    "funding": -287.0,
+    "fees": 344.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": 3995.0,
+    "2022": -1841.0,
+    "2023": 5905.0,
+    "2024": 12262.0,
+    "2025": -2051.0,
+    "2026": 4143.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1759.0,
+    "ETHUSDT": -777.0,
+    "SOLUSDT": 1610.0,
+    "XRPUSDT": -543.0,
+    "LTCUSDT": 129.0,
+    "LINKUSDT": -86.0
+   }
+  },
+  "ema_cross_long/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 36.9,
+    "net": 3416.0,
+    "avg_win": 181.0,
+    "avg_loss": -84.3,
+    "expectancy_r": 0.137,
+    "profit_factor": 1.26,
+    "max_drawdown": 1869.0,
+    "avg_hold_days": 2.8,
+    "funding": -640.0,
+    "fees": 688.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 35.8,
+    "net": 2666.0,
+    "avg_win": 223.0,
+    "avg_loss": -86.2,
+    "expectancy_r": 0.245,
+    "profit_factor": 1.44,
+    "max_drawdown": 2010.0,
+    "avg_hold_days": 2.7,
+    "funding": -150.0,
+    "fees": 344.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 506.0,
+    "2022": -460.0,
+    "2023": 2847.0,
+    "2024": 522.0,
+    "2025": -577.0,
+    "2026": 3243.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1669.0,
+    "ETHUSDT": -693.0,
+    "SOLUSDT": 1599.0,
+    "XRPUSDT": -641.0,
+    "LTCUSDT": 481.0,
+    "LINKUSDT": 251.0
+   }
+  },
+  "ema_cross_long/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 36.5,
+    "net": 3041.0,
+    "avg_win": 181.3,
+    "avg_loss": -85.2,
+    "expectancy_r": 0.122,
+    "profit_factor": 1.23,
+    "max_drawdown": 1967.0,
+    "avg_hold_days": 2.8,
+    "funding": -640.0,
+    "fees": 688.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 35.8,
+    "net": 2479.0,
+    "avg_win": 220.9,
+    "avg_loss": -87.7,
+    "expectancy_r": 0.227,
+    "profit_factor": 1.4,
+    "max_drawdown": 2110.0,
+    "avg_hold_days": 2.7,
+    "funding": -150.0,
+    "fees": 344.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": 457.0,
+    "2022": -555.0,
+    "2023": 2719.0,
+    "2024": 419.0,
+    "2025": -665.0,
+    "2026": 3144.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1624.0,
+    "ETHUSDT": -718.0,
+    "SOLUSDT": 1571.0,
+    "XRPUSDT": -678.0,
+    "LTCUSDT": 451.0,
+    "LINKUSDT": 228.0
+   }
+  },
+  "ema_cross_long/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 46.6,
+    "net": 2028.0,
+    "avg_win": 122.2,
+    "avg_loss": -91.4,
+    "expectancy_r": 0.081,
+    "profit_factor": 1.17,
+    "max_drawdown": 1732.0,
+    "avg_hold_days": 2.0,
+    "funding": -364.0,
+    "fees": 687.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 45.9,
+    "net": 838.0,
+    "avg_win": 132.3,
+    "avg_loss": -97.9,
+    "expectancy_r": 0.077,
+    "profit_factor": 1.15,
+    "max_drawdown": 1933.0,
+    "avg_hold_days": 2.0,
+    "funding": -97.0,
+    "fees": 343.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 581.0,
+    "2022": 153.0,
+    "2023": 667.0,
+    "2024": 627.0,
+    "2025": -379.0,
+    "2026": 1216.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 969.0,
+    "ETHUSDT": -515.0,
+    "SOLUSDT": 512.0,
+    "XRPUSDT": -1175.0,
+    "LTCUSDT": 597.0,
+    "LINKUSDT": 449.0
+   }
+  },
+  "ema_cross_long/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 45.8,
+    "net": 1653.0,
+    "avg_win": 122.8,
+    "avg_loss": -91.5,
+    "expectancy_r": 0.066,
+    "profit_factor": 1.13,
+    "max_drawdown": 1811.0,
+    "avg_hold_days": 2.0,
+    "funding": -364.0,
+    "fees": 687.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 45.9,
+    "net": 651.0,
+    "avg_win": 130.2,
+    "avg_loss": -99.3,
+    "expectancy_r": 0.06,
+    "profit_factor": 1.11,
+    "max_drawdown": 1974.0,
+    "avg_hold_days": 2.0,
+    "funding": -97.0,
+    "fees": 343.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": 532.0,
+    "2022": 58.0,
+    "2023": 540.0,
+    "2024": 524.0,
+    "2025": -467.0,
+    "2026": 1118.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 925.0,
+    "ETHUSDT": -540.0,
+    "SOLUSDT": 485.0,
+    "XRPUSDT": -1212.0,
+    "LTCUSDT": 567.0,
+    "LINKUSDT": 427.0
+   }
+  },
+  "ema_cross_long/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 50.2,
+    "net": 10254.0,
+    "avg_win": 178.9,
+    "avg_loss": -97.6,
+    "expectancy_r": 0.412,
+    "profit_factor": 1.85,
+    "max_drawdown": 1627.0,
+    "avg_hold_days": 5.8,
+    "funding": -1333.0,
+    "fees": 692.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 47.7,
+    "net": 662.0,
+    "avg_win": 123.6,
+    "avg_loss": -101.2,
+    "expectancy_r": 0.061,
+    "profit_factor": 1.11,
+    "max_drawdown": 2273.0,
+    "avg_hold_days": 4.8,
+    "funding": -174.0,
+    "fees": 343.0
+   },
+   "worst_trade": -122.0,
+   "years": {
+    "2021": 1926.0,
+    "2022": -841.0,
+    "2023": 2847.0,
+    "2024": 6322.0,
+    "2025": -1427.0,
+    "2026": 2089.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 980.0,
+    "ETHUSDT": -586.0,
+    "SOLUSDT": 887.0,
+    "XRPUSDT": -715.0,
+    "LTCUSDT": 118.0,
+    "LINKUSDT": -22.0
+   }
+  },
+  "ema_cross_long/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 249,
+    "win_rate": 50.2,
+    "net": 9864.0,
+    "avg_win": 177.2,
+    "avg_loss": -99.1,
+    "expectancy_r": 0.396,
+    "profit_factor": 1.8,
+    "max_drawdown": 1816.0,
+    "avg_hold_days": 5.7,
+    "funding": -1327.0,
+    "fees": 692.0
+   },
+   "holdout": {
+    "trades": 109,
+    "win_rate": 47.7,
+    "net": 523.0,
+    "avg_win": 122.6,
+    "avg_loss": -102.6,
+    "expectancy_r": 0.048,
+    "profit_factor": 1.09,
+    "max_drawdown": 2342.0,
+    "avg_hold_days": 4.8,
+    "funding": -174.0,
+    "fees": 343.0
+   },
+   "worst_trade": -123.0,
+   "years": {
+    "2021": 1887.0,
+    "2022": -906.0,
+    "2023": 2752.0,
+    "2024": 6130.0,
+    "2025": -1486.0,
+    "2026": 2010.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 947.0,
+    "ETHUSDT": -604.0,
+    "SOLUSDT": 866.0,
+    "XRPUSDT": -744.0,
+    "LTCUSDT": 97.0,
+    "LINKUSDT": -38.0
+   }
+  },
+  "tsmom/base@0.0002": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 28.1,
+    "net": 16898.0,
+    "avg_win": 405.2,
+    "avg_loss": -118.8,
+    "expectancy_r": 0.286,
+    "profit_factor": 1.34,
+    "max_drawdown": 11523.0,
+    "avg_hold_days": 13.3,
+    "funding": -7688.0,
+    "fees": 1648.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 40.9,
+    "net": 18418.0,
+    "avg_win": 303.8,
+    "avg_loss": -97.6,
+    "expectancy_r": 0.667,
+    "profit_factor": 2.16,
+    "max_drawdown": 1556.0,
+    "avg_hold_days": 14.5,
+    "funding": -626.0,
+    "fees": 949.0
+   },
+   "worst_trade": -627.0,
+   "years": {
+    "2021": -4235.0,
+    "2022": -981.0,
+    "2023": 12037.0,
+    "2024": 10076.0,
+    "2025": 6699.0,
+    "2026": 11719.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1614.0,
+    "ETHUSDT": 5124.0,
+    "SOLUSDT": 4690.0,
+    "XRPUSDT": 1956.0,
+    "LTCUSDT": 1684.0,
+    "LINKUSDT": 3350.0
+   }
+  },
+  "tsmom/base@0.0005": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 27.3,
+    "net": 15999.0,
+    "avg_win": 416.1,
+    "avg_loss": -118.9,
+    "expectancy_r": 0.271,
+    "profit_factor": 1.31,
+    "max_drawdown": 11975.0,
+    "avg_hold_days": 13.3,
+    "funding": -7688.0,
+    "fees": 1648.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 39.5,
+    "net": 17900.0,
+    "avg_win": 313.0,
+    "avg_loss": -97.1,
+    "expectancy_r": 0.649,
+    "profit_factor": 2.1,
+    "max_drawdown": 1588.0,
+    "avg_hold_days": 14.5,
+    "funding": -626.0,
+    "fees": 949.0
+   },
+   "worst_trade": -628.0,
+   "years": {
+    "2021": -4314.0,
+    "2022": -1139.0,
+    "2023": 11681.0,
+    "2024": 9771.0,
+    "2025": 6468.0,
+    "2026": 11433.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1480.0,
+    "ETHUSDT": 5042.0,
+    "SOLUSDT": 4614.0,
+    "XRPUSDT": 1846.0,
+    "LTCUSDT": 1626.0,
+    "LINKUSDT": 3292.0
+   }
+  },
+  "tsmom/tp_1r@0.0002": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 46.6,
+    "net": -1630.0,
+    "avg_win": 85.4,
+    "avg_loss": -79.7,
+    "expectancy_r": -0.028,
+    "profit_factor": 0.94,
+    "max_drawdown": 4540.0,
+    "avg_hold_days": 1.5,
+    "funding": -52.0,
+    "fees": 1626.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 48.9,
+    "net": 64.0,
+    "avg_win": 81.7,
+    "avg_loss": -77.8,
+    "expectancy_r": 0.002,
+    "profit_factor": 1.01,
+    "max_drawdown": 2010.0,
+    "avg_hold_days": 1.6,
+    "funding": -18.0,
+    "fees": 951.0
+   },
+   "worst_trade": -116.0,
+   "years": {
+    "2021": -1336.0,
+    "2022": 373.0,
+    "2023": -2302.0,
+    "2024": 1634.0,
+    "2025": 1284.0,
+    "2026": -1220.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -656.0,
+    "ETHUSDT": -629.0,
+    "SOLUSDT": 64.0,
+    "XRPUSDT": 492.0,
+    "LTCUSDT": 534.0,
+    "LINKUSDT": 259.0
+   }
+  },
+  "tsmom/tp_1r@0.0005": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 46.1,
+    "net": -2517.0,
+    "avg_win": 84.7,
+    "avg_loss": -80.4,
+    "expectancy_r": -0.043,
+    "profit_factor": 0.9,
+    "max_drawdown": 5161.0,
+    "avg_hold_days": 1.5,
+    "funding": -52.0,
+    "fees": 1626.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 47.8,
+    "net": -455.0,
+    "avg_win": 81.6,
+    "avg_loss": -78.0,
+    "expectancy_r": -0.016,
+    "profit_factor": 0.96,
+    "max_drawdown": 2349.0,
+    "avg_hold_days": 1.6,
+    "funding": -18.0,
+    "fees": 951.0
+   },
+   "worst_trade": -121.0,
+   "years": {
+    "2021": -1415.0,
+    "2022": 213.0,
+    "2023": -2649.0,
+    "2024": 1334.0,
+    "2025": 1053.0,
+    "2026": -1508.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -790.0,
+    "ETHUSDT": -710.0,
+    "SOLUSDT": -11.0,
+    "XRPUSDT": 382.0,
+    "LTCUSDT": 475.0,
+    "LINKUSDT": 200.0
+   }
+  },
+  "tsmom/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 52.4,
+    "net": -2374.0,
+    "avg_win": 86.0,
+    "avg_loss": -103.0,
+    "expectancy_r": -0.04,
+    "profit_factor": 0.92,
+    "max_drawdown": 5656.0,
+    "avg_hold_days": 2.4,
+    "funding": -164.0,
+    "fees": 1629.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 54.7,
+    "net": 1160.0,
+    "avg_win": 82.7,
+    "avg_loss": -90.6,
+    "expectancy_r": 0.042,
+    "profit_factor": 1.1,
+    "max_drawdown": 2164.0,
+    "avg_hold_days": 2.1,
+    "funding": -6.0,
+    "fees": 951.0
+   },
+   "worst_trade": -549.0,
+   "years": {
+    "2021": -2151.0,
+    "2022": -6.0,
+    "2023": -2459.0,
+    "2024": 2242.0,
+    "2025": 2809.0,
+    "2026": -1649.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -1390.0,
+    "ETHUSDT": -164.0,
+    "SOLUSDT": 449.0,
+    "XRPUSDT": 969.0,
+    "LTCUSDT": 1238.0,
+    "LINKUSDT": 58.0
+   }
+  },
+  "tsmom/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 51.9,
+    "net": -3262.0,
+    "avg_win": 85.3,
+    "avg_loss": -103.4,
+    "expectancy_r": -0.055,
+    "profit_factor": 0.89,
+    "max_drawdown": 6256.0,
+    "avg_hold_days": 2.4,
+    "funding": -164.0,
+    "fees": 1629.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 53.6,
+    "net": 642.0,
+    "avg_win": 82.5,
+    "avg_loss": -90.4,
+    "expectancy_r": 0.023,
+    "profit_factor": 1.06,
+    "max_drawdown": 2437.0,
+    "avg_hold_days": 2.1,
+    "funding": -6.0,
+    "fees": 951.0
+   },
+   "worst_trade": -551.0,
+   "years": {
+    "2021": -2231.0,
+    "2022": -167.0,
+    "2023": -2807.0,
+    "2024": 1943.0,
+    "2025": 2578.0,
+    "2026": -1936.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -1524.0,
+    "ETHUSDT": -245.0,
+    "SOLUSDT": 373.0,
+    "XRPUSDT": 859.0,
+    "LTCUSDT": 1179.0,
+    "LINKUSDT": -0.0
+   }
+  },
+  "tsmom/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 34.7,
+    "net": 4796.0,
+    "avg_win": 148.6,
+    "avg_loss": -66.7,
+    "expectancy_r": 0.081,
+    "profit_factor": 1.19,
+    "max_drawdown": 5051.0,
+    "avg_hold_days": 6.4,
+    "funding": -2924.0,
+    "fees": 1633.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 39.1,
+    "net": 13185.0,
+    "avg_win": 224.5,
+    "avg_loss": -65.8,
+    "expectancy_r": 0.478,
+    "profit_factor": 2.19,
+    "max_drawdown": 1189.0,
+    "avg_hold_days": 9.1,
+    "funding": -409.0,
+    "fees": 952.0
+   },
+   "worst_trade": -204.0,
+   "years": {
+    "2021": -2181.0,
+    "2022": -806.0,
+    "2023": 2424.0,
+    "2024": 5358.0,
+    "2025": 5315.0,
+    "2026": 7869.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 941.0,
+    "ETHUSDT": 3643.0,
+    "SOLUSDT": 3013.0,
+    "XRPUSDT": 494.0,
+    "LTCUSDT": 1422.0,
+    "LINKUSDT": 3672.0
+   }
+  },
+  "tsmom/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 36.3,
+    "net": 3973.0,
+    "avg_win": 140.4,
+    "avg_loss": -69.4,
+    "expectancy_r": 0.067,
+    "profit_factor": 1.15,
+    "max_drawdown": 5383.0,
+    "avg_hold_days": 6.3,
+    "funding": -2919.0,
+    "fees": 1633.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 42.4,
+    "net": 12789.0,
+    "avg_win": 206.0,
+    "avg_loss": -71.1,
+    "expectancy_r": 0.463,
+    "profit_factor": 2.13,
+    "max_drawdown": 1249.0,
+    "avg_hold_days": 9.1,
+    "funding": -407.0,
+    "fees": 952.0
+   },
+   "worst_trade": -203.0,
+   "years": {
+    "2021": -2231.0,
+    "2022": -888.0,
+    "2023": 2110.0,
+    "2024": 4983.0,
+    "2025": 5134.0,
+    "2026": 7655.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 844.0,
+    "ETHUSDT": 3581.0,
+    "SOLUSDT": 2920.0,
+    "XRPUSDT": 426.0,
+    "LTCUSDT": 1388.0,
+    "LINKUSDT": 3630.0
+   }
+  },
+  "tsmom/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 36.3,
+    "net": -323.0,
+    "avg_win": 123.8,
+    "avg_loss": -71.3,
+    "expectancy_r": -0.005,
+    "profit_factor": 0.99,
+    "max_drawdown": 4829.0,
+    "avg_hold_days": 2.4,
+    "funding": -197.0,
+    "fees": 1627.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 42.4,
+    "net": 7362.0,
+    "avg_win": 161.6,
+    "avg_loss": -72.6,
+    "expectancy_r": 0.267,
+    "profit_factor": 1.64,
+    "max_drawdown": 1622.0,
+    "avg_hold_days": 2.6,
+    "funding": -80.0,
+    "fees": 952.0
+   },
+   "worst_trade": -116.0,
+   "years": {
+    "2021": -953.0,
+    "2022": 901.0,
+    "2023": -1604.0,
+    "2024": 1333.0,
+    "2025": 3733.0,
+    "2026": 3628.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 2029.0,
+    "ETHUSDT": 1136.0,
+    "SOLUSDT": 1697.0,
+    "XRPUSDT": 706.0,
+    "LTCUSDT": 1101.0,
+    "LINKUSDT": 691.0
+   }
+  },
+  "tsmom/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 35.3,
+    "net": -1210.0,
+    "avg_win": 125.8,
+    "avg_loss": -71.6,
+    "expectancy_r": -0.021,
+    "profit_factor": 0.96,
+    "max_drawdown": 5186.0,
+    "avg_hold_days": 2.4,
+    "funding": -197.0,
+    "fees": 1627.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 41.3,
+    "net": 6842.0,
+    "avg_win": 163.9,
+    "avg_loss": -73.1,
+    "expectancy_r": 0.248,
+    "profit_factor": 1.58,
+    "max_drawdown": 1732.0,
+    "avg_hold_days": 2.6,
+    "funding": -80.0,
+    "fees": 952.0
+   },
+   "worst_trade": -121.0,
+   "years": {
+    "2021": -1033.0,
+    "2022": 740.0,
+    "2023": -1951.0,
+    "2024": 1034.0,
+    "2025": 3503.0,
+    "2026": 3340.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1895.0,
+    "ETHUSDT": 1055.0,
+    "SOLUSDT": 1621.0,
+    "XRPUSDT": 596.0,
+    "LTCUSDT": 1043.0,
+    "LINKUSDT": 633.0
+   }
+  },
+  "tsmom/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 44.4,
+    "net": 612.0,
+    "avg_win": 98.6,
+    "avg_loss": -76.9,
+    "expectancy_r": 0.01,
+    "profit_factor": 1.02,
+    "max_drawdown": 4295.0,
+    "avg_hold_days": 2.0,
+    "funding": -107.0,
+    "fees": 1626.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 46.7,
+    "net": 4108.0,
+    "avg_win": 117.3,
+    "avg_loss": -75.0,
+    "expectancy_r": 0.149,
+    "profit_factor": 1.37,
+    "max_drawdown": 1457.0,
+    "avg_hold_days": 2.1,
+    "funding": -49.0,
+    "fees": 951.0
+   },
+   "worst_trade": -116.0,
+   "years": {
+    "2021": -1197.0,
+    "2022": 1713.0,
+    "2023": -2514.0,
+    "2024": 2611.0,
+    "2025": 3111.0,
+    "2026": 997.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -62.0,
+    "ETHUSDT": 789.0,
+    "SOLUSDT": 1058.0,
+    "XRPUSDT": 282.0,
+    "LTCUSDT": 1148.0,
+    "LINKUSDT": 893.0
+   }
+  },
+  "tsmom/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 43.6,
+    "net": -274.0,
+    "avg_win": 98.9,
+    "avg_loss": -77.1,
+    "expectancy_r": -0.005,
+    "profit_factor": 0.99,
+    "max_drawdown": 4635.0,
+    "avg_hold_days": 2.0,
+    "funding": -107.0,
+    "fees": 1626.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 45.3,
+    "net": 3589.0,
+    "avg_win": 119.1,
+    "avg_loss": -74.8,
+    "expectancy_r": 0.13,
+    "profit_factor": 1.32,
+    "max_drawdown": 1543.0,
+    "avg_hold_days": 2.1,
+    "funding": -49.0,
+    "fees": 951.0
+   },
+   "worst_trade": -121.0,
+   "years": {
+    "2021": -1276.0,
+    "2022": 1552.0,
+    "2023": -2862.0,
+    "2024": 2312.0,
+    "2025": 2880.0,
+    "2026": 709.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -196.0,
+    "ETHUSDT": 707.0,
+    "SOLUSDT": 982.0,
+    "XRPUSDT": 172.0,
+    "LTCUSDT": 1089.0,
+    "LINKUSDT": 835.0
+   }
+  },
+  "tsmom/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 46.4,
+    "net": 1583.0,
+    "avg_win": 97.6,
+    "avg_loss": -79.6,
+    "expectancy_r": 0.027,
+    "profit_factor": 1.06,
+    "max_drawdown": 4114.0,
+    "avg_hold_days": 6.4,
+    "funding": -1488.0,
+    "fees": 1630.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 48.9,
+    "net": 6624.0,
+    "avg_win": 130.3,
+    "avg_loss": -77.8,
+    "expectancy_r": 0.24,
+    "profit_factor": 1.6,
+    "max_drawdown": 1119.0,
+    "avg_hold_days": 9.1,
+    "funding": -213.0,
+    "fees": 952.0
+   },
+   "worst_trade": -116.0,
+   "years": {
+    "2021": -1758.0,
+    "2022": -216.0,
+    "2023": 61.0,
+    "2024": 3496.0,
+    "2025": 3300.0,
+    "2026": 3325.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 143.0,
+    "ETHUSDT": 1507.0,
+    "SOLUSDT": 1539.0,
+    "XRPUSDT": 493.0,
+    "LTCUSDT": 978.0,
+    "LINKUSDT": 1965.0
+   }
+  },
+  "tsmom/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 590,
+    "win_rate": 45.9,
+    "net": 728.0,
+    "avg_win": 97.2,
+    "avg_loss": -80.3,
+    "expectancy_r": 0.012,
+    "profit_factor": 1.03,
+    "max_drawdown": 4464.0,
+    "avg_hold_days": 6.3,
+    "funding": -1485.0,
+    "fees": 1630.0
+   },
+   "holdout": {
+    "trades": 276,
+    "win_rate": 47.8,
+    "net": 6167.0,
+    "avg_win": 131.8,
+    "avg_loss": -78.0,
+    "expectancy_r": 0.223,
+    "profit_factor": 1.55,
+    "max_drawdown": 1148.0,
+    "avg_hold_days": 9.1,
+    "funding": -212.0,
+    "fees": 952.0
+   },
+   "worst_trade": -121.0,
+   "years": {
+    "2021": -1823.0,
+    "2022": -338.0,
+    "2023": -270.0,
+    "2024": 3158.0,
+    "2025": 3093.0,
+    "2026": 3074.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 27.0,
+    "ETHUSDT": 1435.0,
+    "SOLUSDT": 1454.0,
+    "XRPUSDT": 404.0,
+    "LTCUSDT": 931.0,
+    "LINKUSDT": 1915.0
+   }
+  },
+  "tsmom_long/base@0.0002": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 26.7,
+    "net": 21413.0,
+    "avg_win": 595.0,
+    "avg_loss": -117.9,
+    "expectancy_r": 0.723,
+    "profit_factor": 1.84,
+    "max_drawdown": 10463.0,
+    "avg_hold_days": 13.9,
+    "funding": -8549.0,
+    "fees": 857.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 38.5,
+    "net": 6616.0,
+    "avg_win": 290.3,
+    "avg_loss": -102.2,
+    "expectancy_r": 0.49,
+    "profit_factor": 1.78,
+    "max_drawdown": 3071.0,
+    "avg_hold_days": 11.2,
+    "funding": -950.0,
+    "fees": 482.0
+   },
+   "worst_trade": -600.0,
+   "years": {
+    "2021": -3639.0,
+    "2022": -5593.0,
+    "2023": 17513.0,
+    "2024": 13132.0,
+    "2025": 3554.0,
+    "2026": 3062.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 201.0,
+    "ETHUSDT": 2413.0,
+    "SOLUSDT": 1930.0,
+    "XRPUSDT": -27.0,
+    "LTCUSDT": 592.0,
+    "LINKUSDT": 1507.0
+   }
+  },
+  "tsmom_long/base@0.0005": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 25.3,
+    "net": 20946.0,
+    "avg_win": 624.7,
+    "avg_loss": -117.2,
+    "expectancy_r": 0.708,
+    "profit_factor": 1.81,
+    "max_drawdown": 10656.0,
+    "avg_hold_days": 13.9,
+    "funding": -8549.0,
+    "fees": 857.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 36.3,
+    "net": 6353.0,
+    "avg_win": 305.9,
+    "avg_loss": -100.4,
+    "expectancy_r": 0.471,
+    "profit_factor": 1.74,
+    "max_drawdown": 3200.0,
+    "avg_hold_days": 11.2,
+    "funding": -950.0,
+    "fees": 482.0
+   },
+   "worst_trade": -601.0,
+   "years": {
+    "2021": -3680.0,
+    "2022": -5677.0,
+    "2023": 17326.0,
+    "2024": 12976.0,
+    "2025": 3436.0,
+    "2026": 2917.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 134.0,
+    "ETHUSDT": 2372.0,
+    "SOLUSDT": 1891.0,
+    "XRPUSDT": -83.0,
+    "LTCUSDT": 561.0,
+    "LINKUSDT": 1477.0
+   }
+  },
+  "tsmom_long/tp_1r@0.0002": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 44.3,
+    "net": -2824.0,
+    "avg_win": 83.1,
+    "avg_loss": -83.1,
+    "expectancy_r": -0.095,
+    "profit_factor": 0.79,
+    "max_drawdown": 3726.0,
+    "avg_hold_days": 1.4,
+    "funding": -289.0,
+    "fees": 839.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 51.9,
+    "net": 128.0,
+    "avg_win": 74.9,
+    "avg_loss": -78.7,
+    "expectancy_r": 0.009,
+    "profit_factor": 1.02,
+    "max_drawdown": 1232.0,
+    "avg_hold_days": 1.5,
+    "funding": -86.0,
+    "fees": 478.0
+   },
+   "worst_trade": -111.0,
+   "years": {
+    "2021": -821.0,
+    "2022": -274.0,
+    "2023": -1925.0,
+    "2024": 196.0,
+    "2025": 615.0,
+    "2026": -488.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -223.0,
+    "ETHUSDT": 67.0,
+    "SOLUSDT": -547.0,
+    "XRPUSDT": 255.0,
+    "LTCUSDT": 539.0,
+    "LINKUSDT": 36.0
+   }
+  },
+  "tsmom_long/tp_1r@0.0005": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 43.2,
+    "net": -3282.0,
+    "avg_win": 83.4,
+    "avg_loss": -83.0,
+    "expectancy_r": -0.111,
+    "profit_factor": 0.76,
+    "max_drawdown": 4087.0,
+    "avg_hold_days": 1.4,
+    "funding": -289.0,
+    "fees": 839.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 50.4,
+    "net": -133.0,
+    "avg_win": 75.0,
+    "avg_loss": -78.2,
+    "expectancy_r": -0.01,
+    "profit_factor": 0.97,
+    "max_drawdown": 1300.0,
+    "avg_hold_days": 1.5,
+    "funding": -86.0,
+    "fees": 478.0
+   },
+   "worst_trade": -114.0,
+   "years": {
+    "2021": -862.0,
+    "2022": -359.0,
+    "2023": -2105.0,
+    "2024": 45.0,
+    "2025": 498.0,
+    "2026": -632.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -289.0,
+    "ETHUSDT": 27.0,
+    "SOLUSDT": -585.0,
+    "XRPUSDT": 200.0,
+    "LTCUSDT": 507.0,
+    "LINKUSDT": 7.0
+   }
+  },
+  "tsmom_long/tp_1r_no_stop@0.0002": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 52.7,
+    "net": -821.0,
+    "avg_win": 84.4,
+    "avg_loss": -99.9,
+    "expectancy_r": -0.028,
+    "profit_factor": 0.94,
+    "max_drawdown": 2936.0,
+    "avg_hold_days": 2.3,
+    "funding": -490.0,
+    "fees": 841.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 56.3,
+    "net": 533.0,
+    "avg_win": 76.4,
+    "avg_loss": -89.4,
+    "expectancy_r": 0.04,
+    "profit_factor": 1.1,
+    "max_drawdown": 1531.0,
+    "avg_hold_days": 1.9,
+    "funding": -98.0,
+    "fees": 479.0
+   },
+   "worst_trade": -471.0,
+   "years": {
+    "2021": -1086.0,
+    "2022": -421.0,
+    "2023": -408.0,
+    "2024": 1094.0,
+    "2025": 1467.0,
+    "2026": -934.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -435.0,
+    "ETHUSDT": -41.0,
+    "SOLUSDT": -242.0,
+    "XRPUSDT": 327.0,
+    "LTCUSDT": 1007.0,
+    "LINKUSDT": -83.0
+   }
+  },
+  "tsmom_long/tp_1r_no_stop@0.0005": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 51.7,
+    "net": -1280.0,
+    "avg_win": 84.4,
+    "avg_loss": -99.3,
+    "expectancy_r": -0.043,
+    "profit_factor": 0.91,
+    "max_drawdown": 3210.0,
+    "avg_hold_days": 2.3,
+    "funding": -490.0,
+    "fees": 841.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 54.8,
+    "net": 272.0,
+    "avg_win": 76.4,
+    "avg_loss": -88.2,
+    "expectancy_r": 0.02,
+    "profit_factor": 1.05,
+    "max_drawdown": 1625.0,
+    "avg_hold_days": 1.9,
+    "funding": -98.0,
+    "fees": 479.0
+   },
+   "worst_trade": -472.0,
+   "years": {
+    "2021": -1127.0,
+    "2022": -507.0,
+    "2023": -589.0,
+    "2024": 943.0,
+    "2025": 1350.0,
+    "2026": -1077.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -502.0,
+    "ETHUSDT": -81.0,
+    "SOLUSDT": -280.0,
+    "XRPUSDT": 271.0,
+    "LTCUSDT": 976.0,
+    "LINKUSDT": -112.0
+   }
+  },
+  "tsmom_long/breakeven_1r@0.0002": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 23.0,
+    "net": 4333.0,
+    "avg_win": 273.1,
+    "avg_loss": -62.4,
+    "expectancy_r": 0.146,
+    "profit_factor": 1.3,
+    "max_drawdown": 4332.0,
+    "avg_hold_days": 6.6,
+    "funding": -3295.0,
+    "fees": 845.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 33.3,
+    "net": 6934.0,
+    "avg_win": 269.9,
+    "avg_loss": -57.9,
+    "expectancy_r": 0.514,
+    "profit_factor": 2.33,
+    "max_drawdown": 2292.0,
+    "avg_hold_days": 6.5,
+    "funding": -647.0,
+    "fees": 482.0
+   },
+   "worst_trade": -204.0,
+   "years": {
+    "2021": -1618.0,
+    "2022": -1917.0,
+    "2023": 3875.0,
+    "2024": 3992.0,
+    "2025": 2648.0,
+    "2026": 4286.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 587.0,
+    "ETHUSDT": 3027.0,
+    "SOLUSDT": 1175.0,
+    "XRPUSDT": -751.0,
+    "LTCUSDT": 858.0,
+    "LINKUSDT": 2038.0
+   }
+  },
+  "tsmom_long/breakeven_1r@0.0005": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 25.0,
+    "net": 3908.0,
+    "avg_win": 248.0,
+    "avg_loss": -65.1,
+    "expectancy_r": 0.132,
+    "profit_factor": 1.27,
+    "max_drawdown": 4431.0,
+    "avg_hold_days": 6.5,
+    "funding": -3270.0,
+    "fees": 845.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 40.0,
+    "net": 6772.0,
+    "avg_win": 223.8,
+    "avg_loss": -65.6,
+    "expectancy_r": 0.502,
+    "profit_factor": 2.27,
+    "max_drawdown": 2370.0,
+    "avg_hold_days": 6.5,
+    "funding": -645.0,
+    "fees": 482.0
+   },
+   "worst_trade": -203.0,
+   "years": {
+    "2021": -1640.0,
+    "2022": -1964.0,
+    "2023": 3769.0,
+    "2024": 3744.0,
+    "2025": 2580.0,
+    "2026": 4192.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 546.0,
+    "ETHUSDT": 3001.0,
+    "SOLUSDT": 1142.0,
+    "XRPUSDT": -780.0,
+    "LTCUSDT": 845.0,
+    "LINKUSDT": 2017.0
+   }
+  },
+  "tsmom_long/trail_3atr@0.0002": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 33.1,
+    "net": -2177.0,
+    "avg_win": 129.0,
+    "avg_loss": -74.8,
+    "expectancy_r": -0.074,
+    "profit_factor": 0.85,
+    "max_drawdown": 4775.0,
+    "avg_hold_days": 2.3,
+    "funding": -522.0,
+    "fees": 840.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 42.2,
+    "net": 3916.0,
+    "avg_win": 166.3,
+    "avg_loss": -71.3,
+    "expectancy_r": 0.29,
+    "profit_factor": 1.7,
+    "max_drawdown": 2089.0,
+    "avg_hold_days": 2.2,
+    "funding": -157.0,
+    "fees": 480.0
+   },
+   "worst_trade": -111.0,
+   "years": {
+    "2021": -802.0,
+    "2022": 105.0,
+    "2023": -1595.0,
+    "2024": 115.0,
+    "2025": 911.0,
+    "2026": 3005.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1314.0,
+    "ETHUSDT": 1175.0,
+    "SOLUSDT": 994.0,
+    "XRPUSDT": -59.0,
+    "LTCUSDT": 603.0,
+    "LINKUSDT": -110.0
+   }
+  },
+  "tsmom_long/trail_3atr@0.0005": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 31.8,
+    "net": -2635.0,
+    "avg_win": 132.8,
+    "avg_loss": -74.8,
+    "expectancy_r": -0.089,
+    "profit_factor": 0.83,
+    "max_drawdown": 5066.0,
+    "avg_hold_days": 2.3,
+    "funding": -522.0,
+    "fees": 840.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 40.7,
+    "net": 3654.0,
+    "avg_win": 170.3,
+    "avg_loss": -71.4,
+    "expectancy_r": 0.271,
+    "profit_factor": 1.64,
+    "max_drawdown": 2209.0,
+    "avg_hold_days": 2.2,
+    "funding": -157.0,
+    "fees": 480.0
+   },
+   "worst_trade": -114.0,
+   "years": {
+    "2021": -843.0,
+    "2022": 19.0,
+    "2023": -1775.0,
+    "2024": -37.0,
+    "2025": 794.0,
+    "2026": 2860.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 1247.0,
+    "ETHUSDT": 1134.0,
+    "SOLUSDT": 956.0,
+    "XRPUSDT": -114.0,
+    "LTCUSDT": 571.0,
+    "LINKUSDT": -140.0
+   }
+  },
+  "tsmom_long/trail_2atr@0.0002": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 41.2,
+    "net": -2363.0,
+    "avg_win": 93.6,
+    "avg_loss": -79.2,
+    "expectancy_r": -0.08,
+    "profit_factor": 0.83,
+    "max_drawdown": 3893.0,
+    "avg_hold_days": 1.8,
+    "funding": -390.0,
+    "fees": 840.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 47.4,
+    "net": 2058.0,
+    "avg_win": 112.9,
+    "avg_loss": -72.8,
+    "expectancy_r": 0.152,
+    "profit_factor": 1.4,
+    "max_drawdown": 1619.0,
+    "avg_hold_days": 1.8,
+    "funding": -111.0,
+    "fees": 479.0
+   },
+   "worst_trade": -111.0,
+   "years": {
+    "2021": -1061.0,
+    "2022": 292.0,
+    "2023": -2048.0,
+    "2024": 454.0,
+    "2025": 510.0,
+    "2026": 1548.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 21.0,
+    "ETHUSDT": 779.0,
+    "SOLUSDT": 62.0,
+    "XRPUSDT": -51.0,
+    "LTCUSDT": 1076.0,
+    "LINKUSDT": 172.0
+   }
+  },
+  "tsmom_long/trail_2atr@0.0005": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 39.9,
+    "net": -2821.0,
+    "avg_win": 95.1,
+    "avg_loss": -78.9,
+    "expectancy_r": -0.095,
+    "profit_factor": 0.8,
+    "max_drawdown": 4183.0,
+    "avg_hold_days": 1.8,
+    "funding": -390.0,
+    "fees": 840.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 45.9,
+    "net": 1796.0,
+    "avg_win": 114.5,
+    "avg_loss": -72.7,
+    "expectancy_r": 0.133,
+    "profit_factor": 1.34,
+    "max_drawdown": 1719.0,
+    "avg_hold_days": 1.8,
+    "funding": -111.0,
+    "fees": 479.0
+   },
+   "worst_trade": -114.0,
+   "years": {
+    "2021": -1102.0,
+    "2022": 207.0,
+    "2023": -2228.0,
+    "2024": 303.0,
+    "2025": 393.0,
+    "2026": 1403.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": -46.0,
+    "ETHUSDT": 739.0,
+    "SOLUSDT": 24.0,
+    "XRPUSDT": -107.0,
+    "LTCUSDT": 1044.0,
+    "LINKUSDT": 142.0
+   }
+  },
+  "tsmom_long/half_at_1r@0.0002": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 43.9,
+    "net": 755.0,
+    "avg_win": 111.7,
+    "avg_loss": -82.9,
+    "expectancy_r": 0.026,
+    "profit_factor": 1.05,
+    "max_drawdown": 3258.0,
+    "avg_hold_days": 6.6,
+    "funding": -1792.0,
+    "fees": 842.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 51.9,
+    "net": 3531.0,
+    "avg_win": 123.5,
+    "avg_loss": -78.7,
+    "expectancy_r": 0.262,
+    "profit_factor": 1.69,
+    "max_drawdown": 1637.0,
+    "avg_hold_days": 6.5,
+    "funding": -366.0,
+    "fees": 480.0
+   },
+   "worst_trade": -111.0,
+   "years": {
+    "2021": -1219.0,
+    "2022": -1095.0,
+    "2023": 975.0,
+    "2024": 2094.0,
+    "2025": 1632.0,
+    "2026": 1899.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 182.0,
+    "ETHUSDT": 1547.0,
+    "SOLUSDT": 314.0,
+    "XRPUSDT": -248.0,
+    "LTCUSDT": 699.0,
+    "LINKUSDT": 1037.0
+   }
+  },
+  "tsmom_long/half_at_1r@0.0005": {
+   "dev": {
+    "trades": 296,
+    "win_rate": 42.9,
+    "net": 313.0,
+    "avg_win": 112.7,
+    "avg_loss": -82.9,
+    "expectancy_r": 0.011,
+    "profit_factor": 1.02,
+    "max_drawdown": 3408.0,
+    "avg_hold_days": 6.5,
+    "funding": -1780.0,
+    "fees": 842.0
+   },
+   "holdout": {
+    "trades": 135,
+    "win_rate": 50.4,
+    "net": 3319.0,
+    "avg_win": 125.8,
+    "avg_loss": -78.2,
+    "expectancy_r": 0.246,
+    "profit_factor": 1.63,
+    "max_drawdown": 1741.0,
+    "avg_hold_days": 6.5,
+    "funding": -365.0,
+    "fees": 480.0
+   },
+   "worst_trade": -114.0,
+   "years": {
+    "2021": -1251.0,
+    "2022": -1162.0,
+    "2023": 832.0,
+    "2024": 1894.0,
+    "2025": 1539.0,
+    "2026": 1780.0
+   },
+   "holdout_by_symbol": {
+    "BTCUSDT": 128.0,
+    "ETHUSDT": 1514.0,
+    "SOLUSDT": 279.0,
+    "XRPUSDT": -290.0,
+    "LTCUSDT": 676.0,
+    "LINKUSDT": 1012.0
+   }
+  }
+ }
+}
