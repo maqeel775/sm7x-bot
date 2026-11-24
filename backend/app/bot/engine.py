@@ -555,6 +555,19 @@ class Engine:
             link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
             sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
                      bybit.format_step(stop_loss, rules["tick"]))
+            paper_entry = {}
+            if exit_policy and self.site() == "demo trading":
+                # Use only information known before submission; fill reconciliation revises exit levels.
+                try:
+                    plan = risk_exits.plan(signal.side, price, fee_rate, rules["tick"], exit_policy)
+                except ValueError:
+                    plan = None
+                if plan:
+                    paper_entry["paper_entry"] = {
+                        "decision_ms": self.now_ms(), "planned_loss": qty * plan["unit_risk"],
+                        "planned_lock": qty * price * exit_policy.get("trail_lock_percent", 0) / 100,
+                        "trail_enabled": plan["trail_enabled"],
+                    }
             entry_order = None
             if limit:
                 try:
@@ -588,7 +601,7 @@ class Engine:
             symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=position_margin,
             entry_price=price, take_profit=take_profit, stop_loss=stop_loss,
             status="pending" if limit else "open", order_id=order_id, order_link_id=link_id,
-            signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
+            signal={**signal.to_dict(), **paper_entry, "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
                     "tp_floor_pct": settings.bot_min_take_profit_percent, "taker_fee_rate": fee_rate, "risk": risk,
                     "instrument": {"tick": rules["tick"], "qty_step": rules["qty_step"]},
                     **({'exit_policy': exit_policy} if exit_policy else {}),
@@ -908,8 +921,12 @@ class Engine:
                     rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}
                     step = rules.get("qty_step") or 0.001
                     qty = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
-                    close_id = self.client.close_market(key, secret, trade.symbol, trade.side,
-                                                        bybit.format_step(qty, step), f"sm7x-c-{secrets.token_hex(8)}")
+                    close_args = (key, secret, trade.symbol, trade.side, bybit.format_step(qty, step),
+                                  f"sm7x-c-{secrets.token_hex(8)}")
+                    if self.venue_name == "BingX" and reason == "trailing_stop":
+                        close_id = self.close_with_quote(db, trade, position["mark_price"], close_args)
+                    else:
+                        close_id = self.client.close_market(*close_args)
                     if self.venue_name != "Bybit":
                         trade.signal = {**trade.signal, "close_order_id": close_id}
                     trade.status, trade.exit_reason = "closing", reason
@@ -929,6 +946,25 @@ class Engine:
                                 self.step_take_profit(db, bot, key, secret, trade, position, rules)
                 continue
             self.finish(db, bot, trade, key, secret)
+
+    def close_with_quote(self, db, trade, mark, close_args):
+        # Sample depth concurrently so an unavailable quote cannot delay sending the exit.
+        trigger = trade.signal["trailing"]["trigger"]
+        sample = {"decision_ms": self.now_ms(), "mark": mark, "trigger": trigger}
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            quote = pool.submit(self.client.entry_quote, trade.symbol)
+            sample["submit_ms"] = self.now_ms()
+            order_id = self.client.close_market(*close_args)
+            sample["ack_ms"] = self.now_ms()
+            trade.status, trade.exit_reason = "closing", "trailing_stop"
+            trade.signal = {**trade.signal, "close_order_id": order_id, "exit_observation": dict(sample)}
+            db.commit()
+            try:
+                sample["book"] = quote.result()
+            except Exception:
+                log.warning("Exit book snapshot unavailable for %s", trade.symbol)
+        trade.signal = {**trade.signal, "exit_observation": sample}
+        return order_id
 
     @staticmethod
     def worker_trail(trade, mark):
