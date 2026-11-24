@@ -116,6 +116,12 @@ logged once as `hold_extended`; its TP / trailing stop decide the exit. Losing,
 fee-negative or fee-unknown positions are still closed at the limit. Set it to
 false to restore the strict two-hour close.
 
+`BOT_REJECT_COOLDOWN_MINUTES=60` (default) pauses a symbol for one account after
+the exchange rejects its entry order, so the same refused order is not repeated
+every scan. Network failures are not paused. 0 retries on every signal. BingX and
+WEEX rejections now include the exchange's own reason, with links and long
+key-like tokens removed.
+
 `BOT_MAX_STOP_PERCENT=2.5` (default, every policy) skips a signal before any
 order or leverage change when its stop would be more than that percent from the
 entry, e.g. a structural stop behind a thin-market wick. 0 turns it off.

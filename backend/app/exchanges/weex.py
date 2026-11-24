@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from app.config import settings
 from app.exchanges.base import ExchangeError, KeyInfo
-from app.exchanges.demo import DemoPerpetual, accepted, permission, interval_name, order_state, quotes, request_json
+from app.exchanges.demo import DemoPerpetual, accepted, permission, interval_name, order_state, quotes, request_json, safe_reason
 
 
 class Weex(DemoPerpetual):
@@ -33,7 +33,9 @@ class Weex(DemoPerpetual):
         result = request_json(self.NAME, self.host + path, method, headers, body)
         if isinstance(result, dict) and (result.get("success") is False or
                 str(result.get("code", "0")) not in ("00000", "0", "200", "200000")):
-            raise ExchangeError(f"WEEX rejected the request ({result.get('errorCode') or result.get('code')}).")
+            reason = safe_reason(result.get("msg") or result.get("message"))
+            detail = f": {reason}" if reason else ""
+            raise ExchangeError(f"WEEX rejected the request ({result.get('errorCode') or result.get('code')}){detail}.")
         return result
 
     def check_key(self, key, secret):

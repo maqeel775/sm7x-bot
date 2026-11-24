@@ -88,6 +88,9 @@ class Engine:
         # Pairs Bybit will not let this account trade (for example stock contracts that
         # need a signed agreement). Left out of scans until the worker restarts.
         self.blocked: set[str] = set()
+        # (user, symbol) -> time (ms) until which a symbol is not retried for that account,
+        # after the exchange rejected its entry order. Cleared when the worker restarts.
+        self.rejected_until: dict[tuple[int, str], int] = {}
         # 1-hour candles change once an hour, so they are kept per pair until a new hour closes.
         self.hourly: dict[str, tuple[int, list[Candle]]] = {}
 
@@ -379,6 +382,13 @@ class Engine:
                 entry_decision(db, bot.user_id, "signal_skipped", "symbol_reserved",
                                f"{signal.symbol}: position or pending entry already exists.", signal.to_dict())
                 continue
+            retry_at = self.rejected_until.get((bot.user_id, signal.symbol), 0)
+            if retry_at > self.now_ms():
+                entry_decision(db, bot.user_id, "signal_skipped", "recently_rejected",
+                               f"{signal.symbol}: the exchange rejected the last entry; retrying after "
+                               f"{datetime.fromtimestamp(retry_at / 1000, timezone.utc):%H:%M} UTC.", signal.to_dict(),
+                               retry_at_ms=retry_at)
+                continue
             if available <= 0:
                 entry_decision(db, bot.user_id, "signal_skipped", "no_available_margin",
                                f"{signal.symbol}: available margin exhausted.", signal.to_dict(),
@@ -390,6 +400,11 @@ class Engine:
                 entry_decision(db, bot.user_id, "order_failed", "exchange_error",
                                f"{signal.symbol}: {error.message}", signal.to_dict(), level="error",
                                exchange_code=error.code, exchange_message=error.message)
+                if error.status == 400 and settings.bot_reject_cooldown_minutes > 0:
+                    # The exchange refused this order (not a network fault). Repeating the same
+                    # order every scan only repeats the error, so pause the symbol for this account.
+                    self.rejected_until[(bot.user_id, signal.symbol)] = (
+                        self.now_ms() + settings.bot_reject_cooldown_minutes * 60_000)
                 if "agreement" in error.message.lower():
                     # Stock and other special contracts need a signed agreement; never retry them.
                     self.blocked.add(signal.symbol)

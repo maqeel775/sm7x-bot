@@ -1,6 +1,7 @@
 """Common behaviour for the WEEX simulation and BingX VST perpetual clients."""
 import json
 import math
+import re
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +25,17 @@ def request_json(name, url, method="GET", headers=None, body=None):
         raise ExchangeError(f"{name} rejected the request (HTTP {exc.code}).", 502, exc.code) from None
     except (OSError, ValueError) as exc:
         raise ExchangeError(f"{name} did not return a valid response.", 502) from None
+
+
+def safe_reason(text) -> str:
+    """The exchange's own explanation, shortened and with anything that could be
+    credential material (links, long tokens such as keys or signatures) removed."""
+    if not isinstance(text, str):
+        return ""
+    text = " ".join(text.split())[:160]
+    text = re.sub(r"https?://\S+", "[link]", text)
+    text = re.sub(r"[A-Za-z0-9+/=_-]{20,}", "[hidden]", text)
+    return text.strip(" .")
 
 
 def flag(value):

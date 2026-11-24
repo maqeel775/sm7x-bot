@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from app.config import settings
 from app.exchanges.base import ExchangeError, KeyInfo
-from app.exchanges.demo import DemoPerpetual, accepted, flag, permission, interval_name, order_state, quotes, request_json
+from app.exchanges.demo import DemoPerpetual, accepted, flag, permission, interval_name, order_state, quotes, request_json, safe_reason
 
 PERMISSIONS_PATH = "v1/account/apiPermissions"
 
@@ -44,7 +44,9 @@ class BingX(DemoPerpetual):
         if not code.isascii() or not code.isdecimal() or len(code) > 10:
             raise ExchangeError("BingX returned an unrecognized response. Please retry.", 502)
         if code != "0":
-            raise ExchangeError(f"BingX rejected the request (code {code}).", code=int(code))
+            reason = safe_reason(result.get("msg"))
+            detail = f": {reason}" if reason else ""
+            raise ExchangeError(f"BingX rejected the request (code {code}){detail}.", code=int(code))
         if "data" not in result:
             raise ExchangeError("BingX returned an incomplete response.", 502)
         return result["data"]

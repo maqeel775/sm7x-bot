@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     bot_risk_slippage_percent: float = Field(default=0.15, ge=0, lt=100)
     bot_leverage: int = 5
     bot_max_hold_minutes: int = Field(default=120, ge=0)  # 0 disables the time limit
+    # Minutes a symbol is skipped for an account after the exchange rejects its entry order.
+    bot_reject_cooldown_minutes: int = Field(default=60, ge=0)  # 0 retries on every signal
     bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
     bot_trailing_profit: bool = True  # allow gains past the net-profit milestone
     # Experimental policies apply to new testnet / demo-trading positions; saved per trade.
