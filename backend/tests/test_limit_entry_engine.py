@@ -92,6 +92,24 @@ class LimitEntryEngineTests(unittest.TestCase):
         self.client.set_trailing_stop.assert_not_called()
         self.assertEqual(trade.signal['entry_order']['expires_at'], (NOW + timedelta(minutes=3)).isoformat())
 
+    def test_bingx_caps_both_sides_and_uses_resting_prices(self):
+        self.engine.venue_name = "BingX"
+        self.client.leverage_limit.return_value = 5
+        self.client.entry_capacity.return_value = (10, 100)
+        self.client.entry_quote.return_value = dict(bid=99.9, ask=100.1, exchange_ms=self.engine.now_ms())
+        for side, price in (("Buy", "99.90"), ("Sell", "100.10")):
+            trade = self.place(side)
+            self.assertEqual(self.client.open_limit.call_args.args[5], price)
+            self.assertLessEqual(trade.qty * trade.entry_price, 100)
+            self.assertGreater(trade.qty * trade.entry_price, 99)
+        self.client.open_limit.side_effect = ExchangeError("Would take liquidity", code=101215)
+        self.assertIsNone(self.place())
+        self.client.open_market.assert_not_called()
+        self.client.entry_quote.return_value["exchange_ms"] -= 10000
+        self.client.open_limit.reset_mock()
+        self.assertIsNone(self.place())
+        self.client.open_limit.assert_not_called()
+
     def test_quote_observes_without_repricing_or_blocking(self):
         trade = self.place()
         self.assertEqual(trade.signal['entry_order']['quote']['bid'], 99.9)

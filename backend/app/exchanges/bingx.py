@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import math
 import time
 from datetime import datetime
 from urllib.parse import urlencode
@@ -85,6 +86,21 @@ class BingX(DemoPerpetual):
         r = self.call("swap/v2/trade/leverage", dict(symbol=contract(symbol)), auth=(key, secret))
         return int(r["maxLongLeverage" if side == "Buy" else "maxShortLeverage"])
 
+    def entry_capacity(self, key, secret, symbol, side, leverage):
+        # Query after setting leverage: these limits apply to the current account,
+        # side and leverage, including capacity already used by other orders.
+        row = self.call("swap/v2/trade/leverage", dict(symbol=contract(symbol)), auth=(key, secret))
+        direction = "Long" if side == "Buy" else "Short"
+        try:
+            actual = float(row[direction.lower() + "Leverage"])
+            values = [float(row[field]) for field in
+                      (f"available{direction}Vol", f"available{direction}Val", f"maxPosition{direction}Val")]
+        except (TypeError, KeyError, ValueError):
+            raise ExchangeError("BingX position limits unavailable.", 502) from None
+        if actual != leverage or not all(math.isfinite(x) and x >= 0 for x in values):
+            raise ExchangeError("BingX has not confirmed limits for the selected leverage.", 502)
+        return values[0], min(values[1:])
+
     def tickers(self):
         return self.call("swap/v2/quote/ticker")
 
@@ -96,11 +112,15 @@ class BingX(DemoPerpetual):
         return quotes(spot["data"]), quotes(self.tickers())
 
     def entry_quote(self, symbol):
-        r = self.call("swap/v2/quote/ticker", dict(symbol=contract(symbol)))
-        if symbol not in quotes([r]):
-            raise ExchangeError("BingX order book is unavailable or stale.")
-        return dict(bid=float(r["bidPrice"]), ask=float(r["askPrice"]), exchange_ms=int(r["closeTime"]),
-                    received_ms=time.time_ns()//1_000_000)
+        book = self.call("swap/v2/quote/depth", dict(symbol=contract(symbol), limit=5))
+        try:
+            bid, ask = float(book["bids"][0][0]), float(book["asks"][0][0])
+            stamp = int(book["T"])
+        except (KeyError, IndexError, ValueError, TypeError):
+            raise ExchangeError("BingX order book is unavailable.", 502) from None
+        if not (0 < bid < ask and math.isfinite(ask)):
+            raise ExchangeError("BingX order book has invalid prices.", 502)
+        return dict(bid=bid, ask=ask, exchange_ms=stamp, received_ms=time.time_ns()//1_000_000)
 
     def bars(self, symbol, interval, limit, end):
         params = dict(symbol=contract(symbol), interval=interval_name(interval), limit=limit)

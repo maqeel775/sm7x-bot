@@ -26,6 +26,20 @@ from app.schemas.exchange import ExchangeConnectRequest
 
 
 class SignedDemoTests(unittest.TestCase):
+    def test_bingx_uses_remaining_capacity_for_selected_side_and_leverage(self):
+        client = BingX()
+        row = dict(shortLeverage=15, maxPositionShortVal="5000", availableShortVal="4999.99",
+                   availableShortVol="100", longLeverage=10, maxPositionLongVal=9000,
+                   availableLongVal=9500, availableLongVol=120)
+        with patch.object(client, "call", return_value=row):
+            self.assertEqual(client.entry_capacity("", "", "LABUSDT", "Sell", 15), (100, 4999.99))
+            self.assertEqual(client.entry_capacity("", "", "LABUSDT", "Buy", 10), (120, 9000))
+            with self.assertRaises(ExchangeError):
+                client.entry_capacity("", "", "LABUSDT", "Buy", 15)
+            del row["availableShortVol"]
+            with self.assertRaises(ExchangeError):
+                client.entry_capacity("", "", "LABUSDT", "Sell", 15)
+
     @patch("app.exchanges.bingx.request_json")
     def test_bingx_connect_checks_numeric_permissions_then_vst_balance(self, transport):
         permissions = {"permissions": [2, "3"], "note": "demo", "ipAddresses": []}

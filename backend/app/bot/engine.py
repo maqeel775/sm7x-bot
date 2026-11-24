@@ -515,25 +515,42 @@ class Engine:
         max_notional = margin / (1 / leverage + fee_rate)
         sizing_risk = (strategy.stop_loss_cost(signal.price, sizing_stop, fee_rate,
                         settings.bot_risk_slippage_percent) if sizing_stop is not None else unit_risk)
-        max_qty = min(max_notional / signal.price, rules["max_market_qty"])
+        price = signal.price
+        limit = settings.bot_entry_order == "limit"
+        quote = None
+        capacity_qty = rules["max_market_qty"]
+        if self.venue_name == "BingX":
+            self.client.prepare_leverage(key, secret, signal.symbol, leverage, signal.side)
+            available_qty, available_value = self.client.entry_capacity(key, secret, signal.symbol, signal.side, leverage)
+            capacity_qty = min(capacity_qty, available_qty)
+            max_notional = min(max_notional, available_value)
+            if limit:
+                quote = self.client.entry_quote(signal.symbol)
+                buy = signal.side == "Buy"
+                if quote["bid"] >= quote["ask"] or not -3000 <= self.now_ms() - quote["exchange_ms"] <= 5000:
+                    skip("unusable_entry_quote", "no fresh two-sided entry quote")
+                    return None
+                price = (bybit.floor_to_step(min(price, quote["bid"]), rules["tick"]) if buy else
+                         bybit.ceil_to_step(max(price, quote["ask"]), rules["tick"]))
+                if not min(stop_loss, take_profit) < price < max(stop_loss, take_profit):
+                    skip("entry_outside_exits", "fresh maker price outside the planned exits", price=price)
+                    return None
+        max_qty = min(max_notional / max(price, signal.price), capacity_qty)
         if settings.bot_sizing_mode == "risk":
             max_qty = min(max_qty, risk_budget / sizing_risk)
         qty = bybit.floor_to_step(max_qty, rules["qty_step"])
-        if qty <= 0 or qty < rules["min_qty"] or qty * signal.price < rules["min_notional"]:
-            skip("below_order_minimum", "risk-sized quantity is below Bybit's minimum order.",
+        if qty <= 0 or qty < rules["min_qty"] or qty * price < rules["min_notional"]:
+            skip("below_order_minimum", "quantity is below the exchange minimum.",
                  qty=qty, min_qty=rules["min_qty"], qty_step=rules["qty_step"],
-                 notional=qty * signal.price, min_notional=rules["min_notional"], leverage=leverage)
+                 notional=qty * price, min_notional=rules["min_notional"], leverage=leverage)
             return None
-        position_margin = qty * signal.price / leverage
+        position_margin = qty * price / leverage
         risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                 "slippage_percent": settings.bot_risk_slippage_percent}
-        limit = settings.bot_entry_order == "limit"
         if limit and self.site() == "main site":
             raise ExchangeError("Limit entries are experimental: testnet or demo trading only.")
         try:
-            if self.venue_name == "BingX":
-                self.client.prepare_leverage(key, secret, signal.symbol, leverage, signal.side)
-            else:
+            if self.venue_name != "BingX":
                 self.client.set_leverage(key, secret, signal.symbol, leverage)
             link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
             sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
@@ -541,19 +558,23 @@ class Engine:
             entry_order = None
             if limit:
                 try:
-                    quote = self.client.entry_quote(signal.symbol)
+                    if quote is None:
+                        quote = self.client.entry_quote(signal.symbol)
                 except ExchangeError as error:
                     if self.venue_name != "Bybit":
                         raise
                     quote = {"error": error.message}
                 order_id = self.client.open_limit(key, secret, signal.symbol, signal.side, sizes[0],
-                                                  bybit.format_step(signal.price, rules["tick"]), sizes[1], sizes[2], link_id)
+                                                  bybit.format_step(price, rules["tick"]), sizes[1], sizes[2], link_id)
                 wait = max(1, settings.bot_candle_minutes)
-                entry_order = {"quote": quote, "type": "limit", "time_in_force": "PostOnly", "price": signal.price,
+                entry_order = {"quote": quote, "type": "limit", "time_in_force": "PostOnly", "price": price,
                                "expires_at": (self.now() + timedelta(minutes=wait)).isoformat()}
             else:
                 order_id = self.client.open_market(key, secret, signal.symbol, signal.side, *sizes, link_id)
         except ExchangeError as error:
+            if self.venue_name == "BingX" and limit and error.code == 101215:
+                skip("post_only_would_cross", "quote moved before maker entry was accepted", price=price, quote=quote)
+                return None
             # Bybit can reject this order size with a lower account risk-tier ceiling.
             hint = re.search(r"leverage to (\d+(?:\.\d+)?) or below", error.message, re.I)
             if error.code != 110090 or leverage_limit is not None or not hint:
@@ -565,7 +586,7 @@ class Engine:
         trade = BotTrade(
             user_id=bot.user_id, exchange_name=connection.exchange_name, network=self.site(),
             symbol=signal.symbol, side=signal.side, qty=qty, leverage=leverage, margin=position_margin,
-            entry_price=signal.price, take_profit=take_profit, stop_loss=stop_loss,
+            entry_price=price, take_profit=take_profit, stop_loss=stop_loss,
             status="pending" if limit else "open", order_id=order_id, order_link_id=link_id,
             signal={**signal.to_dict(), "tp_atr_distance": signal.atr * settings.bot_take_profit_atr,
                     "tp_floor_pct": settings.bot_min_take_profit_percent, "taker_fee_rate": fee_rate, "risk": risk,
@@ -577,7 +598,7 @@ class Engine:
         db.commit()  # Keep the accepted order recoverable if a later exchange read fails.
         if limit:
             record(db, bot.user_id, "order_placed",
-                   f"Limit {'long' if signal.side == 'Buy' else 'short'} {signal.symbol} at {signal.price:g}, "
+                   f"Limit {'long' if signal.side == 'Buy' else 'short'} {signal.symbol} at {price:g}, "
                    f"waiting up to {max(1, settings.bot_candle_minutes)} min for a fill.",
                    trade_id=trade.id, order_id=order_id, qty=qty, signal=signal.to_dict(), quote=quote)
             return trade
