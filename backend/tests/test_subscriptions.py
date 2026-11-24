@@ -44,11 +44,31 @@ class SubscriptionTests(unittest.TestCase):
                          [("week", True), ("two_weeks", False), ("month", False)])
         self.assertIsNone(data["subscription"])
 
-    def test_subscribing_to_a_week_is_active_for_seven_days(self):
+    def test_subscribing_to_a_week_ends_at_utc_midnight_after_seven_days(self):
         data = subscribe(SubscribeRequest(plan="week"), self.user, self.db)["subscription"]
         self.assertTrue(data["active"])
         self.assertEqual(data["name"], "1 week")
-        self.assertAlmostEqual((data["expires_at"] - data["started_at"]).total_seconds(), 7 * 86400, delta=1)
+        end = data["expires_at"].astimezone(timezone.utc)
+        self.assertEqual((end.hour, end.minute, end.second, end.microsecond), (0, 0, 0, 0))
+        length = end - data["started_at"]
+        self.assertGreaterEqual(length, timedelta(days=7))
+        self.assertLess(length, timedelta(days=8))
+
+    def test_plan_end_is_the_first_utc_midnight_on_or_after_the_full_length(self):
+        utc = timezone.utc
+        self.assertEqual(subscriptions.plan_end(datetime(2026, 11, 24, 16, 57, tzinfo=utc), 7),
+                         datetime(2026, 12, 2, tzinfo=utc))
+        self.assertEqual(subscriptions.plan_end(datetime(2026, 11, 24, 0, 0, tzinfo=utc), 7),
+                         datetime(2026, 12, 1, tzinfo=utc))
+        # 23:59 in Pakistan (UTC+5) is 18:59 UTC the same day.
+        pkt = timezone(timedelta(hours=5))
+        self.assertEqual(subscriptions.plan_end(datetime(2026, 11, 24, 23, 59, tzinfo=pkt), 7),
+                         datetime(2026, 12, 2, tzinfo=utc))
+
+    def test_plan_list_shows_the_exact_end_before_subscribing(self):
+        now = datetime(2026, 11, 24, 16, 57, tzinfo=timezone.utc)
+        ends = {p["id"]: p["ends_at"] for p in subscriptions.plan_list(now)}
+        self.assertEqual(ends["week"], datetime(2026, 12, 2, tzinfo=timezone.utc))
 
     def test_coming_soon_and_unknown_plans_are_refused(self):
         for plan, text in (("two_weeks", "2 weeks plan is coming soon"), ("month", "1 month plan is coming soon"),
@@ -98,7 +118,9 @@ class SubscriptionTests(unittest.TestCase):
         self.db.commit()
         self.assertEqual(subscriptions.grant_existing(self.db, now=self.now), 1)
         self.db.commit()
-        self.assertTrue(subscriptions.is_active(subscriptions.current(self.db, 1)))
+        granted = subscriptions.current(self.db, 1)
+        self.assertTrue(subscriptions.is_active(granted))
+        self.assertEqual(subscriptions.aware(granted.expires_at), subscriptions.plan_end(self.now, 7))
         # An expired user keeps the expired plan; user 3 has no exchange and gets nothing.
         self.assertFalse(subscriptions.is_active(subscriptions.current(self.db, 2)))
         self.assertIsNone(subscriptions.current(self.db, 3))

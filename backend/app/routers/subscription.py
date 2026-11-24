@@ -1,6 +1,6 @@
 """Subscription routes: see the plans and the current plan, and subscribe."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -21,7 +21,7 @@ class SubscribeRequest(BaseModel):
 
 @router.get("")
 def get_subscription(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return {"plans": subscriptions.PLANS,
+    return {"plans": subscriptions.plan_list(),
             "subscription": subscriptions.describe(subscriptions.current(db, user.id))}
 
 
@@ -44,7 +44,7 @@ def subscribe(data: SubscribeRequest, user: User = Depends(get_current_user), db
         subscription = Subscription(user_id=user.id)
         db.add(subscription)
     subscription.plan, subscription.started_at = plan["id"], now
-    subscription.expires_at = now + timedelta(days=plan["days"])
+    subscription.expires_at = subscriptions.plan_end(now, plan["days"])
     db.commit()
     db.refresh(subscription)
-    return {"plans": subscriptions.PLANS, "subscription": subscriptions.describe(subscription, now)}
+    return {"plans": subscriptions.plan_list(now), "subscription": subscriptions.describe(subscription, now)}

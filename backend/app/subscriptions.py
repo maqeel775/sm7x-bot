@@ -22,6 +22,24 @@ NO_PLAN = "Choose a plan on the Exchanges page before connecting an exchange."
 PLAN_ENDED = "Your plan has ended. Choose a plan on the Exchanges page to start the bot again."
 
 
+def plan_end(start: datetime, days: int) -> datetime:
+    """Plans end exactly at 00:00 UTC, when the UTC date changes.
+
+    The end is the first 00:00 UTC at or after start + days, so a plan always
+    lasts at least its full length: a 1-week plan bought on 24 Nov at 16:57 UTC
+    ends on 2 Dec at 00:00 UTC.
+    """
+    end = aware(start).astimezone(timezone.utc) + timedelta(days=days)
+    midnight = end.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight if midnight == end else midnight + timedelta(days=1)
+
+
+def plan_list(now: datetime | None = None) -> list[dict]:
+    """The plans, each with the exact end it would have if bought now."""
+    now = now or datetime.now(timezone.utc)
+    return [{**plan, "ends_at": plan_end(now, plan["days"])} for plan in PLANS]
+
+
 def aware(moment: datetime) -> datetime:
     """Treat stored times without a zone as UTC."""
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
@@ -68,6 +86,6 @@ def grant_existing(db, days: int = 7, now: datetime | None = None) -> int:
     ).scalars().all()
     if user_ids:
         db.execute(insert(Subscription), [
-            {"user_id": uid, "plan": "week", "started_at": now, "expires_at": now + timedelta(days=days)}
+            {"user_id": uid, "plan": "week", "started_at": now, "expires_at": plan_end(now, days)}
             for uid in user_ids])
     return len(user_ids)

@@ -117,7 +117,9 @@ fee-negative or fee-unknown positions are still closed at the limit. Set it to
 false to restore the strict two-hour close.
 
 Plans: a user subscribes on the Exchanges page before connecting an exchange.
-The 1-week plan is free for now; 2 weeks and 1 month show as coming soon. Starting
+The 1-week plan is free for now; 2 weeks and 1 month show as coming soon. Plans end
+at 00:00 UTC: the first UTC midnight at or after the full length (a week bought on
+24 Nov at 16:57 UTC ends 2 Dec 00:00 UTC), shown before subscribing. Starting
 the bot also needs an active plan. When a plan ends the worker stops that user's
 bot and closes its open positions, records `plan_expired` and sends a Telegram
 alert. Plans live in `sm7x_demo.subscriptions` (created by `demo_schema.py`).

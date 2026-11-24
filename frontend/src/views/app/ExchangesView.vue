@@ -31,7 +31,7 @@ async function choosePlan(item) {
   planMessage.text = ''
   try {
     const active = await trading.subscribe(item.id)
-    planMessage.text = `${active.name} plan active until ${formatDateTime(active.expires_at)}. Now connect your exchange.`
+    planMessage.text = `${active.name} plan active until ${formatUtc(active.expires_at)}. Now connect your exchange.`
     planMessage.ok = true
   } catch (error) {
     planMessage.text = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
@@ -41,13 +41,29 @@ async function choosePlan(item) {
   }
 }
 
-function formatDateTime(value) {
-  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+// Plans end at 00:00 UTC, when the UTC date changes, so ends are shown in UTC
+// (the bot's day) with the same moment in the viewer's own time beside it.
+function formatUtc(value) {
+  const text = new Date(value).toLocaleString('en-GB', {
+    timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+  return `${text} UTC`
+}
+
+function formatLocal(value) {
+  return new Date(value).toLocaleString(undefined, {
+    weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+  })
 }
 
 function daysLeft(value) {
-  const days = Math.ceil((new Date(value) - Date.now()) / 86_400_000)
-  return days <= 1 ? 'Ends within a day' : `${days} days left`
+  const ms = new Date(value) - Date.now()
+  if (ms <= 0) return 'ended'
+  const days = Math.floor(ms / 86_400_000)
+  const hours = Math.floor((ms % 86_400_000) / 3_600_000)
+  if (!days) return hours ? `${hours} h left` : 'less than an hour left'
+  return `${days} day${days === 1 ? '' : 's'} ${hours} h left`
 }
 
 const preselected = trading.supported.includes(route.query.exchange) ? route.query.exchange : trading.supported[0]
@@ -187,10 +203,11 @@ const checklist = [
         </span>
         <div class="min-w-0 flex-1">
           <p class="text-base font-extrabold">{{ plan.name }} plan · active</p>
-          <p class="mt-1 text-xs text-sm-muted">
-            Until {{ formatDateTime(plan.expires_at) }} · {{ daysLeft(plan.expires_at) }}.
-            When it ends the bot stops and closes its open positions.
+          <p class="mt-1 text-sm text-gray-300">
+            Ends <span class="font-bold text-white">{{ formatUtc(plan.expires_at) }}</span>
+            <span class="text-sm-muted"> · {{ formatLocal(plan.expires_at) }} your time · {{ daysLeft(plan.expires_at) }}</span>
           </p>
+          <p class="mt-1 text-xs text-sm-muted">At that moment the bot stops and closes all open positions.</p>
         </div>
         <p class="text-xs text-sm-muted">2-week and 1-month plans are coming soon.</p>
       </div>
@@ -198,7 +215,7 @@ const checklist = [
       <!-- No plan yet, or the plan ended -->
       <div v-else class="p-6 space-y-5">
         <p v-if="planEnded" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-amber-900/20 text-amber-200 border-amber-800/50">
-          Your {{ plan.name }} plan ended on {{ formatDateTime(plan.expires_at) }}. The bot was stopped. Choose a plan to trade again.
+          Your {{ plan.name }} plan ended on {{ formatUtc(plan.expires_at) }}. The bot was stopped and its positions closed. Choose a plan to trade again.
         </p>
         <div class="grid sm:grid-cols-3 gap-3">
           <div
@@ -220,6 +237,14 @@ const checklist = [
               {{ item.available ? item.price : '—' }}
             </p>
             <p class="mt-1 text-xs text-sm-muted">{{ item.days }} days of automated trading</p>
+            <div v-if="item.available && item.ends_at" class="mt-3 pt-3 border-t border-sm-teal/20">
+              <p class="text-xs text-sm-muted">If you subscribe now, it ends</p>
+              <p class="mt-0.5 text-sm font-bold text-white">{{ formatUtc(item.ends_at) }}</p>
+              <p class="mt-0.5 text-xs text-sm-muted">{{ formatLocal(item.ends_at) }} your time</p>
+              <p class="mt-2 text-xs text-sm-muted leading-relaxed">
+                Plans end at 00:00 UTC. The bot then stops and closes all open positions.
+              </p>
+            </div>
             <button
               type="button"
               :disabled="!item.available || Boolean(subscribing)"
