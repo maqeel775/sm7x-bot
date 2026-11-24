@@ -525,14 +525,20 @@ class Engine:
             available_qty, available_value = self.client.entry_capacity(key, secret, signal.symbol, signal.side, leverage)
             capacity_qty = min(capacity_qty, available_qty)
             max_notional = min(max_notional, available_value)
-            if self.site() == "demo trading" and exit_policy:
+            if self.site() == "demo trading":
+                if not exit_policy:
+                    skip("missing_exit_policy", "no trailing exit plan for depth check")
+                    return None
                 try:
                     snapshot = self.client.entry_quote(signal.symbol, with_depth=True)
                     if -3000 <= self.now_ms() - snapshot["exchange_ms"] <= 5000:
                         quote = dict(snapshot)
                         depth = quote.pop("depth", None)
                 except ExchangeError:
-                    pass  # The optional paper snapshot cannot veto a baseline entry.
+                    pass
+                if quote is None or not depth:
+                    skip("unusable_exit_depth", "fresh exit depth unavailable")
+                    return None
             if limit:
                 if quote is None:
                     quote = self.client.entry_quote(signal.symbol)
@@ -561,26 +567,21 @@ class Engine:
                  qty=qty, min_qty=rules["min_qty"], qty_step=rules["qty_step"],
                  notional=qty * price, min_notional=rules["min_notional"], leverage=leverage)
             return None
-        position_margin = qty * price / leverage
-        risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
-                "slippage_percent": settings.bot_risk_slippage_percent}
-        if bingx_demo_risk:
-            risk.update(sizing_version="bingx_half_budget_v1", planned_qty=qty,
-                        planned_stop=stop_loss, planned_loss_usdt=qty * unit_risk)
         if limit and self.site() == "main site":
             raise ExchangeError("Limit entries are experimental: testnet or demo trading only.")
         try:
             if self.venue_name != "BingX":
                 self.client.set_leverage(key, secret, signal.symbol, leverage)
             link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
-            sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
-                     bybit.format_step(stop_loss, rules["tick"]))
             paper_entry = {}
             if exit_policy and self.site() == "demo trading":
                 # Use only information known before submission; fill reconciliation revises exit levels.
                 try:
                     plan = risk_exits.plan(signal.side, price, fee_rate, rules["tick"], exit_policy)
                 except ValueError:
+                    if self.venue_name == "BingX":
+                        skip("invalid_trailing_plan", "cannot evaluate trailing exit")
+                        return None
                     plan = None
                 if plan:
                     paper_entry["paper_entry"] = {
@@ -591,7 +592,24 @@ class Engine:
                     if self.venue_name == "BingX":
                         paper = paper_entry["paper_entry"]
                         paper["exit_depth"] = exit_depth.decision(
-                            signal.side, price, qty, fee_rate, rules, exit_policy, paper, quote, depth)
+                            signal.side, price, qty, fee_rate, rules, exit_policy, paper, quote, depth, enforce=True)
+                        evaluation = paper["exit_depth"]
+                        if evaluation["action"] not in ("keep", "reduce"):
+                            skip("exit_depth_gate", "projected trailing exit failed the liquidity or reward check",
+                                 evaluation=evaluation)
+                            return None
+                        if evaluation["action"] == "reduce":
+                            qty = evaluation["paper_qty"]
+                            paper.update(planned_loss=qty * plan["unit_risk"],
+                                         **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan))
+            position_margin = qty * price / leverage
+            risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
+                    "slippage_percent": settings.bot_risk_slippage_percent}
+            if bingx_demo_risk:
+                risk.update(sizing_version="bingx_half_budget_v1", planned_qty=qty,
+                            planned_stop=stop_loss, planned_loss_usdt=qty * unit_risk)
+            sizes = (bybit.format_step(qty, rules["qty_step"]), bybit.format_step(take_profit, rules["tick"]),
+                     bybit.format_step(stop_loss, rules["tick"]))
             entry_order = None
             if limit:
                 try:

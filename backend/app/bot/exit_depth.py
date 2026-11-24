@@ -1,7 +1,10 @@
-"""Pre-entry BingX Demo paper decision using executable exit-side liquidity."""
+"""Pre-entry BingX Demo decision using executable exit-side liquidity."""
 from math import isfinite
 
 from app.exchanges.bybit import floor_to_step
+
+
+MIN_TRAIL_REWARD_RISK = .03
 
 
 def estimate(levels, qty, sign, mark, entry, trigger, fee, policy):
@@ -35,8 +38,12 @@ def estimate(levels, qty, sign, mark, entry, trigger, fee, policy):
                 reason="positive_net" if net > 0 else "nonpositive_net")
 
 
-def decision(side, entry, qty, fee, rules, policy, paper, quote, depth):
+def decision(side, entry, qty, fee, rules, policy, paper, quote, depth, *, enforce=False):
     record = dict(version=1, action="unknown", full_qty=qty)
+    if enforce:
+        record.update(version=2, enforced=True, min_reward_risk=MIN_TRAIL_REWARD_RISK)
+        if not isfinite(paper["planned_loss"]) or paper["planned_loss"] <= 0:
+            return {**record, "reason": "invalid_planned_loss"}
     if not paper["trail_enabled"]:
         return {**record, "action": "skip", "reason": "trail_disabled"}
     if not depth or not quote:
@@ -63,6 +70,14 @@ def decision(side, entry, qty, fee, rules, policy, paper, quote, depth):
                 record[label] = estimate(levels, size, sign, mark["price"], entry, paper["first_trigger"], fee, policy)
     except (KeyError, TypeError, ValueError, IndexError, OverflowError):
         return {**record, "reason": "invalid_book"}
+    if enforce:
+        for label in ("full", "half"):
+            estimate_result = record[label]
+            planned_loss = paper["planned_loss"] * estimate_result["qty"] / qty
+            estimate_result.update(planned_loss=planned_loss, required_net=planned_loss * MIN_TRAIL_REWARD_RISK)
+            if (estimate_result["reason"] == "positive_net"
+                    and estimate_result["projected_net"] < estimate_result["required_net"]):
+                estimate_result["reason"] = "insufficient_reward_for_risk"
     for label, action in (("full", "keep"), ("half", "reduce")):
         if record[label]["reason"] == "positive_net":
             return {**record, "action": action, "paper_qty": record[label]["qty"]}

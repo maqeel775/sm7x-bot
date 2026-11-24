@@ -16,8 +16,8 @@ class ExitDepthTests(unittest.TestCase):
                         dict(qty_step=1, min_qty=1, min_notional=1),
                         dict(execution_percent=.05, buffer_percent=.05),
                         dict(first_trigger=101 if side == "Buy" else 99,
-                             trail_enabled=True, decision_ms=10000),
-                        dict(bid=99.9, ask=100.1, exchange_ms=kwargs.get("stamp", 9900)), book)
+                             planned_loss=kwargs.get("loss", 10), trail_enabled=True, decision_ms=10000),
+                        dict(bid=99.9, ask=100.1, exchange_ms=kwargs.get("stamp", 9900)), book, enforce=kwargs.get("enforce", False))
 
     def test_walks_correct_exit_side_and_only_consumes_needed_size(self):
         for side, expected in (("Buy", 97.95), ("Sell", 102.05)):
@@ -32,6 +32,14 @@ class ExitDepthTests(unittest.TestCase):
         levels = [[99.9, 20]]
         self.assertEqual(self.decide(levels=levels)["action"], "keep")
         self.assertEqual(self.decide(levels=levels, fee=.01)["action"], "skip")
+
+    def test_positive_but_under_risk_floor_rejects_both_sizes(self):
+        result = self.decide(levels=[[99.9, 20]], loss=300, enforce=True)
+        self.assertEqual(result["action"], "skip")
+        for label in ("full", "half"):
+            self.assertGreater(result[label]["projected_net"], 0)
+            self.assertEqual(result[label]["reason"], "insufficient_reward_for_risk")
+        self.assertEqual(result["half"]["required_net"], 4.5)
 
     def test_wide_mark_to_book_gap_counts_even_with_deep_tight_quotes(self):
         result = self.decide(levels=[[99.9, 20]], mark=103)

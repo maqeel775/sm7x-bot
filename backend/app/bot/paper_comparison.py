@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
+from app.bot.exit_depth import MIN_TRAIL_REWARD_RISK
 from app.database import SessionLocal
 from app.models import BotTrade
 
@@ -51,7 +52,7 @@ def compare(rows, start, end, now):
                 continue
             if variant in ("profit_floor", "both") and (
                 not plan["trail_enabled"] or plan["planned_loss"] <= 0
-                or plan["planned_lock"] < .03 * plan["planned_loss"]
+                or plan["planned_lock"] < MIN_TRAIL_REWARD_RISK * plan["planned_loss"]
             ):
                 continue
             accepted.append(row)
@@ -71,6 +72,9 @@ def compare_depth(rows, start, end, now):
         if not start <= decision < min(end, now):
             continue
         depth = plan.get("exit_depth") or {}
+        if depth.get("enforced"):
+            counts["enforced_fills"] += 1
+            continue
         action = depth.get("action", "unknown")
         counts[action] += 1
         if action == "unknown":
