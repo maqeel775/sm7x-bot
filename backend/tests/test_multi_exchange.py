@@ -97,6 +97,14 @@ class SignedDemoTests(unittest.TestCase):
                 self.assertEqual(close["positionSide"], "LONG" if hedge else "BOTH")
                 self.assertEqual(close.get("reduceOnly"), None if hedge else "true")
 
+    def test_weex_account_flags_do_not_claim_the_key_can_move_funds(self):
+        for withdraw, transfer in [(True, False), (False, True)]:
+            config = dict(canTrade=True, canWithdraw=withdraw, canTransfer=transfer)
+            with patch.object(Weex, "call", return_value=config), self.assertRaisesRegex(
+                ExchangeError, "could not verify"
+            ):
+                Weex().check_key("key", "secret")
+
     def test_missing_permissions_cannot_be_treated_as_safe(self):
         with patch.object(BingX, "call", side_effect=[{"enableFutures": True}, []]), self.assertRaises(ExchangeError):
             BingX().check_key("key", "secret")
