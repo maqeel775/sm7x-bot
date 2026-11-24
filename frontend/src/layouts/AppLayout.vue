@@ -57,7 +57,7 @@ const initials = computed(() =>
 async function logout() {
   await auth.logout()
   trading.reset()
-  router.push({ name: 'login' })
+  router.push({ path: '/' })
 }
 </script>
 

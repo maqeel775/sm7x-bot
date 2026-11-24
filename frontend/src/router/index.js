@@ -1,25 +1,17 @@
 import { shallowRef } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
-import LoginView from '../views/LoginView.vue'
+import HomeView from '../views/HomeView.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
-      // First page everyone sees: log in or create an account.
-      // Add ?mode=signup to open on "Create account".
+      // The site root is both the login page (logged out) and the app (logged in).
+      // Add ?mode=signup to open on "Create account". Each child below is one
+      // page inside the app frame (AppLayout: sidebar and page title).
       path: '/',
-      name: 'login',
-      component: LoginView,
-      meta: { guestOnly: true },
-    },
-    {
-      // The app, after login. AppLayout is the frame (sidebar and page title);
-      // each child below is one page inside it.
-      path: '/dashboard',
-      component: () => import('../layouts/AppLayout.vue'),
-      meta: { requiresAuth: true },
+      component: HomeView,
       children: [
         {
           path: '',
@@ -31,27 +23,32 @@ const router = createRouter({
           path: 'exchanges',
           name: 'exchanges',
           component: () => import('../views/app/ExchangesView.vue'),
-          meta: { title: 'Exchanges', subtitle: 'Connect the exchange account your bot trades on.' },
+          meta: { requiresAuth: true, title: 'Exchanges', subtitle: 'Connect the exchange account your bot trades on.' },
         },
         {
           path: 'bot',
           name: 'bot',
           component: () => import('../views/app/BotView.vue'),
-          meta: { title: 'Bot', subtitle: 'Start and stop automated trading.' },
+          meta: { requiresAuth: true, title: 'Bot', subtitle: 'Start and stop automated trading.' },
         },
         {
           path: 'trades',
           name: 'trades',
           component: () => import('../views/app/TradesView.vue'),
-          meta: { title: 'Trades', subtitle: 'Everything your bot has traded.' },
+          meta: { requiresAuth: true, title: 'Trades', subtitle: 'Everything your bot has traded.' },
         },
         {
           path: 'help',
           name: 'help',
           component: () => import('../views/app/HelpView.vue'),
-          meta: { title: 'Help', subtitle: 'API key setup, common questions and the risk warning.' },
+          meta: { requiresAuth: true, title: 'Help', subtitle: 'API key setup, common questions and the risk warning.' },
         },
       ],
+    },
+    {
+      // Old addresses (bookmarks, links on sm7x.com): /dashboard/... → /...
+      path: '/dashboard/:rest(.*)*',
+      redirect: (to) => ({ path: `/${[].concat(to.params.rest || []).join('/')}`, query: to.query, hash: to.hash }),
     },
     {
       // Developer page: shows whether frontend, backend and database are connected.
@@ -72,13 +69,12 @@ const router = createRouter({
 })
 
 // Before every page change: find out who is logged in (once), then send
-// logged-out users to the login page and logged-in users to the dashboard.
+// logged-out users from app pages to the site root, where they can log in.
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   if (!auth.ready) await auth.restore()
 
-  if (to.meta.requiresAuth && !auth.isLoggedIn) return { name: 'login' }
-  if (to.meta.guestOnly && auth.isLoggedIn) return { name: 'dashboard' }
+  if (to.meta.requiresAuth && !auth.isLoggedIn) return { path: '/' }
   return true
 })
 

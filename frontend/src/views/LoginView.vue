@@ -14,7 +14,7 @@ const mode = computed(() => (route.query.mode === 'signup' ? 'signup' : 'login')
 const isSignup = computed(() => mode.value === 'signup')
 
 function setMode(next) {
-  return router.replace({ name: 'login', query: next === 'signup' ? { mode: 'signup' } : {} })
+  return router.replace({ path: '/', query: next === 'signup' ? { mode: 'signup' } : {} })
 }
 
 // ---- form state ----

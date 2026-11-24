@@ -110,8 +110,8 @@ SM7X BOT/
         ├── services/api.js All calls to the backend go through here
         ├── stores/         Shared state: auth.js (login), trading.js (exchanges,
         │                   bot), system.js (setup check)
-        └── views/          LoginView.vue (/ , first page), SetupView.vue (/setup)
-            └── app/        Pages after login, under /dashboard:
+        └── views/          HomeView.vue (/: login or app), LoginView.vue, SetupView.vue (/setup)
+            └── app/        Pages after login, at the site root:
                             Overview, Exchanges, Bot, Trades, Help
 ```
 
@@ -119,11 +119,11 @@ SM7X BOT/
 
 | Address | Page |
 |---|---|
-| `/dashboard` | Overview: bot status, setup progress, figures, chart, exchanges, recent trades |
-| `/dashboard/exchanges` | Connect an exchange with an API key and secret |
-| `/dashboard/bot` | Start and stop the bot |
-| `/dashboard/trades` | Trade history |
-| `/dashboard/help` | API key steps, common questions, risk warning |
+| `/` | Login when logged out; Overview when logged in: bot status, setup progress, figures, chart, exchanges, recent trades |
+| `/exchanges` | Connect an exchange with an API key and secret |
+| `/bot` | Start and stop the bot |
+| `/trades` | Trade history |
+| `/help` | API key steps, common questions, risk warning |
 
 Figures and trades stay empty until the bot engine is built; no sample numbers
 are shown.
