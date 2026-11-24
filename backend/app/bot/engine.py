@@ -1049,7 +1049,7 @@ class Engine:
         target = settings.bot_min_trades_per_day
         record(db, bot.user_id, "daily_summary", f"{day.isoformat()}: {count} trade(s), {pnl:+.2f} USDT.",
                "warning" if 0 < target and count < target else "info", day=day.isoformat(), trades=count, pnl=pnl, target=target)
-        self.notify(db, bot.user_id, self.tg.summary_text(day.isoformat(), count, target, float(pnl)))
+        self.notify(db, bot.user_id, self.tg.summary_text(day.isoformat(), count, target, float(pnl), self.venue_name))
 
     # ---- Telegram -------------------------------------------------------------------
     def notify(self, db, user_id: int, text: str, **data) -> None:

@@ -79,10 +79,16 @@ def _side(side: str) -> str:
     return "LONG" if side == "Buy" else "SHORT"
 
 
+def _on(trade) -> str:
+    """' on <exchange>' so a user can tell which exchange an alert is about."""
+    name = getattr(trade, "exchange_name", None)
+    return f" on {name}" if name else ""
+
+
 def opened_text(trade) -> str:
     profit = f"Trailing profit · Milestone: {_price(trade.take_profit)}" if (trade.signal or {}).get("floating_tp") else f"Take profit: {_price(trade.take_profit)}"
     return (
-        f"SM7X opened {_side(trade.side)} {trade.symbol}\n"
+        f"SM7X opened {_side(trade.side)} {trade.symbol}{_on(trade)}\n"
         f"Price: {_price(trade.entry_price)}\n"
         f"Size: {trade.qty:g} ({trade.leverage}x, margin {trade.margin:,.2f} USDT)\n"
         f"{profit} · Stop: {_price(trade.stop_loss)}"
@@ -96,24 +102,31 @@ REASONS = {
     "time_limit": "time limit",
     "trailing_stop": "trailing stop",
     "stopped": "bot stopped",
-    "closed_on_bybit": "closed on Bybit",
+    "closed_on_bybit": "closed on the exchange",
 }
+
+
+def _reason(trade) -> str:
+    if trade.exit_reason == "closed_on_bybit" and getattr(trade, "exchange_name", None):
+        return f"closed on {trade.exchange_name}"
+    return REASONS.get(trade.exit_reason, trade.exit_reason or "closed")
 
 
 def closed_text(trade, minutes_held: int) -> str:
     pnl = "unknown" if trade.pnl is None else f"{trade.pnl:+,.2f} USDT"
     return (
-        f"SM7X closed {_side(trade.side)} {trade.symbol}\n"
+        f"SM7X closed {_side(trade.side)} {trade.symbol}{_on(trade)}\n"
         f"Price: {_price(trade.exit_price)} (entry {_price(trade.entry_price)})\n"
         f"PnL: {pnl}\n"
-        f"Reason: {REASONS.get(trade.exit_reason, trade.exit_reason or 'closed')} · held {minutes_held} min"
+        f"Reason: {_reason(trade)} · held {minutes_held} min"
         + ("" if trade.network == "main site" else f"\n({trade.network})")
     )
 
 
-def summary_text(day: str, trades: int, target: int, pnl: float) -> str:
+def summary_text(day: str, trades: int, target: int, pnl: float, exchange: str | None = None) -> str:
     counted = f"{trades} (target {target})" if target > 0 else f"{trades}"
-    text = f"SM7X daily summary for {day}\nTrades: {counted}\nPnL: {pnl:+,.2f} USDT"
+    venue = f" ({exchange})" if exchange else ""
+    text = f"SM7X daily summary for {day}{venue}\nTrades: {counted}\nPnL: {pnl:+,.2f} USDT"
     if 0 < target and trades < target:
         text += f"\nBelow the target of {target} trades: few setups matched the rules."
     return text
