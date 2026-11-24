@@ -97,18 +97,23 @@ class SignedDemoTests(unittest.TestCase):
                 self.assertEqual(close["positionSide"], "LONG" if hedge else "BOTH")
                 self.assertEqual(close.get("reduceOnly"), None if hedge else "true")
 
-    def test_weex_account_flags_do_not_claim_the_key_can_move_funds(self):
-        for withdraw, transfer in [(True, False), (False, True)]:
+    def test_weex_account_level_withdraw_flags_do_not_block_a_trading_key(self):
+        # accountConfig flags describe the account, not the key, so they must not
+        # reject a Read + Trade futures key.
+        for withdraw, transfer in [(True, False), (False, True), (True, True)]:
             config = dict(canTrade=True, canWithdraw=withdraw, canTransfer=transfer)
-            with patch.object(Weex, "call", return_value=config), self.assertRaisesRegex(
-                ExchangeError, "could not verify"
-            ):
-                Weex().check_key("key", "secret")
+            with patch.object(Weex, "call", side_effect=[config, [dict(asset="USDT", balance="100",
+                              unrealizePnl="0", availableBalance="100")]]):
+                self.assertEqual(Weex().check_key("key", "secret"), KeyInfo(True, False, False, None))
+
+    def test_weex_key_without_futures_trading_is_read_only(self):
+        with patch.object(Weex, "call", side_effect=[dict(canTrade=False, canWithdraw=True), []]):
+            self.assertFalse(Weex().check_key("key", "secret").can_trade)
 
     def test_missing_permissions_cannot_be_treated_as_safe(self):
         with patch.object(BingX, "call", side_effect=[{"enableFutures": True}, []]), self.assertRaises(ExchangeError):
             BingX().check_key("key", "secret")
-        with patch.object(Weex, "call", side_effect=[{"canTrade": True, "canWithdraw": "unknown"}, []]), self.assertRaises(ExchangeError):
+        with patch.object(Weex, "call", side_effect=[{"canTrade": "unknown", "canWithdraw": True}, []]), self.assertRaises(ExchangeError):
             Weex().check_key("key", "secret")
 
     def test_settlement_from_bingx_legacy_fills_with_fees_and_funding(self):

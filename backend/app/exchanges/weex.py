@@ -38,16 +38,16 @@ class Weex(DemoPerpetual):
 
     def check_key(self, key, secret):
         info = self.call("account/accountConfig", auth=(key, secret))
-        # accountConfig describes the account. An enabled account capability
-        # does not establish whether the individual API key has that permission.
-        if permission(info, "canWithdraw") or ("canTransfer" in info and permission(info, "canTransfer")):
-            raise ExchangeError(
-                "WEEX returned account-level permissions. SM7X could not verify that this "
-                "key blocks withdrawals and transfers, so the connection was not saved. "
-                "If both are already off in WEEX API Management, keep them off."
-            )
+        # accountConfig reports account-level capabilities: canWithdraw is true for
+        # any WEEX account that can withdraw, whatever the individual key allows,
+        # and WEEX exposes no endpoint for a single key's permissions. So a key is
+        # accepted when it authenticates, the account can trade futures and the
+        # futures balance can be read; Withdraw and Transfer being off on the key
+        # is confirmed by the user (transfers_disabled, required by the connect
+        # route). SM7X never calls a WEEX withdrawal or transfer endpoint.
+        can_trade = permission(info, "canTrade")
         self.trading_balance(key, secret)
-        return KeyInfo(permission(info, "canTrade"), False, False, None)
+        return KeyInfo(can_trade, False, False, None)
 
     def ensure_margin_mode(self, key, secret):
         # WEEX applies margin mode separately for each symbol before opening.
