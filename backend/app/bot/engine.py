@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 
 from app import subscriptions
+from app.bot import exit_reasons
 from app.bot import strategy, telegram, risk_exits
 from app.bot.strategy import Candle, Rules
 from app.config import settings
@@ -1014,7 +1015,7 @@ class Engine:
             if trade.exit_price is None and trade.close_checks < CLOSE_CHECKS:
                 return
             trade.closed_at = aware(trade.closed_at) or self.now()
-            trade.exit_reason = trade.exit_reason or ("closed_on_bybit" if self.venue_name == "Bybit" else "closed_on_exchange")
+            trade.exit_reason = trade.exit_reason or exit_reasons.fallback(trade)
         trade.status = "closed"
         minutes = int((trade.closed_at - aware(trade.opened_at)).total_seconds() // 60)
         record(db, bot.user_id, "trade_closed",
@@ -1025,22 +1026,7 @@ class Engine:
 
     @staticmethod
     def exit_reason(trade: BotTrade) -> str:
-        if getattr(trade, "exchange_name", "Bybit") not in (None, "Bybit"):
-            return "closed_on_exchange"
-        if trade.exit_price is None:
-            return "closed_on_bybit"
-        tolerance = abs(trade.take_profit - trade.entry_price) * 0.25
-        if not (trade.signal or {}).get("floating_tp") and abs(trade.exit_price - trade.take_profit) <= tolerance:
-            return "take_profit"
-        if abs(trade.exit_price - trade.stop_loss) <= tolerance:
-            return "stop_loss"
-        low, high = sorted((trade.stop_loss, trade.take_profit))
-        if (trade.signal or {}).get("trailing") and (low < trade.exit_price < high or
-                ((trade.signal or {}).get("floating_tp") and
-                 ((trade.side == "Buy" and trade.exit_price >= high) or
-                  (trade.side == "Sell" and trade.exit_price <= low)))):
-            return "trailing_stop"
-        return "closed_on_bybit"
+        return exit_reasons.infer(trade)
 
     # ---- daily summary ------------------------------------------------------------
     def daily_summary(self, db, bot: Bot) -> None:
