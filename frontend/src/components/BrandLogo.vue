@@ -3,7 +3,7 @@
     <img src="@/assets/brand.svg" width="38" height="38" alt="" />
     <div class="flex flex-col">
       <span class="wordmark">SM<span>7</span>X</span>
-      <span class="text-[8px] text-gray-400 tracking-[0.2em] mt-1 whitespace-nowrap">AI INSTITUTIONAL GRADE BOT</span>
+      <span class="text-[8px] text-gray-400 tracking-[0.2em] mt-1 whitespace-nowrap max-[359px]:hidden">AI INSTITUTIONAL GRADE BOT</span>
     </div>
   </RouterLink>
 </template>

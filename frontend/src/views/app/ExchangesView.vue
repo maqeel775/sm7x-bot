@@ -197,7 +197,8 @@ const checklist = [
       <p v-if="!trading.planLoaded" role="status" class="p-6 text-sm text-sm-muted">Checking your plan</p>
 
       <!-- Active plan -->
-      <div v-else-if="trading.planActive" class="flex flex-wrap items-center gap-x-6 gap-y-3 p-6">
+      <div v-else-if="trading.planActive" class="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-6 p-6">
+        <div class="flex items-center gap-4 min-w-0 flex-1">
         <span class="grid place-items-center w-10 h-10 shrink-0 rounded-full bg-sm-teal text-black">
           <NavIcon name="check" class="w-5 h-5" />
         </span>
@@ -209,7 +210,8 @@ const checklist = [
           </p>
           <p class="mt-1 text-xs text-sm-muted">At that moment the bot stops and closes all open positions.</p>
         </div>
-        <p class="text-xs text-sm-muted">2-week and 1-month plans are coming soon.</p>
+        </div>
+        <p class="text-xs text-sm-muted pl-14 lg:pl-0 lg:text-right">2-week and 1-month plans are coming soon.</p>
       </div>
 
       <!-- No plan yet, or the plan ended -->
@@ -413,7 +415,7 @@ const checklist = [
             />
             <button
               type="button"
-              class="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 text-xs font-semibold text-sm-muted hover:text-sm-teal cursor-pointer"
+              class="absolute right-1 top-1/2 -translate-y-1/2 h-9 px-3 rounded-md text-xs font-semibold text-sm-muted hover:text-sm-teal cursor-pointer"
               @click="showSecret = !showSecret"
             >
               {{ showSecret ? 'Hide' : 'Show' }}
