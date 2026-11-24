@@ -565,7 +565,7 @@ class Engine:
                 if plan:
                     paper_entry["paper_entry"] = {
                         "decision_ms": self.now_ms(), "planned_loss": qty * plan["unit_risk"],
-                        "planned_lock": qty * price * exit_policy.get("trail_lock_percent", 0) / 100,
+                        **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan),
                         "trail_enabled": plan["trail_enabled"],
                     }
             entry_order = None

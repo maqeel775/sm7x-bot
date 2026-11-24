@@ -3,6 +3,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from app.bot.risk_exits import first_trailing_exit
 from app.bot.engine import Engine
 from app.bot.paper_comparison import START, END, compare
 
@@ -29,6 +30,15 @@ class PaperTests(unittest.TestCase):
         result = compare([trade(1, lock=2.99), trade(2)], START, END, END)
         self.assertEqual(result["profit_floor"]["fills"], 1)
         self.assertEqual(result["profit_floor"]["net"], 1)
+
+    def test_trailing_profit_at_first_retracement_after_all_costs(self):
+        for side, activation, trigger in [("Buy", 102, 101), ("Sell", 98, 99)]:
+            with self.subTest(side=side):
+                result = first_trailing_exit(side, 100, 2, .001,
+                    {"execution_percent": .15, "buffer_percent": .02},
+                    {"activation": activation, "distance": 1})
+                self.assertEqual(result["first_trigger"], trigger)
+                self.assertAlmostEqual(result["planned_lock"], 2 - .002*(100+trigger) - .30 - .04)
 
     def test_missing_book_still_records_close(self):
         client = Mock()

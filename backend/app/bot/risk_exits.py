@@ -92,6 +92,19 @@ def plan(side, entry, fee, tick, policy, steps=0):
                 trail_enabled=sign*(target-activation)>0)
 
 
+def first_trailing_exit(side, entry, qty, fee, policy, plan):
+    """Estimate the first retracement exit using the entry plan's cost assumptions."""
+    sign = 1 if side == "Buy" else -1
+    trigger = plan["activation"] - sign * plan["distance"]
+    gross = qty * sign * (trigger - entry)
+    fees = qty * fee * (entry + trigger)
+    slippage = qty * entry * policy["execution_percent"] / 100
+    buffer = qty * entry * policy["buffer_percent"] / 100
+    return dict(first_trigger=trigger, gross_at_trigger=gross, estimated_fees=fees,
+                estimated_slippage=slippage, cost_buffer=buffer,
+                planned_lock=gross - fees - slippage - buffer)
+
+
 def has_target_room(side, target, limit):
     return limit is not None and isfinite(limit) and (
         target <= limit if side == 'Buy' else target >= limit)
