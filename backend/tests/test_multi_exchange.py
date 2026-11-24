@@ -129,6 +129,19 @@ class SignedDemoTests(unittest.TestCase):
         self.assertAlmostEqual(result["pnl"], 3.2)
         self.assertEqual(result["exit_price"], 102)
 
+    def test_vst_settlement_uses_execution_pnl_and_confirms_empty_funding(self):
+        client = BingX()
+        entry = dict(symbol="ACE-USDT", orderId="1", tradeId="10", filledTime="2026-11-24T22:53:00+08:00",
+                     qty="2", price="100", commission="-0.1", commissionAsset="VST", side="SELL", positionSide="SHORT")
+        exit_fill = dict(entry, orderId="2", tradeId="11", side="BUY", price="99",
+                         filledTime="2026-11-24T22:54:00+08:00", realisedPNL="2.01")
+        responses = [{"order": {"time": 1, "updateTime": 2}}, {"fill_history_orders": [entry]},
+                     {"fill_history_orders": [entry, exit_fill]}, None, [{"time": 0, "incomeType": "TRANSFER"}]]
+        with patch.object(client, "call", side_effect=responses):
+            result = client.trade_settlement("key", "secret", "ACEUSDT", "Sell", 2, "1", 1795532057000, opened_ms=1)
+        self.assertAlmostEqual(result["pnl"], 1.81)
+        self.assertEqual(result["exit_price"], 99)
+
     def test_trailing_on_both_sides(self):
         for side, sign in (("Buy", 1), ("Sell", -1)):
             trade = SimpleNamespace(side=side, signal={"trailing": {"managed_by": "worker", "distance": 2, "active_price": 100}})

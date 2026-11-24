@@ -51,7 +51,7 @@ def report_bounds(period, today, date_from=None, date_to=None):
 
 def period_stats(db, user_id, start, end, exchange_name=None):
     opened = db.scalar(select(func.count()).select_from(BotTrade).where(
-        *trade_scope(user_id, exchange_name), BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
+        *trade_scope(user_id, exchange_name), BotTrade.status.in_(("open", "closing", "closed")), BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
     row = db.execute(select(
         func.count(), func.count(BotTrade.pnl),
         func.coalesce(func.sum(case((BotTrade.pnl > 0, 1), else_=0)), 0),

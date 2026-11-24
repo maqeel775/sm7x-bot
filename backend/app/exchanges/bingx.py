@@ -186,7 +186,7 @@ class BingX(DemoPerpetual):
             fills = {}
             for page in range(1, 21):
                 data = self.call("swap/v2/trade/fillHistory", dict(params, pageIndex=page), auth=auth)
-                rows = data if isinstance(data, list) else data["fill_orders"]
+                rows = data if isinstance(data, list) else (data["fill_history_orders"] if "fill_history_orders" in data else data["fill_orders"])
                 before = len(fills)
                 for index, row in enumerate(rows):
                     oid = str(row["orderId"])
@@ -216,7 +216,7 @@ class BingX(DemoPerpetual):
                                 fee=-float(row["fee"]) if "fee" in row else -float(row["commission"]),
                                 fee_currency=row.get("commissionAsset") or row.get("currency") or "USDT",
                                 is_maker=flag(row["maker"]) if "maker" in row else None,
-                                realized=float(row["realizedPnl"]) if row.get("realizedPnl") is not None else None)
+                                realized=float(realized) if (realized := row.get("realizedPnl", row.get("realisedPNL"))) is not None else None)
                     fills[(oid, fill_id)] = fill
                 if len(rows) < params["pageSize"]:
                     return list(fills.values())
@@ -229,6 +229,13 @@ class BingX(DemoPerpetual):
     def funding(self, key, secret, symbol, start, end):
         rows = self.call("swap/v2/user/income", dict(symbol=contract(symbol), incomeType="FUNDING_FEE",
                          startTime=start, endTime=end, limit=100), auth=(key, secret))
+        if rows is None:
+            # VST returns null for an empty filtered query. Confirm coverage using
+            # the account ledger before treating that response as zero funding.
+            ledger = self.call("swap/v2/user/income", dict(limit=100), auth=(key, secret))
+            if not isinstance(ledger, list) or (len(ledger) >= 100 and min(int(r["time"]) for r in ledger) >= start):
+                raise ExchangeError("BingX funding history is incomplete.", 502)
+            rows = [r for r in ledger if start <= int(r["time"]) <= end]
         if len(rows) >= 100:
             raise ExchangeError("BingX funding window exceeds one page.")
-        return sum(float(r["income"]) for r in rows if r["symbol"] == contract(symbol) and r["incomeType"] == "FUNDING_FEE")
+        return sum(float(r["income"]) for r in rows if r["incomeType"] == "FUNDING_FEE" and r["symbol"] == contract(symbol))
