@@ -191,6 +191,8 @@ class BingX(DemoPerpetual):
         else:
             source = "MARK_PRICE" if settings.bot_trigger_price == "MarkPrice" else "CONTRACT_PRICE"
             for field, kind, level in (("takeProfit","TAKE_PROFIT_MARKET",tp), ("stopLoss","STOP_MARKET",sl)):
+                if not level:
+                    continue  # e.g. the trend strategy enters with a stop loss only
                 p[field] = json.dumps(dict(type=kind, stopPrice=float(level), workingType=source), separators=(",",":"))
         r = self.call("swap/v2/trade/order", p, auth=(key, secret), method="POST")
         return accepted(self.NAME, r.get("order", r))

@@ -1,0 +1,241 @@
+"""Second strategy: 4h Supertrend + EMA200 with its own slots, sizing and exits."""
+import random
+import unittest
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from app.bot import exit_reasons, major_trend_research as research, trend
+from app.bot.engine import Engine
+from app.bot.strategy import Candle
+from app.config import settings
+
+NOW = datetime(2026, 11, 25, 8, 0, 5, tzinfo=timezone.utc)
+RULES = {'BTCUSDT': dict(max_leverage=10, max_market_qty=1000, qty_step=.001, min_qty=.001, min_notional=5, tick=.01),
+         'ETHUSDT': dict(max_leverage=100, max_market_qty=1000, qty_step=.001, min_qty=.001, min_notional=5, tick=.01)}
+
+
+def walk(n=600, seed=7):
+    rng, price, rows = random.Random(seed), 100.0, []
+    for i in range(n):
+        o = price
+        c = max(1., o * (1 + rng.gauss(0, .02)))
+        h, l = max(o, c) * (1 + abs(rng.gauss(0, .005))), min(o, c) * (1 - abs(rng.gauss(0, .005)))
+        rows.append([i * trend.CANDLE_MS, o, h, l, c])
+        price = c
+    return rows
+
+
+def reading(side='Buy', close=100., atr=2., start=0):
+    direction = 1 if side == 'Buy' else -1
+    return trend.Reading(start, close, direction, -direction, close - direction * 10, atr)
+
+
+def trend_trade(symbol='BTCUSDT', side='Buy', status='open', **state):
+    plan = trend.plan(side, 100., 2., .00055)
+    return SimpleNamespace(id=7, symbol=symbol, side=side, status=status, qty=5., leverage=10, entry_price=100.,
+                           stop_loss=96., take_profit=0., close_checks=0, exit_reason=None, order_link_id='x',
+                           opened_at=NOW - timedelta(days=3),
+                           signal={'strategy': trend.STRATEGY, 'atr': 2., 'taker_fee_rate': .00055,
+                                   'trend': {**plan, 'armed': False, 'fill': 100., **state}})
+
+
+class IndicatorTests(unittest.TestCase):
+    def test_matches_the_backtested_indicators(self):
+        rows = walk()
+        highs, lows, closes = [r[2] for r in rows], [r[3] for r in rows], [r[4] for r in rows]
+        self.assertEqual(trend.supertrend(highs, lows, closes), research.supertrend(rows))
+        self.assertEqual(trend.ema(closes, 200), research.ema(closes, 200))
+        self.assertEqual(trend.atr(highs, lows, closes), research.atr(rows))
+
+    def test_reading_uses_only_the_last_closed_candles(self):
+        rows = walk()
+        candles = [Candle(r[0], r[1], r[2], r[3], r[4], 1) for r in rows]
+        first = trend.read(candles[:400])
+        self.assertEqual(first.start, rows[399][0])
+        self.assertEqual(trend.read(candles[:400] + candles[400:]).start, rows[-1][0])
+        self.assertIsNone(trend.read(candles[:trend.MIN_BARS - 1]))
+
+    def test_entry_needs_a_flip_on_the_side_of_ema200(self):
+        self.assertEqual(trend.Reading(0, 110, 1, -1, 100, 1).entry_side, 'Buy')
+        self.assertIsNone(trend.Reading(0, 90, 1, -1, 100, 1).entry_side)   # flipped up below EMA200
+        self.assertIsNone(trend.Reading(0, 110, 1, 1, 100, 1).entry_side)   # no flip
+        self.assertEqual(trend.Reading(0, 90, -1, 1, 100, 1).entry_side, 'Sell')
+        self.assertTrue(trend.Reading(0, 90, -1, -1, 100, 1).exit_due('Buy'))
+        self.assertFalse(trend.Reading(0, 90, -1, -1, 100, 1).exit_due('Sell'))
+
+    def test_breakeven_arms_at_one_r_then_closes_back_at_entry_plus_fees(self):
+        state = {**trend.plan('Buy', 100., 2., .00055), 'armed': False}
+        self.assertEqual((state['stop'], state['one_r']), (96., 104.))
+        self.assertAlmostEqual(state['breakeven'], 100 * (1 + 2 * .00055 + trend.BREAKEVEN_BUFFER))
+        state, close = trend.breakeven_step(state, 'Buy', 103.9)
+        self.assertFalse(state['armed'] or close)
+        state, close = trend.breakeven_step(state, 'Buy', 104.)
+        self.assertTrue(state['armed'])
+        self.assertFalse(close)
+        self.assertFalse(trend.breakeven_step(state, 'Buy', 101.)[1])
+        self.assertTrue(trend.breakeven_step(state, 'Buy', 100.1)[1])
+        short = {**trend.plan('Sell', 100., 2., .00055), 'armed': True}
+        self.assertTrue(trend.breakeven_step(short, 'Sell', 99.9)[1])
+
+
+class TrendEngineTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock()
+        self.client.taker_fee_rate.return_value = .00055
+        self.client.trading_balance.return_value = (10_000., 10_000.)
+        self.client.open_positions.return_value = []
+        self.client.entry_executions.return_value = []
+        self.client.open_market.return_value = 'order-1'
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp())
+        self.engine.tg.opened_text.return_value = 'SM7X Trend opened LONG BTCUSDT'
+        self.engine.instrument_rules = RULES
+        self.engine.keys = Mock(return_value=(SimpleNamespace(exchange_name='Bybit'), 'k', 's'))
+        self.bot = SimpleNamespace(user_id=1, status='running', close_positions=False, last_error=None)
+        self.patches = [patch('app.exchanges.bybit._site', return_value='demo trading'),
+                        patch.object(settings, 'bot_margin_mode', 'isolated')]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def db(self, tracked=()):
+        db = Mock()
+        db.scalars.return_value.all.return_value = list(tracked)
+        return db
+
+    def test_sizing_risks_quarter_percent_with_margin_cap_and_pair_leverage(self):
+        self.engine.open_trend_trades(self.db(), self.bot, {'BTCUSDT': reading()})
+        args = self.client.open_market.call_args.args
+        # stop 2 ATR = 96; cost per coin 4 + fees + 0.15% = 4.2578; 0.25% of 10k = 25 USDT
+        self.assertEqual(args[2:7], ('BTCUSDT', 'Buy', '5.871', '', '96.00'))
+        self.client.set_leverage.assert_called_once_with('k', 's', 'BTCUSDT', 10)  # pair max 10 < 15
+
+    def test_leverage_is_fifteen_when_the_pair_allows_more(self):
+        self.engine.open_trend_trades(self.db(), self.bot, {'ETHUSDT': reading()})
+        self.client.set_leverage.assert_called_once_with('k', 's', 'ETHUSDT', 15)
+
+    def test_margin_cap_binds_when_the_stop_is_tight(self):
+        # 0.01 ATR: risk alone would allow ~1,400 coins; 5% margin x 15x allows ~74.
+        self.engine.open_trend_trades(self.db(), self.bot, {'ETHUSDT': reading(atr=.01)})
+        qty = float(self.client.open_market.call_args.args[4])
+        self.assertAlmostEqual(qty, 500 / (1 / 15 + .00055) / 100, places=2)
+
+    def test_trend_has_its_own_four_slots(self):
+        main_trades = [SimpleNamespace(symbol=f'M{i}', status='open', signal={}) for i in range(4)]
+        self.engine.open_trend_trades(self.db(main_trades), self.bot, {'BTCUSDT': reading()})
+        self.client.open_market.assert_called_once()
+        self.client.open_market.reset_mock()
+        trend_trades = [SimpleNamespace(symbol=f'T{i}', status='open', signal={'strategy': trend.STRATEGY})
+                        for i in range(4)]
+        db = self.db(trend_trades)
+        with patch.object(settings, 'bot_trend_max_positions', 4):
+            self.engine.open_trend_trades(db, self.bot, {'ETHUSDT': reading()})
+        self.client.open_market.assert_not_called()
+        self.assertEqual(db.add.call_args.args[0].data['reason'], 'slots_full')
+
+    def test_never_opens_a_coin_already_held(self):
+        held = [SimpleNamespace(symbol='BTCUSDT', status='open', signal={})]
+        self.engine.open_trend_trades(self.db(held), self.bot, {'BTCUSDT': reading()})
+        self.client.open_market.assert_not_called()
+
+    def test_main_strategy_slots_ignore_trend_trades(self):
+        tracked = [SimpleNamespace(symbol=f'T{i}', status='open', signal={'strategy': trend.STRATEGY}) for i in range(2)]
+        self.engine.open_one = Mock(return_value=None)
+        signal = SimpleNamespace(symbol='XUSDT', side='Buy', to_dict=lambda: {'symbol': 'XUSDT', 'side': 'Buy'})
+        with patch.object(settings, 'bot_max_positions', 2):
+            self.engine.open_trades(self.db(tracked), self.bot, [signal])
+        self.engine.open_one.assert_called_once()
+
+    def test_no_time_limit_and_breakeven_closes_after_one_r(self):
+        trade = trend_trade()
+        position = dict(symbol='BTCUSDT', side='Buy', size=5., entry_price=100., mark_price=104.5)
+        with patch.object(settings, 'bot_max_hold_minutes', 120):
+            self.client.open_positions.return_value = [position]
+            self.engine.manage(self.db([trade]), self.bot)
+            self.assertTrue(trade.signal['trend']['armed'])
+            self.client.close_market.assert_not_called()
+            self.client.open_positions.return_value = [dict(position, mark_price=100.1)]
+            self.engine.manage(self.db([trade]), self.bot)
+        self.client.close_market.assert_called_once()
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
+
+    def test_supertrend_flip_closes_at_the_four_hour_close(self):
+        trade = trend_trade()
+        self.client.open_positions.return_value = [dict(symbol='BTCUSDT', side='Buy', size=5., mark_price=98.)]
+        flip = trend.Reading(0, 97., -1, 1, 90., 2.)
+        self.engine.trend_exits(self.db([trade]), self.bot, {'BTCUSDT': flip})
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'trend_flip'))
+
+    def test_scan_reads_each_listed_coin_once_per_closed_four_hour_candle(self):
+        candle = self.engine.closed_trend_candle()
+        self.assertEqual(candle, int(datetime(2026, 11, 25, 4, tzinfo=timezone.utc).timestamp() * 1000))
+        rows = walk(400)
+        shift = candle - rows[-1][0]
+        self.client.candles.return_value = [[r[0] + shift, *r[1:], 1.] for r in rows]
+        db = Mock()
+        with patch.object(self.engine, 'refresh_market'), patch('app.bot.engine.time.sleep'):
+            readings = self.engine.scan_trend(db, candle)
+        self.assertEqual(set(readings), {'BTCUSDT', 'ETHUSDT'})  # the other 28 are not in RULES
+        self.assertEqual(self.client.candles.call_args.args[1:3], ('240', 500))
+        with patch.object(self.engine, 'refresh_market'), patch('app.bot.engine.time.sleep'):
+            self.assertEqual(self.engine.scan_trend(db, candle + trend.CANDLE_MS), {})  # stale candle
+
+    def test_cycle_enters_only_near_the_close_but_always_checks_exits(self):
+        bot = SimpleNamespace(user_id=1, status='running')
+        db = self.db()
+        db.scalars.return_value.all.return_value = []
+        for minutes, entries in ((5, 1), (45, 0)):
+            with self.subTest(minutes=minutes):
+                at = datetime(2026, 11, 25, 8, tzinfo=timezone.utc) + timedelta(minutes=minutes)
+                self.engine.clock = lambda: at.timestamp()
+                self.engine.last_trend_candle = None
+                self.engine.scan_trend = Mock(return_value={})
+                self.engine.trend_exits = Mock()
+                self.engine.open_trend_trades = Mock()
+                self.engine.trend_cycle(db, [bot])
+                self.engine.trend_exits.assert_called_once()
+                self.assertEqual(self.engine.open_trend_trades.call_count, entries)
+
+    def test_exchange_stop_is_the_only_inferred_close(self):
+        trade = SimpleNamespace(exchange_name='BingX', side='Buy', entry_price=100., stop_loss=96., take_profit=0.,
+                                exit_price=95.9, signal={'strategy': trend.STRATEGY})
+        self.assertEqual(exit_reasons.infer(trade), 'stop_loss')
+        trade.exit_price = 112.
+        self.assertEqual(exit_reasons.infer(trade), 'closed_on_exchange')
+
+
+class StopOnlyOrderTests(unittest.TestCase):
+    def test_bybit_entry_without_take_profit_sends_only_the_stop(self):
+        from app.exchanges import bybit
+        with patch.object(bybit, '_post', return_value={'orderId': '1'}) as post:
+            bybit.open_market('k', 's', 'BTCUSDT', 'Buy', '1', '', '90', 'link')
+        body = post.call_args.args[3]
+        self.assertNotIn('takeProfit', body)
+        self.assertEqual(body['stopLoss'], '90')
+        with patch.object(bybit, '_post', return_value={'orderId': '1'}) as post:
+            bybit.open_market('k', 's', 'BTCUSDT', 'Buy', '1', '110', '90', 'link')
+        self.assertEqual(post.call_args.args[3]['takeProfit'], '110')
+
+    def test_bingx_and_weex_entries_without_take_profit(self):
+        from app.exchanges.bingx import BingX
+        from app.exchanges.weex import Weex
+        bingx = BingX()
+        with patch.object(bingx, 'hedge', return_value=True), \
+                patch.object(bingx, 'call', return_value={'order': {'orderId': 5}}) as call:
+            bingx.open_market('k', 's', 'BTCUSDT', 'Buy', '1', '', '90', 'link')
+        params = call.call_args.args[1]
+        self.assertNotIn('takeProfit', params)
+        self.assertIn('stopLoss', params)
+        weex = Weex()
+        with patch.object(weex, 'call', return_value={'orderId': 5}) as call:
+            weex.open_market('k', 's', 'BTCUSDT', 'Buy', '1', '', '90', 'link')
+        params = call.call_args.args[1]
+        self.assertNotIn('tpTriggerPrice', params)
+        self.assertEqual(params['slTriggerPrice'], '90')
+
+
+if __name__ == '__main__':
+    unittest.main()

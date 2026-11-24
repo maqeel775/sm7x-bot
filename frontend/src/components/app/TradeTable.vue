@@ -5,7 +5,7 @@ const date = (v) => v ? new Date(v).toLocaleDateString('en-GB', { timeZone: 'UTC
 const time = (v) => v ? new Date(v).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }) : ''
 const signed = (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`
 const settlementLabels = { fills: 'Matching exchange fills', fees: 'Verifying fees', funding: 'Verifying funding', exchange: 'Retrying exchange', connection: 'Checking connection' }
-const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_exchange: 'Closed on exchange', closed_on_bybit: 'Closed on Bybit' }
+const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_exchange: 'Closed on exchange', closed_on_bybit: 'Closed on Bybit', trend_flip: 'Trend reversed', breakeven_stop: 'Breakeven stop' }
 </script>
 
 <template>
@@ -31,13 +31,14 @@ const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_s
             <div class="flex items-center gap-2">
               <span class="font-bold">{{ trade.symbol }}</span>
               <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" :class="trade.side === 'Buy' ? 'bg-sm-teal/10 text-sm-teal' : 'bg-red-400/10 text-red-300'">{{ trade.side === 'Buy' ? 'Long' : 'Short' }} · {{ trade.leverage }}×</span>
+              <span v-if="trade.strategy === 'trend'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/10 text-violet-300">Trend 4h</span>
             </div>
             <p class="mt-1.5 text-[11px] text-sm-muted">Qty {{ price(trade.qty) }}<span v-if="trade.status === 'closing'" class="ml-2 text-amber-300">Closing</span></p>
           </th>
           <td class="px-4 py-4 whitespace-nowrap"><p class="text-xs">{{ date(trade.opened_at) }}</p><p class="mt-1 text-[11px] text-sm-muted">{{ time(trade.opened_at) }}</p></td>
           <td v-if="!openPositions" class="px-4 py-4 whitespace-nowrap"><p class="text-xs">{{ date(trade.closed_at) }}</p><p class="mt-1 text-[11px] text-sm-muted">{{ time(trade.closed_at) }}</p></td>
           <td class="px-4 py-4 text-right whitespace-nowrap">{{ price(trade.entry_price) }}</td>
-          <td class="px-4 py-4 text-right whitespace-nowrap" :class="openPositions ? 'text-sm-teal' : ''">{{ openPositions ? (trade.floating_tp ? 'Trailing exit' : price(trade.take_profit)) : price(trade.exit_price) }}</td>
+          <td class="px-4 py-4 text-right whitespace-nowrap" :class="openPositions ? 'text-sm-teal' : ''">{{ openPositions ? (trade.strategy === 'trend' ? 'Trend exit' : trade.floating_tp ? 'Trailing exit' : price(trade.take_profit)) : price(trade.exit_price) }}</td>
           <td v-if="openPositions" class="px-5 py-4 text-right whitespace-nowrap text-red-300">{{ price(trade.stop_loss) }}</td>
           <template v-else>
             <td class="px-4 py-4 whitespace-nowrap"><span class="rounded-md border border-sm-line bg-white/[0.025] px-2 py-1 text-[11px] text-gray-300">{{ reasons[trade.exit_reason] || 'Closed' }}</span></td>

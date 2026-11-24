@@ -140,7 +140,9 @@ class Weex(DemoPerpetual):
             p["reduceOnly"] = True
         else:
             source = "MARK_PRICE" if settings.bot_trigger_price == "MarkPrice" else "CONTRACT_PRICE"
-            p.update(tpTriggerPrice=tp, slTriggerPrice=sl, TpWorkingType=source, SlWorkingType=source)
+            if tp:
+                p.update(tpTriggerPrice=tp, TpWorkingType=source)
+            p.update(slTriggerPrice=sl, SlWorkingType=source)
         if price:
             p.update(price=price, timeInForce="POST_ONLY")
         return accepted(self.NAME, self.call("order", p, auth=(key, secret), method="POST"))

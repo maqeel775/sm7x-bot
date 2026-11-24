@@ -28,7 +28,7 @@ from sqlalchemy import func, select
 
 from app import subscriptions
 from app.bot import exit_depth, exit_reasons
-from app.bot import strategy, telegram, risk_exits
+from app.bot import strategy, telegram, risk_exits, trend
 from app.bot.strategy import Candle, Rules
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
@@ -63,8 +63,8 @@ def record(db, user_id: int | None, kind: str, message: str, level: str = "info"
 
 def entry_decision(db, user_id, kind, reason, message, signal, *, level="info", **details):
     data = dict(reason=reason, symbol=signal["symbol"], side=signal["side"],
-                strategy=settings.bot_strategy, exit_policy=settings.bot_exit_policy,
-                signal=signal, **details)
+                strategy=settings.bot_strategy, exit_policy=settings.bot_exit_policy, signal=signal)
+    data.update(details)  # the trend strategy names itself here
     record(db, user_id, kind, message, level, **data)
     log.info("Entry decision %s %s", kind, json.dumps(data, separators=(",", ":")))
 
@@ -95,6 +95,9 @@ class Engine:
         self.rejected_until: dict[tuple[int, str], int] = {}
         # 1-hour candles change once an hour, so they are kept per pair until a new hour closes.
         self.hourly: dict[str, tuple[int, list[Candle]]] = {}
+        # Trend strategy: last 4h candle handled, and when to retry a failed 4h scan.
+        self.last_trend_candle: int | None = None
+        self.trend_retry_after = 0.0
 
     # ---- time -------------------------------------------------------------------
     def site(self):
@@ -152,6 +155,8 @@ class Engine:
                     for bot in running:
                         if bot.status == "running":
                             self.guard(db, bot, self.open_trades, db, bot, signals)
+            if settings.bot_trend_enabled:
+                self.trend_cycle(db, bots)
             for bot in running:
                 self.guard(db, bot, self.daily_summary, db, bot)
 
@@ -355,7 +360,8 @@ class Engine:
         if self.site() == "main site" and not settings.bot_live_trading:
             raise ExchangeError("The bot does not trade on Bybit's main site until BOT_LIVE_TRADING=true is set in backend/.env.")
         connection, key, secret = self.keys(db, bot.user_id)
-        active = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(TRACKED))).all()
+        tracked = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(TRACKED))).all()
+        active = [trade for trade in tracked if not trend.is_trend(trade)]  # the trend strategy has its own slots
         slots = settings.bot_max_positions - len(active)
         if slots <= 0:
             counts = Counter(trade.status for trade in active)
@@ -366,7 +372,7 @@ class Engine:
                                slot_limit=settings.bot_max_positions, reserved_by_status=dict(counts))
             return
 
-        held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in active}
+        held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in tracked}
         if settings.bot_margin_mode == "cross":
             self.client.ensure_margin_mode(key, secret)
         equity, available = self.client.trading_balance(key, secret)
@@ -920,6 +926,263 @@ class Engine:
         record(db, bot.user_id, "trailing_updated", message, trade_id=trade.id, **config)
         return config
 
+    # ---- trend strategy (app/bot/trend.py) -------------------------------------------
+    def closed_trend_candle(self) -> int:
+        return (self.now_ms() - GRACE_MS) // trend.CANDLE_MS * trend.CANDLE_MS - trend.CANDLE_MS
+
+    def trend_cycle(self, db, bots) -> None:
+        """Once per closed 4h candle: close trend trades whose Supertrend flipped, then open new ones."""
+        candle = self.closed_trend_candle()
+        if candle == self.last_trend_candle or self.clock() < self.trend_retry_after:
+            return
+        open_symbols = set(db.scalars(select(BotTrade.symbol).where(
+            BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(ACTIVE),
+            BotTrade.signal["strategy"].as_string() == trend.STRATEGY)).all())
+        running = [bot for bot in bots if bot.status == "running"]
+        if not running and not open_symbols:
+            return
+        readings = self.guard(db, None, self.scan_trend, db, candle, open_symbols)
+        if readings is None:
+            self.trend_retry_after = self.clock() + 60
+            return
+        self.last_trend_candle = candle
+        for bot in bots:
+            self.guard(db, bot, self.trend_exits, db, bot, readings)
+        late_ms = self.now_ms() - (candle + trend.CANDLE_MS)
+        if late_ms > trend.ENTRY_WINDOW_MS:
+            # e.g. the worker restarted mid-candle: never enter hours after the signal.
+            log.info("%s trend entries skipped: candle closed %d min ago", self.venue_name, late_ms // 60_000)
+            return
+        for bot in running:
+            if bot.status == "running":
+                self.guard(db, bot, self.open_trend_trades, db, bot, readings)
+
+    def scan_trend(self, db, candle: int, open_symbols=frozenset()) -> dict:
+        self.refresh_market(db)
+        readings, skipped = {}, {}
+        for symbol in dict.fromkeys(trend.SYMBOLS + tuple(sorted(open_symbols))):
+            if symbol not in self.instrument_rules:
+                skipped[symbol] = "not listed"
+                continue
+            try:
+                bars = to_candles(self.client.candles(symbol, trend.INTERVAL, trend.BARS, self.now_ms()))
+            except (ExchangeError, ValueError, TypeError, IndexError) as error:
+                skipped[symbol] = getattr(error, "message", None) or str(error)
+                continue
+            if not bars or bars[-1].start != candle:
+                skipped[symbol] = "stale 4h candle"
+                continue
+            reading = trend.read(bars)
+            if reading is None:
+                skipped[symbol] = f"needs {trend.MIN_BARS} candles"
+                continue
+            readings[symbol] = reading
+            time.sleep(0.1)
+        entries = sorted((s for s, r in readings.items() if r.entry_side and s in trend.SYMBOLS),
+                         key=lambda s: trend.PRIORITY[s])
+        message = (f"Trend 4h scan: {len(readings)} coins read, {len(entries)} signal(s)"
+                   + (f": {', '.join(f'{s} {readings[s].entry_side}' for s in entries)}." if entries else "."))
+        record(db, None, "trend_scan", message, exchange_name=self.venue_name, strategy=trend.STRATEGY,
+               candle_start=candle, signals=[dict(symbol=s, side=readings[s].entry_side, **readings[s].to_dict())
+                                             for s in entries], skipped=skipped)
+        log.info("%s %s skipped: %s", self.venue_name, message, skipped)
+        return readings
+
+    def trend_exits(self, db, bot: Bot, readings: dict) -> None:
+        trades = [t for t in db.scalars(select(BotTrade).where(
+            BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name,
+            BotTrade.status == "open")).all() if trend.is_trend(t)]
+        due = [t for t in trades if t.symbol in readings and readings[t.symbol].exit_due(t.side)]
+        if not due:
+            return
+        _, key, secret = self.keys(db, bot.user_id)
+        positions = {(p["symbol"], p["side"]): p for p in self.client.open_positions(key, secret)}
+        for trade in due:
+            position = positions.get((trade.symbol, trade.side))
+            if position and position["size"] > 0:
+                trade.signal = {**trade.signal, "exit_reading": readings[trade.symbol].to_dict()}
+                self.close_trend(db, bot, key, secret, trade, position, "trend_flip")
+
+    def open_trend_trades(self, db, bot: Bot, readings: dict) -> None:
+        entries = sorted((s for s, r in readings.items() if r.entry_side and s in trend.SYMBOLS),
+                         key=lambda s: trend.PRIORITY[s])
+        if not entries:
+            return
+        if self.site() == "main site" and not settings.bot_live_trading:
+            raise ExchangeError("The bot does not trade on the main site until BOT_LIVE_TRADING=true is set.")
+        connection, key, secret = self.keys(db, bot.user_id)
+        tracked = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name,
+                                                    BotTrade.status.in_(TRACKED))).all()
+        slots = settings.bot_trend_max_positions - sum(1 for t in tracked if trend.is_trend(t))
+        held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in tracked}
+        if settings.bot_margin_mode == "cross":
+            self.client.ensure_margin_mode(key, secret)
+        equity, available = self.client.trading_balance(key, secret)
+        margin = equity * settings.bot_trend_margin_percent / 100
+        risk_budget = equity * settings.bot_trend_risk_percent / 100
+
+        def skip(symbol, reason, message, **details):
+            snapshot = dict(symbol=symbol, side=readings[symbol].entry_side, **readings[symbol].to_dict())
+            entry_decision(db, bot.user_id, "signal_skipped", reason, f"Trend {symbol}: {message}", snapshot,
+                           strategy=trend.STRATEGY, exit_policy="trend_breakeven_flip", **details)
+
+        for symbol in entries:
+            if slots <= 0:
+                skip(symbol, "slots_full", f"all {settings.bot_trend_max_positions} trend slots are in use.",
+                     slot_limit=settings.bot_trend_max_positions)
+                continue
+            if symbol in held:
+                skip(symbol, "symbol_reserved", "a position or pending entry on this coin already exists.")
+                continue
+            retry_at = self.rejected_until.get((bot.user_id, symbol), 0)
+            if retry_at > self.now_ms():
+                skip(symbol, "recently_rejected", "the exchange rejected the last entry.", retry_at_ms=retry_at)
+                continue
+            if margin <= 0 or available <= 0:
+                skip(symbol, "no_available_margin", "no available margin.", equity=equity, available=available)
+                continue
+            try:
+                trade = self.open_trend_one(db, bot, connection, key, secret, symbol, readings[symbol],
+                                            min(margin, available), risk_budget, equity, skip)
+            except ExchangeError as error:
+                skip(symbol, "exchange_error", error.message, exchange_code=error.code)
+                if error.status == 400 and settings.bot_reject_cooldown_minutes > 0:
+                    self.rejected_until[(bot.user_id, symbol)] = self.now_ms() + settings.bot_reject_cooldown_minutes * 60_000
+                db.commit()
+                continue
+            if trade is None:
+                continue
+            slots -= 1
+            available -= trade.margin + trade.qty * trade.entry_price * trade.signal["taker_fee_rate"]
+            held.add(symbol)
+            db.commit()
+            self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
+            db.commit()
+
+    def open_trend_one(self, db, bot, connection, key, secret, symbol, reading, margin, risk_budget, equity,
+                       skip, leverage_limit=None) -> BotTrade | None:
+        rules = self.instrument_rules.get(symbol)
+        side = reading.entry_side
+        if rules is None:
+            skip(symbol, "missing_instrument_rules", "instrument rules unavailable.")
+            return None
+        maximum = (self.client.leverage_limit(key, secret, symbol, side)
+                   if self.venue_name == "BingX" else rules["max_leverage"])
+        leverage = min(settings.bot_trend_leverage, maximum or settings.bot_trend_leverage)
+        if leverage_limit is not None:
+            leverage = min(leverage, leverage_limit)
+        fee_rate = self.client.taker_fee_rate(key, secret, symbol)
+        price = reading.close
+        planned = trend.plan(side, price, reading.atr, fee_rate)
+        stop_loss = bybit.away_from(price, planned["stop"], rules["tick"])
+        if stop_loss <= 0:
+            skip(symbol, "invalid_exit_price", "the 2 ATR stop is not a valid price.", stop_loss=stop_loss)
+            return None
+        unit_risk = strategy.stop_loss_cost(price, stop_loss, fee_rate, settings.bot_risk_slippage_percent)
+        max_notional = margin / (1 / leverage + fee_rate)
+        capacity_qty = rules["max_market_qty"]
+        if self.venue_name == "BingX":
+            self.client.prepare_leverage(key, secret, symbol, leverage, side)
+            available_qty, available_value = self.client.entry_capacity(key, secret, symbol, side, leverage)
+            capacity_qty = min(capacity_qty, available_qty)
+            max_notional = min(max_notional, available_value)
+        qty = bybit.floor_to_step(min(max_notional / price, capacity_qty, risk_budget / unit_risk), rules["qty_step"])
+        if qty <= 0 or qty < rules["min_qty"] or qty * price < rules["min_notional"]:
+            skip(symbol, "below_order_minimum", "quantity is below the exchange minimum.",
+                 qty=qty, min_qty=rules["min_qty"], notional=qty * price, min_notional=rules["min_notional"])
+            return None
+        link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
+        try:
+            if self.venue_name != "BingX":
+                self.client.set_leverage(key, secret, symbol, leverage)
+            order_id = self.client.open_market(key, secret, symbol, side, bybit.format_step(qty, rules["qty_step"]),
+                                               "", bybit.format_step(stop_loss, rules["tick"]), link_id)
+        except ExchangeError as error:
+            hint = re.search(r"leverage to (\d+(?:\.\d+)?) or below", error.message, re.I)
+            if error.code != 110090 or leverage_limit is not None or not hint or not 1 <= float(hint.group(1)) < leverage:
+                raise
+            return self.open_trend_one(db, bot, connection, key, secret, symbol, reading, margin, risk_budget,
+                                       equity, skip, float(hint.group(1)))
+        trade = BotTrade(
+            user_id=bot.user_id, exchange_name=connection.exchange_name, network=self.site(),
+            symbol=symbol, side=side, qty=qty, leverage=leverage, margin=qty * price / leverage,
+            entry_price=price, take_profit=0.0, stop_loss=stop_loss, status="open",
+            order_id=order_id, order_link_id=link_id, opened_at=self.now(),
+            signal={"strategy": trend.STRATEGY, "symbol": symbol, "side": side, "price": price,
+                    "atr": reading.atr, "reading": reading.to_dict(), "taker_fee_rate": fee_rate,
+                    "risk": {"budget_usdt": risk_budget, "estimated_loss_usdt": qty * unit_risk,
+                             "slippage_percent": settings.bot_risk_slippage_percent},
+                    "sizing": {"equity": equity, "margin_limit": margin, "leverage": leverage,
+                               "risk_percent": settings.bot_trend_risk_percent,
+                               "margin_percent": settings.bot_trend_margin_percent},
+                    "instrument": {"tick": rules["tick"], "qty_step": rules["qty_step"]},
+                    "trend": {**planned, "stop": stop_loss, "armed": False, "fill": price}},
+        )
+        db.add(trade)
+        db.commit()  # keep the accepted order recoverable if a later read fails
+        for position in self.client.open_positions(key, secret):
+            if position["symbol"] == symbol and position["side"] == side and position["size"] > 0:
+                self.sync_trend_fill(trade, position)
+        self.capture_entry_fees(db, key, secret, trade)
+        db.flush()
+        record(db, bot.user_id, "trade_opened",
+               f"Trend: opened {'long' if side == 'Buy' else 'short'} {symbol} at {trade.entry_price:g} "
+               f"(stop {stop_loss:g}, breakeven after {trade.signal['trend']['one_r']:g}).",
+               trade_id=trade.id, order_id=order_id, qty=trade.qty, leverage=leverage, margin=trade.margin,
+               stop_loss=stop_loss, strategy=trend.STRATEGY, reading=reading.to_dict())
+        return trade
+
+    def sync_trend_fill(self, trade, position) -> None:
+        """Re-anchor +1R and breakeven on the exchange's fill. The exchange stop stays where it was placed."""
+        fill = position.get("entry_price") or 0
+        if self.venue_name == "Bybit" and position.get("size"):
+            trade.qty = position["size"]
+        elif position.get("size") != trade.qty:
+            fill = trade.entry_price  # another fill shares the account position: keep our order's price
+        state = (trade.signal or {}).get("trend") or {}
+        if fill <= 0 or state.get("fill") == fill or state.get("armed"):
+            return
+        trade.entry_price = fill
+        trade.margin = fill * trade.qty / trade.leverage
+        replanned = trend.plan(trade.side, fill, trade.signal["atr"], trade.signal["taker_fee_rate"])
+        trade.signal = {**trade.signal, "trend": {**state, "one_r": replanned["one_r"],
+                                                  "breakeven": replanned["breakeven"], "fill": fill}}
+
+    def manage_trend(self, db, bot, key, secret, trade, position) -> None:
+        trade.close_checks = 0
+        if trade.status == "closing":
+            close_id = (trade.signal or {}).get("close_order_id")
+            if close_id:
+                state = self.client.order_state(key, secret, trade.symbol, close_id)
+                if state and state["status"] in ("Rejected", "Cancelled", "PartiallyFilledCanceled"):
+                    self.close_trend(db, bot, key, secret, trade, position, trade.exit_reason or "trend_flip")
+            return
+        self.sync_trend_fill(trade, position)
+        if bot.status == "stopping" and bot.close_positions:
+            self.close_trend(db, bot, key, secret, trade, position, "stopped")
+            return
+        state = trade.signal["trend"]
+        updated, close = trend.breakeven_step(state, trade.side, position.get("mark_price"))
+        if updated is not state:
+            trade.signal = {**trade.signal, "trend": updated}
+            record(db, bot.user_id, "trend_breakeven_armed",
+                   f"Trend {trade.symbol}: +1R reached; closes if price returns to {updated['breakeven']:g}.",
+                   trade_id=trade.id, mark=position.get("mark_price"), breakeven=updated["breakeven"])
+        if close:
+            self.close_trend(db, bot, key, secret, trade, position, "breakeven_stop")
+
+    def close_trend(self, db, bot, key, secret, trade, position, reason) -> None:
+        rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}
+        qty = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
+        close_id = self.client.close_market(key, secret, trade.symbol, trade.side,
+                                            bybit.format_step(qty, rules.get("qty_step") or 0.001),
+                                            f"sm7x-c-{secrets.token_hex(8)}")
+        if self.venue_name != "Bybit":
+            trade.signal = {**trade.signal, "close_order_id": close_id}
+        trade.status, trade.exit_reason = "closing", reason
+        record(db, bot.user_id, "trade_closing", f"Trend: closing {trade.symbol} ({reason.replace('_', ' ')}).",
+               trade_id=trade.id, strategy=trend.STRATEGY, mark=position.get("mark_price"))
+
     # ---- managing open trades -----------------------------------------------------
     def end_if_plan_expired(self, db, bot: Bot) -> None:
         """When the user's plan has ended: no new trades, and close open positions now."""
@@ -945,6 +1208,12 @@ class Engine:
                 continue
             self.capture_entry_fees(db, key, secret, trade)
             position = positions.get((trade.symbol, trade.side))
+            if trend.is_trend(trade):
+                if position and position["size"] > 0:
+                    self.manage_trend(db, bot, key, secret, trade, position)
+                else:
+                    self.finish(db, bot, trade, key, secret)
+                continue
             if position and position["side"] == trade.side and position["size"] > 0:
                 trade.close_checks = 0
                 retry_reason = None

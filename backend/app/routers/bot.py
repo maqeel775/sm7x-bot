@@ -53,7 +53,9 @@ def _trade(t: BotTrade) -> dict:
     risk = (t.signal or {}).get("risk") or {}
     return {
         "id": t.id, "exchange_name": t.exchange_name, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
-        "entry_price": t.entry_price, "exit_price": t.exit_price, "take_profit": None if (t.signal or {}).get("floating_tp") else t.take_profit,
+        "strategy": "trend" if (t.signal or {}).get("strategy") == "trend_supertrend_4h" else "main",
+        "entry_price": t.entry_price, "exit_price": t.exit_price,
+        "take_profit": None if (t.signal or {}).get("floating_tp") or (t.signal or {}).get("strategy") == "trend_supertrend_4h" else t.take_profit,
         "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
         "trailing": {k: trailing[k] for k in ("active_price", "distance", "immediate") if k in trailing} or None,
         "risk": {"estimated_loss_usdt": risk["estimated_loss_usdt"]} if "estimated_loss_usdt" in risk else None,

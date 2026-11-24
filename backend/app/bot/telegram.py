@@ -86,9 +86,16 @@ def _on(trade) -> str:
 
 
 def opened_text(trade) -> str:
-    profit = f"Trailing profit · Milestone: {_price(trade.take_profit)}" if (trade.signal or {}).get("floating_tp") else f"Take profit: {_price(trade.take_profit)}"
+    signal = trade.signal or {}
+    if signal.get("strategy") == "trend_supertrend_4h":
+        profit = f"Trend exit (4h Supertrend) · Breakeven after {_price(signal.get('trend', {}).get('one_r'))}"
+    elif signal.get("floating_tp"):
+        profit = f"Trailing profit · Milestone: {_price(trade.take_profit)}"
+    else:
+        profit = f"Take profit: {_price(trade.take_profit)}"
+    label = "SM7X Trend" if signal.get("strategy") == "trend_supertrend_4h" else "SM7X"
     return (
-        f"SM7X opened {_side(trade.side)} {trade.symbol}{_on(trade)}\n"
+        f"{label} opened {_side(trade.side)} {trade.symbol}{_on(trade)}\n"
         f"Price: {_price(trade.entry_price)}\n"
         f"Size: {trade.qty:g} ({trade.leverage}x, margin {trade.margin:,.2f} USDT)\n"
         f"{profit} · Stop: {_price(trade.stop_loss)}"
@@ -102,6 +109,8 @@ REASONS = {
     "time_limit": "time limit",
     "trailing_stop": "trailing stop",
     "stopped": "bot stopped",
+    "trend_flip": "4h trend reversed",
+    "breakeven_stop": "breakeven stop",
     "closed_on_bybit": "closed on the exchange",
 }
 
@@ -115,7 +124,8 @@ def _reason(trade) -> str:
 def closed_text(trade, minutes_held: int) -> str:
     pnl = "unknown" if trade.pnl is None else f"{trade.pnl:+,.2f} USDT"
     return (
-        f"SM7X closed {_side(trade.side)} {trade.symbol}{_on(trade)}\n"
+        f"{'SM7X Trend' if (trade.signal or {}).get('strategy') == 'trend_supertrend_4h' else 'SM7X'} closed "
+        f"{_side(trade.side)} {trade.symbol}{_on(trade)}\n"
         f"Price: {_price(trade.exit_price)} (entry {_price(trade.entry_price)})\n"
         f"PnL: {pnl}\n"
         f"Reason: {_reason(trade)} · held {minutes_held} min"

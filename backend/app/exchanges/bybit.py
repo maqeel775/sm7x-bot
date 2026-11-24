@@ -535,14 +535,19 @@ def set_leverage(api_key: str, api_secret: str, symbol: str, leverage: float) ->
 
 
 def open_market(api_key: str, api_secret: str, symbol: str, side: str, qty: str, take_profit: str, stop_loss: str, link_id: str) -> str:
-    """Market order with take-profit and stop-loss held by Bybit. Returns Bybit's order id."""
-    result = _post("/v5/order/create", api_key, api_secret, {
+    """Market order with take-profit and stop-loss held by Bybit. Returns Bybit's order id.
+    An empty take_profit places the stop loss only."""
+    body = {
         "category": "linear", "symbol": symbol, "side": side, "orderType": "Market", "qty": qty,
         "positionIdx": 0, "orderLinkId": link_id,
         "takeProfit": take_profit, "stopLoss": stop_loss, "tpslMode": "Full",
         "tpOrderType": "Market", "slOrderType": "Market",
         "tpTriggerBy": settings.bot_trigger_price, "slTriggerBy": settings.bot_trigger_price,
-    })
+    }
+    if not take_profit:
+        for field in ("takeProfit", "tpOrderType", "tpTriggerBy"):
+            body.pop(field)
+    result = _post("/v5/order/create", api_key, api_secret, body)
     return str(result.get("orderId") or "")
 
 

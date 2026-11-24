@@ -23,6 +23,10 @@ def infer(trade) -> str:
         return unknown
     signal = trade.signal or {}
     direction = 1 if trade.side == "Buy" else -1
+    if signal.get("strategy") == "trend_supertrend_4h":
+        # No take profit: only the exchange stop closes it without the worker.
+        tolerance = abs(entry - trade.stop_loss) * 0.25
+        return "stop_loss" if direction * (exit_price - trade.stop_loss) <= tolerance else unknown
     tolerance = abs(trade.take_profit - entry) * 0.25
     if not signal.get("floating_tp") and direction * (exit_price - trade.take_profit) >= -tolerance:
         return "take_profit"

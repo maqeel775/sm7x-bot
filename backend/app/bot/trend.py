@@ -1,0 +1,151 @@
+"""Second strategy: 4h Supertrend(10, 3) + EMA200 trend following on the top 30 coins.
+
+Runs beside the main strategy on every exchange, with its own slots, sizing and exits:
+- Entry: on a closed 4h candle where Supertrend flips up and the close is above EMA200 (long),
+  or flips down and the close is below EMA200 (short). Market order right after the close.
+- Stop: 2 x ATR14 (4h) from entry, held on the exchange from the moment of entry.
+- Breakeven: once price has moved +1R (the stop distance) in favour, the worker closes the
+  position if price comes back to entry plus round-trip fees.
+- Exit: when a closed 4h candle turns Supertrend against the position. No fixed take profit
+  and no time limit.
+
+Pure functions only; the engine does the exchange calls. Research basis:
+app/bot/major_trend_research.py and reports/major-trend-*.json.
+"""
+from dataclasses import dataclass
+
+STRATEGY = "trend_supertrend_4h"
+INTERVAL = "240"
+CANDLE_MS = 4 * 60 * 60_000
+BARS = 500
+MIN_BARS = 260
+ST_PERIOD, ST_MULT = 10, 3.0
+EMA_PERIOD = 200
+ATR_PERIOD = 14
+STOP_ATR = 2.0
+ENTRY_WINDOW_MS = 30 * 60_000  # only enter within 30 minutes of the 4h close
+BREAKEVEN_BUFFER = 0.0005  # added to the round-trip taker fee when placing the breakeven level
+
+# Top 30 by market cap (CoinGecko, 25 Nov 2026) with USDT perpetuals; stablecoins excluded.
+# Symbols an exchange does not list are skipped on that exchange.
+SYMBOLS = ('BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'XRPUSDT', 'SOLUSDT', 'TRXUSDT', 'HYPEUSDT', 'ZECUSDT',
+           'XMRUSDT', 'DOGEUSDT', 'LINKUSDT', 'ADAUSDT', 'XLMUSDT', 'BCHUSDT', 'NEARUSDT', 'LTCUSDT',
+           'CCUSDT', 'AVAXUSDT', 'UNIUSDT', 'GRAMUSDT', 'SUIUSDT', 'HBARUSDT', 'SHIB1000USDT', 'QNTUSDT',
+           'TAOUSDT', 'MUSDT', '1000PEPEUSDT', 'AAVEUSDT', 'ONDOUSDT', 'ENAUSDT')
+PRIORITY = {s: i for i, s in enumerate(SYMBOLS)}  # larger market cap first when slots are short
+
+
+def is_trend(trade) -> bool:
+    return ((getattr(trade, "signal", None) or {}).get("strategy") == STRATEGY)
+
+
+def ema(values, period):
+    out, k, value = [], 2 / (period + 1), None
+    for i, v in enumerate(values):
+        if i + 1 < period:
+            out.append(None)
+            continue
+        value = sum(values[i + 1 - period:i + 1]) / period if value is None else value + k * (v - value)
+        out.append(value)
+    return out
+
+
+def atr(highs, lows, closes, period=ATR_PERIOD):
+    """Wilder ATR per bar (None until enough bars)."""
+    trs = [highs[0] - lows[0]] + [max(h - l, abs(h - pc), abs(l - pc))
+                                  for h, l, pc in zip(highs[1:], lows[1:], closes[:-1])]
+    out, value = [], None
+    for i, tr in enumerate(trs):
+        if i + 1 < period:
+            out.append(None)
+            continue
+        value = sum(trs[:period]) / period if value is None else (value * (period - 1) + tr) / period
+        out.append(value)
+    return out
+
+
+def supertrend(highs, lows, closes, period=ST_PERIOD, mult=ST_MULT):
+    """Direction per bar: 1 up, -1 down, None before ATR exists (TradingView ta.supertrend bands)."""
+    a = atr(highs, lows, closes, period)
+    direction, upper, lower, out = 1, None, None, []
+    for i in range(len(closes)):
+        if a[i] is None:
+            out.append(None)
+            continue
+        mid = (highs[i] + lows[i]) / 2
+        up, lo = mid + mult * a[i], mid - mult * a[i]
+        prev_close = closes[i - 1] if i else closes[i]
+        upper = up if upper is None or up < upper or prev_close > upper else upper
+        lower = lo if lower is None or lo > lower or prev_close < lower else lower
+        if direction == 1 and closes[i] < lower:
+            direction = -1
+        elif direction == -1 and closes[i] > upper:
+            direction = 1
+        out.append(direction)
+    return out
+
+
+@dataclass
+class Reading:
+    """Indicators on the last closed 4h candle."""
+    start: int
+    close: float
+    direction: int
+    previous_direction: int
+    ema200: float
+    atr: float
+
+    @property
+    def entry_side(self) -> str | None:
+        if self.direction == self.previous_direction:
+            return None
+        if self.direction == 1 and self.close > self.ema200:
+            return "Buy"
+        if self.direction == -1 and self.close < self.ema200:
+            return "Sell"
+        return None
+
+    def exit_due(self, side: str) -> bool:
+        return self.direction == (-1 if side == "Buy" else 1)
+
+    def to_dict(self) -> dict:
+        return dict(candle_start=self.start, close=self.close, supertrend=self.direction,
+                    previous_supertrend=self.previous_direction, ema200=round(self.ema200, 10),
+                    atr=round(self.atr, 10))
+
+
+def read(candles) -> Reading | None:
+    """candles: closed 4h Candle objects (or rows) oldest first."""
+    if len(candles) < MIN_BARS:
+        return None
+    rows = [(c.start, c.high, c.low, c.close) if hasattr(c, "start") else (int(c[0]), c[2], c[3], c[4])
+            for c in candles]
+    highs = [r[1] for r in rows]
+    lows = [r[2] for r in rows]
+    closes = [r[3] for r in rows]
+    st = supertrend(highs, lows, closes)
+    e = ema(closes, EMA_PERIOD)
+    a = atr(highs, lows, closes)
+    if None in (st[-1], st[-2], e[-1], a[-1]) or a[-1] <= 0:
+        return None
+    return Reading(rows[-1][0], closes[-1], st[-1], st[-2], e[-1], a[-1])
+
+
+def plan(side: str, entry: float, atr_value: float, fee_rate: float) -> dict:
+    """Stop, +1R trigger and breakeven level for an entry price."""
+    sign = 1 if side == "Buy" else -1
+    risk = STOP_ATR * atr_value
+    return dict(stop=entry - sign * risk, unit_r=risk, one_r=entry + sign * risk,
+                breakeven=entry * (1 + sign * (2 * fee_rate + BREAKEVEN_BUFFER)))
+
+
+def breakeven_step(state: dict, side: str, mark: float) -> tuple[dict, bool]:
+    """Advance the worker-held breakeven. Returns (new state, close now)."""
+    sign = 1 if side == "Buy" else -1
+    if not mark or mark <= 0:
+        return state, False
+    if not state.get("armed"):
+        if sign * (mark - state["one_r"]) >= 0:
+            return {**state, "armed": True}, False
+        return state, False
+    return state, sign * (mark - state["breakeven"]) <= 0

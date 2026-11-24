@@ -11,6 +11,12 @@ x-demo-env: &demo_env
   BOT_MARGIN_PERCENT: "5"
   BOT_LEVERAGE: "15"
   BOT_UNIVERSE_SIZE: "300"
+  # Second strategy: 4h Supertrend + EMA200 on the top 30 coins, own 4 slots (app/bot/trend.py).
+  BOT_TREND_ENABLED: "true"
+  BOT_TREND_MAX_POSITIONS: "4"
+  BOT_TREND_RISK_PERCENT: "0.25"
+  BOT_TREND_MARGIN_PERCENT: "5"
+  BOT_TREND_LEVERAGE: "15"
   SHOW_UNIFIED_TRADING_BALANCE: "true"
 
 services:

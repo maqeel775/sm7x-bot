@@ -96,6 +96,14 @@ class Settings(BaseSettings):
     bot_entry_order: Literal["market", "limit"] = "market"
     bot_poll_seconds: int = 5
 
+    # Second strategy (app/bot/trend.py): 4h Supertrend + EMA200 on the top 30 coins. Runs beside
+    # the main strategy with its own slots and sizing; the main strategy's limits do not apply.
+    bot_trend_enabled: bool = False
+    bot_trend_max_positions: int = Field(default=4, ge=0)
+    bot_trend_risk_percent: float = Field(default=0.25, gt=0, le=100)  # stop loss cost, share of equity
+    bot_trend_margin_percent: float = Field(default=5.0, gt=0, le=100)  # maximum margin per position
+    bot_trend_leverage: int = Field(default=15, ge=1)  # or the pair's maximum when that is lower
+
     # Telegram notifications. Create a bot with @BotFather and paste its token here.
     telegram_bot_token: str = ""
 
