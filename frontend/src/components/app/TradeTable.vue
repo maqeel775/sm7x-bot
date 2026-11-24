@@ -42,7 +42,7 @@ const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_s
           <td v-if="openPositions" class="px-5 py-4 text-right whitespace-nowrap text-red-300">{{ price(trade.stop_loss) }}</td>
           <template v-else>
             <td class="px-4 py-4 whitespace-nowrap"><span class="rounded-md border border-sm-line bg-white/[0.025] px-2 py-1 text-[11px] text-gray-300">{{ reasons[trade.exit_reason] || 'Closed' }}</span></td>
-            <td class="px-5 py-4 text-right font-bold whitespace-nowrap" :class="trade.pnl > 0 ? 'text-sm-teal' : trade.pnl < 0 ? 'text-red-300' : 'text-sm-muted'"><template v-if="trade.pnl != null">{{ signed(trade.pnl) }}</template>
+            <td class="px-5 py-4 text-right font-bold whitespace-nowrap" :class="trade.pnl > 0 ? 'text-sm-teal' : trade.pnl < 0 ? 'text-red-300' : 'text-sm-muted'"><template v-if="trade.pnl != null">{{ signed(trade.pnl) }}<p v-if="trade.funding_estimated" class="text-[11px] font-normal text-sm-muted">Funding estimated</p></template>
               <template v-else>
                 <span class="text-xs font-medium">{{ settlementLabels[trade.settlement_wait] || 'Matching exchange fills' }}</span>
                 <p v-if="trade.pnl_before_funding != null" class="text-[11px] font-normal">{{ signed(trade.pnl_before_funding) }} before funding</p>

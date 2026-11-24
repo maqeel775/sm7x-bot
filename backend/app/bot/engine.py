@@ -42,6 +42,9 @@ GRACE_MS = 3_000  # wait this long after a candle closes before reading it
 HOUR_MS = 60 * 60_000
 REFRESH_SECONDS = 6 * 60 * 60  # how often the pair list and trading rules are reloaded
 CLOSE_CHECKS = 6  # cycles to wait for Bybit's closed-PnL record before giving up on the figure
+# After this long without the account's funding record, settle with funding estimated from
+# public funding rates and mark prices (Bybit Demo's ledger can stop updating for hours).
+FUNDING_FALLBACK_MS = 6 * HOUR_MS
 ACTIVE = ("open", "closing")
 # A resting limit entry is tracked too: it holds a slot and its symbol until it fills or expires.
 TRACKED = ("pending",) + ACTIVE
@@ -179,8 +182,12 @@ class Engine:
             self.defer_settlement(trade, "connection")
             return
         if self.settle(trade, key, secret):
-            record(db, trade.user_id, "trade_reconciled", f"Confirmed {trade.symbol} close on {self.venue_name}.",
-                   trade_id=trade.id, pnl=trade.pnl, exit_price=trade.exit_price)
+            estimated = trade.signal["settlement"].get("funding_estimated")
+            record(db, trade.user_id, "trade_reconciled",
+                   f"Confirmed {trade.symbol} close on {self.venue_name}"
+                   + (f" (funding {trade.signal['settlement']['funding']:+.2f} USDT estimated from public rates: "
+                      f"the account ledger had no record)." if estimated else "."),
+                   trade_id=trade.id, pnl=trade.pnl, exit_price=trade.exit_price, funding_estimated=bool(estimated))
 
     def guard(self, db, bot: Bot | None, step, *args):
         """Run one step; record any failure against the bot and carry on."""
@@ -1396,6 +1403,12 @@ class Engine:
             trade.exit_reason = result["reason"] or self.exit_reason(trade)
         details = {k: result[k] for k in ("source", "exit_order_ids", "funding", "before_funding") if k in result}
         if result["pnl"] is None:
+            estimate = self.estimate_missing_funding(trade, result)
+            if estimate is not None:
+                result = {**result, "pnl": round(result["before_funding"] + estimate["funding"], 4)}
+                details.update(source="order_fills_estimated_funding", funding=estimate["funding"],
+                               funding_estimated=True, funding_events=estimate["events"])
+        if result["pnl"] is None:
             self.defer_settlement(trade, result["waiting_for"], **details)
             return False
         trade.pnl = result["pnl"]
@@ -1406,6 +1419,18 @@ class Engine:
                            loss_above_plan_usdt=max(0., -trade.pnl - planned))
         trade.signal = {**(trade.signal or {}), "settlement": details}
         return True
+
+    def estimate_missing_funding(self, trade, result) -> dict | None:
+        """Exit and fees are verified but the account never recorded funding: estimate it."""
+        if (result.get("waiting_for") != "funding" or result.get("before_funding") is None
+                or not hasattr(self.client, "estimated_funding")
+                or self.now_ms() - result["closed_ms"] < FUNDING_FALLBACK_MS):
+            return None
+        try:
+            return self.client.estimated_funding(trade.symbol, trade.side, trade.qty,
+                                                 round(aware(trade.opened_at).timestamp() * 1000), result["closed_ms"])
+        except ExchangeError:
+            return None
 
     def finish(self, db, bot: Bot, trade: BotTrade, key: str, secret: str) -> None:
         """The position is gone. Delayed records are retried separately from trading."""

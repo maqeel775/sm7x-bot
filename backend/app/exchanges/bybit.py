@@ -719,6 +719,37 @@ def funding_events(symbol, start_ms, close_ms):
     return None
 
 
+def estimated_funding(symbol: str, side: str, qty: float, start_ms: int, close_ms: int) -> dict | None:
+    """Funding for a closed position from public data, when the account ledger never records it.
+    Each settlement inside the trade pays rate x size x mark price (longs pay a positive rate).
+    None when the schedule, a rate or a mark price cannot be established."""
+    events = funding_events(symbol, start_ms, close_ms)
+    if events is None:
+        return None
+    if not events:
+        return {"funding": 0.0, "events": []}
+    history = _public("/v5/market/funding/history", {
+        "category": "linear", "symbol": symbol, "startTime": min(events), "endTime": max(events), "limit": 200})
+    rates = {int(r["fundingRateTimestamp"]): Decimal(r["fundingRate"]) for r in history.get("list") or []
+             if r.get("symbol") == symbol and r.get("fundingRate") not in (None, "")}
+    sign = Decimal(1 if side == "Buy" else -1)
+    total, details = Decimal(0), []
+    for moment in events:
+        if moment not in rates:
+            return None
+        bars = _public("/v5/market/mark-price-kline", {
+            "category": "linear", "symbol": symbol, "interval": "1", "start": moment, "end": moment, "limit": 1,
+        }).get("list") or []
+        bar = next((b for b in bars if int(b[0]) == moment), None)
+        if bar is None or Decimal(bar[1]) <= 0:
+            return None
+        mark = Decimal(bar[1])  # mark price at the settlement minute's open
+        amount = -sign * rates[moment] * Decimal(str(qty)) * mark
+        total += amount
+        details.append({"time_ms": moment, "rate": float(rates[moment]), "mark": float(mark), "amount": float(round(amount, 6))})
+    return {"funding": float(round(total, 6)), "events": details}
+
+
 def trade_funding(key, secret, entry, exits):
     """Use signed account funding amounts only for matching settlement times and position sizes."""
     start, end = int(entry["createdTime"]), int(exits[-1]["updatedTime"])
