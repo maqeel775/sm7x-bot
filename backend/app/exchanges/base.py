@@ -11,7 +11,7 @@ class ExchangeError(Exception):
     problem, 502 when the exchange could not be reached or answered oddly.
     """
 
-    def __init__(self, message: str, status: int = 400, code: int | None = None):
+    def __init__(self, message: str, status: int = 400, code: int | str | None = None):
         super().__init__(message)
         self.message = message
         self.status = status

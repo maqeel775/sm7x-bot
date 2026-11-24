@@ -35,7 +35,8 @@ class Weex(DemoPerpetual):
                 str(result.get("code", "0")) not in ("00000", "0", "200", "200000")):
             reason = safe_reason(result.get("msg") or result.get("message"))
             detail = f": {reason}" if reason else ""
-            raise ExchangeError(f"WEEX rejected the request ({result.get('errorCode') or result.get('code')}){detail}.")
+            code = result.get("errorCode") or result.get("code")
+            raise ExchangeError(f"WEEX rejected the request ({code}){detail}.", code=code)
         return result
 
     def check_key(self, key, secret):
@@ -148,7 +149,12 @@ class Weex(DemoPerpetual):
         return order_state(self.call("order", {"orderId": order_id}, auth=(key, secret)))
 
     def cancel_order(self, key, secret, symbol, order_id):
-        self.call("order", {"orderId": order_id}, auth=(key, secret), method="DELETE")
+        try:
+            self.call("order", {"orderId": order_id}, auth=(key, secret), method="DELETE")
+        except ExchangeError as error:
+            # The pending-order manager reads the final filled quantity immediately after cancel.
+            if error.code != "FAILED_ORDER_FILLED":
+                raise
 
     def fills(self, key, secret, symbol, *, order_id=None, start=None, end=None):
         params = dict(symbol=symbol, limit=100)

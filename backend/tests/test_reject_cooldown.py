@@ -105,6 +105,16 @@ class ExchangeReasonTests(unittest.TestCase):
         self.assertEqual(raised.exception.message, "BingX rejected the request (code 101209).")
 
     @patch("app.exchanges.weex.request_json")
+    def test_cancel_racing_a_fill_allows_status_reconciliation(self, transport):
+        import json
+        auth = ("demo", json.dumps(["secret", "passphrase"]))
+        transport.return_value = {"success": False, "errorCode": "FAILED_ORDER_FILLED"}
+        Weex().cancel_order(*auth, "BTCUSDT", "1")
+        transport.return_value = {"success": False, "errorCode": "OTHER"}
+        with self.assertRaises(ExchangeError):
+            Weex().cancel_order(*auth, "BTCUSDT", "1")
+
+    @patch("app.exchanges.weex.request_json")
     def test_weex_error_includes_its_reason(self, transport):
         transport.return_value = {"code": "40015", "msg": "Insufficient balance"}
         with self.assertRaises(ExchangeError) as raised:
