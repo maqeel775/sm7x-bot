@@ -150,6 +150,36 @@ class LimitEntryEngineTests(unittest.TestCase):
         self.assertEqual(float(self.client.open_limit.call_args.args[4]), trade.qty)
         self.assertAlmostEqual(trade.margin, trade.qty * trade.entry_price / trade.leverage)
 
+    def test_half_r_trail_is_scoped_to_new_bingx_demo_entries(self):
+        self.client.leverage_limit.return_value = 5
+        self.client.entry_capacity.return_value = (1000, 100000)
+        self.client.entry_quote.return_value = dict(bid=100, ask=100.01, exchange_ms=self.engine.now_ms(),
+            depth={"mark": dict(price=100, observed_ms=self.engine.now_ms()), "bids": [[100, 1000]],
+                   "asks": [[100.01, 1000]]})
+        with patch.object(settings, "bot_exit_policy", "risk_reward_v2"), patch.object(self.engine, "site", return_value="demo trading"), patch(
+                "app.bot.engine.exit_depth.decision", return_value={"action": "keep"}) as gate:
+            for venue in ("Bybit", "WEEX", "BingX"):
+                self.engine.venue_name = venue
+                for side in ("Buy", "Sell"):
+                    trade = self.place(side)
+                    policy = trade.signal["exit_policy"]
+                    self.assertEqual(policy["activation_risk"], .5 if venue == "BingX" else 0.)
+                    if venue != "BingX":
+                        self.assertNotIn("comparison_activation_risk", policy)
+                        continue
+                    self.assertEqual(gate.call_args.args[5]["activation_risk"], 0.)
+                    config = self.engine.add_trailing_stop(Mock(), self.bot, "", "", trade, RULES["T"])
+                    trade.signal = {**trade.signal, "trailing": config}
+                    earlier = config["comparison"]["active_price"]
+                    sign = 1 if side == "Buy" else -1
+                    self.assertGreater(sign * (config["active_price"] - earlier), 0)
+                    self.assertFalse(self.engine.worker_trail(trade, earlier))
+                    retracement = earlier - sign * (config["distance"] + .01)
+                    self.assertFalse(self.engine.worker_trail(trade, retracement))
+                    self.assertEqual(trade.signal["trailing"]["comparison"]["exit_mark"], retracement)
+                    self.assertFalse(self.engine.worker_trail(trade, config["active_price"]))
+                    self.assertTrue(self.engine.worker_trail(trade, config["active_price"] - sign * (config["distance"] + .01)))
+
     def test_bingx_demo_sizes_order_against_half_budget(self):
         self.engine.venue_name = "BingX"
         self.client._site.return_value = "demo trading"

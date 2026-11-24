@@ -607,6 +607,10 @@ class Engine:
                             qty = evaluation["paper_qty"]
                             paper.update(planned_loss=qty * plan["unit_risk"],
                                          **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan))
+                        if exit_policy["version"] == "risk_reward_v2":
+                            # The entry gate still evaluates the original early exit.
+                            exit_policy = {**exit_policy, "comparison_activation_risk": exit_policy["activation_risk"],
+                                           "activation_risk": 0.5}
             position_margin = qty * price / leverage
             risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                     "slippage_percent": settings.bot_risk_slippage_percent}
@@ -885,6 +889,11 @@ class Engine:
         if all(registered.get(k) == v for k, v in config.items()):
             return registered  # preserve the exchange's best price across worker cycles
         if self.venue_name != "Bybit":
+            policy = signal.get("exit_policy") or {}
+            if self.venue_name == "BingX" and "comparison_activation_risk" in policy:
+                baseline = {**policy, "activation_risk": policy["comparison_activation_risk"]}
+                earlier = risk_exits.plan(trade.side, trade.entry_price, fee, tick, baseline)
+                config["comparison"] = {"active_price": earlier["activation"], "distance": earlier["distance"]}
             return {**config, "managed_by": "worker"}
         retry = signal.get("trailing_retry") or {}
         if retry.get("config") == config and self.clock() < retry["after"]:
@@ -1019,13 +1028,25 @@ class Engine:
         if config.get("managed_by") != "worker" or not mark or mark <= 0:
             return False
         direction = 1 if trade.side == "Buy" else -1
-        best = config.get("best")
-        if best is None and direction * (mark - config["active_price"]) < 0:
-            return False
-        if best is None or direction * (mark - best) > 0:
-            config = {**config, "best": mark, "trigger": mark - direction * config["distance"]}
-            trade.signal = {**trade.signal, "trailing": config}
-        return direction * (mark - config["trigger"]) <= 0
+        def advance(state):
+            best = state.get("best")
+            if best is None and direction * (mark - state["active_price"]) < 0:
+                return state, False
+            if best is None or direction * (mark - best) > 0:
+                state = {**state, "best": mark, "trigger": mark - direction * state["distance"]}
+            return state, direction * (mark - state["trigger"]) <= 0
+
+        updated, close = advance(config)
+        baseline = config.get("comparison")
+        if baseline and "exit_mark" not in baseline:
+            observed, crossed = advance(baseline)
+            if crossed:
+                observed = {**observed, "exit_mark": mark}
+            if observed is not baseline:
+                updated = {**updated, "comparison": observed}
+        if updated is not config:
+            trade.signal = {**trade.signal, "trailing": updated}
+        return close
 
     def step_take_profit(self, db, bot, key, secret, trade: BotTrade, position: dict, rules: dict) -> None:
         """risk_reward_v2: once the trailing stop is live and the trade is net positive,
