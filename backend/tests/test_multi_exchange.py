@@ -26,6 +26,33 @@ from app.schemas.exchange import ExchangeConnectRequest
 
 
 class SignedDemoTests(unittest.TestCase):
+    @patch("app.exchanges.bingx.request_json")
+    def test_bingx_connect_checks_numeric_permissions_then_vst_balance(self, transport):
+        permissions = {"permissions": [2, "3"], "note": "demo", "ipAddresses": []}
+        for reply in (permissions, {"code": 0, "data": permissions}):
+            transport.reset_mock()
+            transport.side_effect = [reply, {"code": 0, "data": [
+                {"asset": "VST", "equity": "100", "availableMargin": "99"}]}]
+            self.assertEqual(BingX().check_key("key", "secret"), KeyInfo(True, False, False, None))
+            self.assertEqual([urlsplit(c.args[1]).path for c in transport.call_args_list],
+                             ["/openApi/v1/account/apiPermissions", "/openApi/swap/v3/user/balance"])
+
+    @patch("app.exchanges.bingx.request_json")
+    def test_bingx_unsafe_missing_or_malformed_permissions(self, transport):
+        for grants, expected in [([2], (False, False, False)), ([3], (False, False, False)),
+                                 ([2, 3, 4], (True, False, True)), ([2, 3, 5], (True, True, False)),
+                                 ([2, 3, 7], (True, False, True))]:
+            transport.return_value = {"permissions": grants}
+            self.assertEqual(BingX().check_key("key", "secret"), KeyInfo(*expected, None))
+        for reply in ({}, [], {"permissions": [2, 3, 99]}, {"code": 100419, "permissions": [2, 3]}):
+            transport.return_value = reply
+            with self.assertRaises(ExchangeError) as rejected:
+                BingX().check_key("key", "secret")
+            self.assertNotIn("code None", str(rejected.exception))
+        transport.return_value = {"permissions": [2, 3]}
+        with self.assertRaises(ExchangeError):
+            BingX().call("swap/v2/trade/order")
+
     @patch("app.exchanges.weex.request_json")
     def test_weex_entry_bracket_signature_and_reduce_only_exit(self, transport):
         client = Weex()

@@ -10,6 +10,8 @@ from app.config import settings
 from app.exchanges.base import ExchangeError, KeyInfo
 from app.exchanges.demo import DemoPerpetual, accepted, flag, permission, interval_name, order_state, quotes, request_json
 
+PERMISSIONS_PATH = "v1/account/apiPermissions"
+
 
 def contract(symbol):
     return symbol.removesuffix("USDT") + "-USDT"
@@ -33,15 +35,34 @@ class BingX(DemoPerpetual):
         if p:
             url += "?" + urlencode(p)
         result = request_json(self.NAME, url, method, headers)
-        if str(result.get("code")) != "0":
-            raise ExchangeError(f"BingX rejected the request (code {result.get('code')}).")
+        if not isinstance(result, dict):
+            raise ExchangeError("BingX returned an unexpected response.", 502)
+        # This account endpoint returns the permission object directly on success.
+        if path == PERMISSIONS_PATH and "code" not in result and isinstance(result.get("permissions"), list):
+            return result
+        code = str(result.get("code", ""))
+        if not code.isascii() or not code.isdecimal() or len(code) > 10:
+            raise ExchangeError("BingX returned an unrecognized response. Please retry.", 502)
+        if code != "0":
+            raise ExchangeError(f"BingX rejected the request (code {code}).", code=int(code))
+        if "data" not in result:
+            raise ExchangeError("BingX returned an incomplete response.", 502)
         return result["data"]
 
     def check_key(self, key, secret):
-        p = self.call("v1/account/apiPermissions", auth=(key, secret))
-        self.trading_balance(key, secret)
-        return KeyInfo(permission(p, "enableFutures"), permission(p, "enableWithdrawals"),
-                       permission(p, "enableInternalTransfer") or permission(p, "permitsUniversalTransfer"), None)
+        p = self.call(PERMISSIONS_PATH, auth=(key, secret))
+        if isinstance(p, dict) and "permissions" in p:
+            values = p["permissions"]
+            if not isinstance(values, list) or any(str(v) not in {"1", "2", "3", "4", "5", "7"} for v in values):
+                raise ExchangeError("BingX returned unrecognized API key permissions.", 502)
+            grants = {int(v) for v in values}
+            info = KeyInfo({2, 3} <= grants, 5 in grants, bool({4, 7} & grants), None)
+        else:
+            info = KeyInfo(permission(p, "enableFutures"), permission(p, "enableWithdrawals"),
+                           permission(p, "enableInternalTransfer") or permission(p, "permitsUniversalTransfer"), None)
+        if info.can_trade and not info.can_withdraw and not info.can_transfer:
+            self.trading_balance(key, secret)
+        return info
 
     def hedge(self, key, secret):
         r = self.call("swap/v1/positionSide/dual", auth=(key, secret))
