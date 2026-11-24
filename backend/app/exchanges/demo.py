@@ -15,10 +15,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request_json(name, url, method="GET", headers=None, body=None):
+def request_json(name, url, method="GET", headers=None, body=None, *, timeout=8):
     request = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
     try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=8) as response:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
         # Signed URLs and exchange messages may contain credential material.

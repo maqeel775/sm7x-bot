@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 
 from app import subscriptions
-from app.bot import exit_reasons
+from app.bot import exit_depth, exit_reasons
 from app.bot import strategy, telegram, risk_exits
 from app.bot.strategy import Candle, Rules
 from app.config import settings
@@ -518,14 +518,24 @@ class Engine:
         price = signal.price
         limit = settings.bot_entry_order == "limit"
         quote = None
+        depth = None
         capacity_qty = rules["max_market_qty"]
         if self.venue_name == "BingX":
             self.client.prepare_leverage(key, secret, signal.symbol, leverage, signal.side)
             available_qty, available_value = self.client.entry_capacity(key, secret, signal.symbol, signal.side, leverage)
             capacity_qty = min(capacity_qty, available_qty)
             max_notional = min(max_notional, available_value)
+            if self.site() == "demo trading" and exit_policy:
+                try:
+                    snapshot = self.client.entry_quote(signal.symbol, with_depth=True)
+                    if -3000 <= self.now_ms() - snapshot["exchange_ms"] <= 5000:
+                        quote = dict(snapshot)
+                        depth = quote.pop("depth", None)
+                except ExchangeError:
+                    pass  # The optional paper snapshot cannot veto a baseline entry.
             if limit:
-                quote = self.client.entry_quote(signal.symbol)
+                if quote is None:
+                    quote = self.client.entry_quote(signal.symbol)
                 buy = signal.side == "Buy"
                 if quote["bid"] >= quote["ask"] or not -3000 <= self.now_ms() - quote["exchange_ms"] <= 5000:
                     skip("unusable_entry_quote", "no fresh two-sided entry quote")
@@ -568,6 +578,10 @@ class Engine:
                         **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan),
                         "trail_enabled": plan["trail_enabled"],
                     }
+                    if self.venue_name == "BingX":
+                        paper = paper_entry["paper_entry"]
+                        paper["exit_depth"] = exit_depth.decision(
+                            signal.side, price, qty, fee_rate, rules, exit_policy, paper, quote, depth)
             entry_order = None
             if limit:
                 try:

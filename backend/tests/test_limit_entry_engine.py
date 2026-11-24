@@ -110,6 +110,26 @@ class LimitEntryEngineTests(unittest.TestCase):
         self.assertIsNone(self.place())
         self.client.open_limit.assert_not_called()
 
+    def test_bingx_paper_depth_cannot_resize_or_block_the_demo_order(self):
+        self.engine.venue_name = "BingX"
+        self.client._site.return_value = "demo trading"
+        self.client.leverage_limit.return_value = 5
+        self.client.entry_capacity.return_value = (10, 100)
+        top = dict(bid=99.9, ask=100.1, exchange_ms=self.engine.now_ms())
+        self.client.entry_quote.return_value = dict(top, depth={
+            "mark": dict(price=100, observed_ms=self.engine.now_ms()),
+            "bids": [[99.9, .001]], "asks": [[100.1, 1]]})
+        trade = self.place()
+        self.assertEqual(trade.signal["paper_entry"]["exit_depth"]["action"], "skip")
+        self.assertEqual(trade.qty, 1)
+        self.assertEqual(self.client.open_limit.call_args.args[4], "1.000")
+        self.assertNotIn("depth", trade.signal["entry_order"]["quote"])
+        self.client.entry_quote.assert_called_once_with("T", with_depth=True)
+        self.client.entry_quote.side_effect = [ExchangeError("depth unavailable"), top]
+        trade = self.place()
+        self.assertEqual(trade.signal["paper_entry"]["exit_depth"]["action"], "unknown")
+        self.assertEqual(trade.qty, 1)
+
     def test_quote_observes_without_repricing_or_blocking(self):
         trade = self.place()
         self.assertEqual(trade.signal['entry_order']['quote']['bid'], 99.9)

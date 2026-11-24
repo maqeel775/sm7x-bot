@@ -22,7 +22,7 @@ class BingX(DemoPerpetual):
     NAME = "BingX"
     host = "https://open-api-vst.bingx.com"
 
-    def call(self, path, params=None, *, auth=None, method="GET"):
+    def call(self, path, params=None, *, auth=None, method="GET", timeout=8):
         p = dict(params or {})
         headers = {"X-SOURCE-KEY": "BX-AI-SKILL"}
         if auth:
@@ -35,7 +35,7 @@ class BingX(DemoPerpetual):
         url = self.host + "/openApi/" + path
         if p:
             url += "?" + urlencode(p)
-        result = request_json(self.NAME, url, method, headers)
+        result = request_json(self.NAME, url, method, headers, timeout=timeout)
         if not isinstance(result, dict):
             raise ExchangeError("BingX returned an unexpected response.", 502)
         # This account endpoint returns the permission object directly on success.
@@ -111,8 +111,21 @@ class BingX(DemoPerpetual):
             raise ExchangeError("BingX spot quotes are unavailable.")
         return quotes(spot["data"]), quotes(self.tickers())
 
-    def entry_quote(self, symbol):
-        book = self.call("swap/v2/quote/depth", dict(symbol=contract(symbol), limit=5))
+    def entry_quote(self, symbol, *, with_depth=False):
+        mark = None
+        if with_depth:
+            # The worker detects a retracement on mark price. Sample it before
+            # the entry quote so the baseline maker price is still fresh.
+            try:
+                mark_row = self.call("swap/v2/quote/premiumIndex", dict(symbol=contract(symbol)), timeout=1)
+                if mark_row["symbol"] == contract(symbol):
+                    value = float(mark_row["markPrice"])
+                    if math.isfinite(value) and value > 0:
+                        mark = dict(price=value, observed_ms=time.time_ns()//1_000_000)
+            except (ExchangeError, TypeError, KeyError, ValueError, OverflowError):
+                pass
+        book = self.call("swap/v2/quote/depth", dict(symbol=contract(symbol), limit=100 if with_depth else 5),
+                         timeout=2 if with_depth else 8)
         try:
             bid, ask = float(book["bids"][0][0]), float(book["asks"][0][0])
             stamp = int(book["T"])
@@ -120,7 +133,10 @@ class BingX(DemoPerpetual):
             raise ExchangeError("BingX order book is unavailable.", 502) from None
         if not (0 < bid < ask and math.isfinite(ask)):
             raise ExchangeError("BingX order book has invalid prices.", 502)
-        return dict(bid=bid, ask=ask, exchange_ms=stamp, received_ms=time.time_ns()//1_000_000)
+        quote = dict(bid=bid, ask=ask, exchange_ms=stamp, received_ms=time.time_ns()//1_000_000)
+        if with_depth:
+            quote["depth"] = dict(bids=book.get("bidsCoin"), asks=book.get("asksCoin"), mark=mark)
+        return quote
 
     def bars(self, symbol, interval, limit, end):
         params = dict(symbol=contract(symbol), interval=interval_name(interval), limit=limit)
