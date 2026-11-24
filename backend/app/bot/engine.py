@@ -246,6 +246,11 @@ class Engine:
                     continue
                 candidate = dict(symbol=symbol, side=side, spot_bid=spot[symbol][0], spot_ask=spot[symbol][1],
                                  perp_bid=perps[symbol][0], perp_ask=perps[symbol][1])
+                if self.venue_name == "BingX":
+                    reason = strategy.bingx_reference_issue(spot[symbol], perps[symbol])
+                    if reason:
+                        skipped_candidates.append(dict(candidate, reason=reason))
+                        continue
                 try:
                     bars = to_candles(self.client.candles(symbol, interval, 80, now_ms))
                 except (ExchangeError, ValueError, TypeError, IndexError) as error:

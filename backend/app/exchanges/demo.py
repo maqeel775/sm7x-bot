@@ -49,7 +49,7 @@ def permission(info, field):
     return flag(value)
 
 
-def quotes(rows):
+def quotes(rows, *, require_timestamp=False):
     now = int(time.time() * 1000)
     result = {}
     for r in rows:
@@ -59,7 +59,7 @@ def quotes(rows):
             bid, ask = float(r.get("bidPrice") or 0), float(r.get("askPrice") or 0)
         except (AttributeError, KeyError, TypeError, ValueError):
             continue
-        if 0 < bid <= ask and math.isfinite(ask) and (not ts or -3000 <= now-ts <= 60_000):
+        if 0 < bid <= ask and math.isfinite(ask) and ((not ts and not require_timestamp) or -3000 <= now-ts <= 60_000):
             result[symbol] = (bid, ask)
     return result
 

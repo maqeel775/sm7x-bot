@@ -109,7 +109,7 @@ class BingX(DemoPerpetual):
                             headers={"X-SOURCE-KEY":"BX-AI-SKILL"})
         if str(spot.get("code")) != "0":
             raise ExchangeError("BingX spot quotes are unavailable.")
-        return quotes(spot["data"]), quotes(self.tickers())
+        return quotes(spot["data"], require_timestamp=True), quotes(self.tickers())
 
     def entry_quote(self, symbol, *, with_depth=False):
         mark = None

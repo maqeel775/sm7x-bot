@@ -73,6 +73,21 @@ class LimitEntryEngineTests(unittest.TestCase):
         self.assertEqual([s.symbol for s in signals], ["A", "C"])
         self.assertIn("B", db.add.call_args.args[0].data["candle_errors"])
 
+    def test_bingx_skips_unreliable_references_before_signal_creation(self):
+        self.engine.venue_name = "BingX"
+        self.engine.universe = [dict(symbol=s, turnover=100) for s in ("ACE", "WIDE", "GOOD")]
+        self.client.quote_maps.return_value = (
+            {"ACE": (.0266, .028), "WIDE": (99, 101), "GOOD": (100, 100.1)},
+            {"ACE": (.071, .072), "WIDE": (102, 102.1), "GOOD": (101, 101.1)})
+        self.client.candles.return_value = [[i, 101, 102, 100, 101, 10] for i in range(30)]
+        db = Mock()
+        with patch.object(settings, "bot_strategy", "perp_spot_reference"), patch.object(self.engine, "refresh_market"):
+            signals = self.engine.scan(db, 29)
+        self.assertEqual([s.symbol for s in signals], ["GOOD"])
+        self.assertEqual([row["reason"] for row in db.add.call_args.args[0].data["skipped_candidates"]],
+                         ["reference_price_divergence", "wide_reference_spread"])
+        self.client.candles.assert_called_once()
+
     def test_slot_message_distinguishes_pending_from_open(self):
         db = Mock()
         db.scalars.return_value.all.return_value = [SimpleNamespace(status=s) for s in ("open", "pending")]

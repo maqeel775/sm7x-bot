@@ -191,6 +191,17 @@ def stop_loss_cost(entry: float, stop: float, fee_rate: float, slippage_percent:
     return abs(entry - stop) + fee_rate * (entry + stop) + entry * slippage_percent / 100
 
 
+def bingx_reference_issue(spot, perp):
+    """Reject quotes too far apart to use spot as a near-term exit target."""
+    spot_mid = (spot[0] + spot[1]) / 2
+    perp_mid = (perp[0] + perp[1]) / 2
+    if abs(spot_mid - perp_mid) > .05 * perp_mid:
+        return "reference_price_divergence"
+    if spot[1] - spot[0] > .01 * spot_mid:
+        return "wide_reference_spread"
+    return None
+
+
 def spot_reference_side(spot, perp):
     """At least a 0.5% cross-book dislocation. The order always belongs to the perp."""
     if perp[0] >= spot[1] * 1.005:
