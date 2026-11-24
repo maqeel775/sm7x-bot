@@ -546,6 +546,13 @@ class Engine:
                     skip("entry_outside_exits", "fresh maker price outside the planned exits", price=price)
                     return None
         max_qty = min(max_notional / max(price, signal.price), capacity_qty)
+        bingx_demo_risk = (self.venue_name == "BingX" and self.site() == "demo trading"
+                           and settings.bot_sizing_mode == "risk")
+        if bingx_demo_risk:
+            # Reserve half the configured budget for worse-than-modeled stop fills.
+            risk_budget *= .5
+            unit_risk = strategy.stop_loss_cost(price, stop_loss, fee_rate, settings.bot_risk_slippage_percent)
+            sizing_risk = max(sizing_risk, unit_risk)
         if settings.bot_sizing_mode == "risk":
             max_qty = min(max_qty, risk_budget / sizing_risk)
         qty = bybit.floor_to_step(max_qty, rules["qty_step"])
@@ -557,6 +564,9 @@ class Engine:
         position_margin = qty * price / leverage
         risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                 "slippage_percent": settings.bot_risk_slippage_percent}
+        if bingx_demo_risk:
+            risk.update(sizing_version="bingx_half_budget_v1", planned_qty=qty,
+                        planned_stop=stop_loss, planned_loss_usdt=qty * unit_risk)
         if limit and self.site() == "main site":
             raise ExchangeError("Limit entries are experimental: testnet or demo trading only.")
         try:
@@ -1076,6 +1086,11 @@ class Engine:
             self.defer_settlement(trade, result["waiting_for"], **details)
             return False
         trade.pnl = result["pnl"]
+        risk = (trade.signal or {}).get("risk", {})
+        if risk.get("sizing_version") == "bingx_half_budget_v1":
+            planned = risk["planned_loss_usdt"] * trade.qty / risk["planned_qty"]
+            details.update(planned_loss_for_filled_qty=planned, actual_net_loss=max(0., -trade.pnl),
+                           loss_above_plan_usdt=max(0., -trade.pnl - planned))
         trade.signal = {**(trade.signal or {}), "settlement": details}
         return True
 
