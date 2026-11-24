@@ -1,6 +1,7 @@
 <script setup>
 import { useVisiblePolling } from '@/services/useVisiblePolling'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { api } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
 import NavIcon from '@/components/app/NavIcon.vue'
@@ -32,7 +33,20 @@ async function disconnect(item) {
   }
 }
 
-// Where the user is in getting the bot running.
+// Keep the read-only Overview snapshot local so a late response cannot overwrite
+// a plan the user has just activated on the Exchanges page.
+const plan = ref(undefined)
+const planError = ref(false)
+onMounted(async () => {
+  try {
+    plan.value = (await api.get('/subscription')).subscription
+  } catch {
+    planError.value = true
+  }
+})
+const setupKnown = computed(() => plan.value !== undefined && trading.loaded)
+const canStart = computed(() => plan.value?.active && trading.hasExchange)
+
 const steps = computed(() => [
   {
     title: 'Create your account',
@@ -40,14 +54,19 @@ const steps = computed(() => [
     state: 'done',
   },
   {
+    title: 'Choose a plan',
+    detail: plan.value?.active ? plan.value.name : 'Select a trading plan',
+    state: plan.value?.active ? 'done' : 'current',
+  },
+  {
     title: 'Connect an exchange',
     detail: trading.hasExchange ? 'Connected' : 'Paste a trade-only API key',
-    state: trading.hasExchange ? 'done' : 'current',
+    state: trading.hasExchange ? 'done' : plan.value?.active ? 'current' : 'locked',
   },
   {
     title: 'Start the bot',
-    detail: trading.botRunning ? 'Running' : trading.hasExchange ? 'Ready when you are' : 'Unlocks after an exchange is connected',
-    state: trading.botRunning ? 'done' : trading.hasExchange ? 'current' : 'locked',
+    detail: trading.botRunning ? 'Running' : canStart.value ? 'Ready when you are' : 'Complete setup first',
+    state: trading.botRunning ? 'done' : canStart.value ? 'current' : 'locked',
   },
 ])
 
@@ -60,6 +79,20 @@ const status = computed(() => {
       headline: 'Your bot is running',
       text: 'It is watching the market and managing trades on your exchange.',
       action: { label: 'Open bot', to: { name: 'bot' } },
+    }
+  }
+  if (!setupKnown.value) {
+    return {
+      headline: 'Account setup',
+      text: planError.value ? 'Your plan could not be loaded.' : 'Checking your account…',
+      action: planError.value ? { label: 'View plans', to: { name: 'exchanges' } } : null,
+    }
+  }
+  if (!plan.value?.active) {
+    return {
+      headline: plan.value ? 'Your trading plan has ended' : 'Choose your trading plan',
+      text: trading.hasExchange ? 'Choose a plan to start trading again.' : 'Choose a plan, then connect your exchange.',
+      action: { label: 'Choose a plan', to: { name: 'exchanges' } },
     }
   }
   if (trading.hasExchange) {
@@ -151,6 +184,8 @@ onBeforeUnmount(() => {
   clearTimeout(midnightTimer)
 })
 
+const quoteFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 15 })
+const formatQuote = (value) => value == null ? '—' : quoteFormat.format(value)
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const money = (value) => (value === null || value === undefined ? '—' : usd.format(value))
 const signedMoney = (value) =>
@@ -204,6 +239,7 @@ const figures = computed(() => {
           <p class="mt-2 text-sm text-sm-muted leading-relaxed">{{ status.text }}</p>
         </div>
         <RouterLink
+          v-if="status.action"
           :to="status.action.to"
           class="shrink-0 inline-flex items-center justify-center h-12 px-6 rounded-lg bg-sm-teal hover:bg-teal-300 text-black text-sm font-extrabold transition-colors"
         >
@@ -223,7 +259,7 @@ const figures = computed(() => {
         Setup complete
         <span aria-hidden="true" class="ml-auto">{{ showSetup ? '−' : '+' }}</span>
       </button>
-      <ol id="setup-steps" class="sm:grid sm:grid-cols-3 border-t border-sm-line" :class="{ 'max-sm:hidden': setupComplete && !showSetup }">
+      <ol v-if="setupKnown" id="setup-steps" class="sm:grid sm:grid-cols-2 xl:grid-cols-4 border-t border-sm-line" :class="{ 'max-sm:hidden': setupComplete && !showSetup }">
         <li
           v-for="(step, index) in steps"
           :key="step.title"
@@ -364,8 +400,8 @@ const figures = computed(() => {
                 </span>
               </td>
               <td class="px-3 py-3 text-right">{{ position.size }}</td>
-              <td class="px-3 py-3 text-right">{{ position.entry_price.toLocaleString() }}</td>
-              <td class="px-3 py-3 text-right">{{ position.mark_price.toLocaleString() }}</td>
+              <td class="px-3 py-3 text-right">{{ formatQuote(position.entry_price) }}</td>
+              <td class="px-3 py-3 text-right">{{ formatQuote(position.mark_price) }}</td>
               <td class="px-6 py-3 text-right font-semibold" :class="tone(position.unrealised_pnl)">
                 {{ signedMoney(position.unrealised_pnl) }}
               </td>
@@ -442,10 +478,10 @@ const figures = computed(() => {
           </span>
           <p class="mt-4 text-sm font-semibold">No exchange connected</p>
           <p class="mt-1 text-xs text-sm-muted leading-relaxed max-w-[15rem]">
-            Connect one and it will show here with its balance.
+            Your exchange balance will appear here after connection.
           </p>
-          <RouterLink :to="{ name: 'exchanges' }" class="mt-4 text-xs font-bold text-sm-teal hover:underline">
-            Connect an exchange
+          <RouterLink v-if="setupKnown" :to="{ name: 'exchanges' }" class="mt-4 text-xs font-bold text-sm-teal hover:underline">
+            {{ plan?.active ? 'Connect an exchange' : 'Choose a plan' }}
           </RouterLink>
         </div>
         <p class="flex items-start gap-2 px-6 py-4 border-t border-sm-line text-xs text-sm-muted leading-relaxed">

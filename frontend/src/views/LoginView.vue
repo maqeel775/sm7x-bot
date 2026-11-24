@@ -175,7 +175,7 @@ const steps = [
             {{ isSignup ? 'Create your account' : 'Welcome back' }}
           </h2>
           <p class="mt-2 text-sm text-gray-400">
-            {{ isSignup ? 'You will connect your exchange on the next screen.' : 'Log in to reach your bot.' }}
+            {{ isSignup ? 'Create your account, then choose a plan and connect your exchange.' : 'Log in to reach your bot.' }}
           </p>
 
           <!-- tabs -->
