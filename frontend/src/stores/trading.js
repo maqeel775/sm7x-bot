@@ -14,9 +14,15 @@ export const useTradingStore = defineStore('trading', {
     summaries: {},
     // From /api/bot: { status, rules, today, open_trades, events, telegram, network, last_error, ... }
     bot: null,
+    // From /api/subscription. plans: [{ id, name, days, price, available }]
+    // subscription: { plan, name, started_at, expires_at, active } or null
+    plans: [],
+    subscription: null,
+    planLoaded: false,
   }),
   getters: {
     hasExchange: (state) => state.exchanges.length > 0,
+    planActive: (state) => Boolean(state.subscription && state.subscription.active),
     botRunning: (state) => Boolean(state.bot && ['running', 'stopping'].includes(state.bot.status)),
     isConnected: (state) => (name) => state.exchanges.some((item) => item.exchange_name === name),
   },
@@ -54,6 +60,22 @@ export const useTradingStore = defineStore('trading', {
       this.exchanges = this.exchanges.filter((item) => item.id !== id)
       const { [id]: _removed, ...rest } = this.summaries
       this.summaries = rest
+    },
+    async loadSubscription() {
+      try {
+        const data = await api.get('/subscription')
+        this.plans = data.plans || []
+        this.subscription = data.subscription
+      } finally {
+        this.planLoaded = true
+      }
+    },
+    // Free for now: subscribing activates the plan straight away.
+    async subscribe(plan) {
+      const data = await api.post('/subscription', { plan })
+      this.plans = data.plans || this.plans
+      this.subscription = data.subscription
+      return data.subscription
     },
     async loadBot() {
       this.bot = await api.get('/bot')
@@ -96,6 +118,9 @@ export const useTradingStore = defineStore('trading', {
       this.loaded = false
       this.summaries = {}
       this.bot = null
+      this.plans = []
+      this.subscription = null
+      this.planLoaded = false
     },
   },
 })

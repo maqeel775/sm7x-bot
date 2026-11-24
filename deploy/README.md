@@ -116,6 +116,14 @@ logged once as `hold_extended`; its TP / trailing stop decide the exit. Losing,
 fee-negative or fee-unknown positions are still closed at the limit. Set it to
 false to restore the strict two-hour close.
 
+Plans: a user subscribes on the Exchanges page before connecting an exchange.
+The 1-week plan is free for now; 2 weeks and 1 month show as coming soon. Starting
+the bot also needs an active plan. When a plan ends the worker stops that user's
+bot and closes its open positions, records `plan_expired` and sends a Telegram
+alert. Plans live in `sm7x_demo.subscriptions` (created by `demo_schema.py`).
+Users connected before plans existed receive one week from the deployment that
+adds them; this runs once per user and never extends an ended plan.
+
 `BOT_REJECT_COOLDOWN_MINUTES=60` (default) pauses a symbol for one account after
 the exchange rejects its entry order, so the same refused order is not repeated
 every scan. Network failures are not paused. 0 retries on every signal. BingX and

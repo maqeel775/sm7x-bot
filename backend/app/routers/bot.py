@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from app import subscriptions
 from app.bot import telegram
 from app.bot.statistics import day_bounds, daily_stats, history_days, period_stats, report_bounds, trade_scope
 from app.config import settings
@@ -146,6 +147,8 @@ def start_bot(user: User = Depends(get_current_user), db: Session = Depends(get_
     connection = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
     if connection is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Connect an exchange before starting the bot.")
+    if subscriptions.active(db, user.id) is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, subscriptions.PLAN_ENDED)
     client = CLIENTS[connection.exchange_name]
     if client._site() == "main site" and not settings.bot_live_trading:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,

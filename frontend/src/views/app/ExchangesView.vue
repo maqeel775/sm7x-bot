@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useTradingStore } from '@/stores/trading'
@@ -12,6 +12,43 @@ const auth = useAuthStore()
 
 // One exchange at a time: while one is connected the form is replaced by its details.
 const current = computed(() => trading.exchanges[0] || null)
+
+// ---- Plan: step 1, before an exchange can be connected ----
+const plan = computed(() => trading.subscription)
+const planEnded = computed(() => Boolean(plan.value && !plan.value.active))
+const subscribing = ref('')
+const planMessage = reactive({ text: '', ok: false })
+
+onMounted(() => {
+  trading.loadSubscription().catch(() => {
+    planMessage.text = 'Could not load your plan. Refresh the page to try again.'
+  })
+})
+
+async function choosePlan(item) {
+  if (!item.available || subscribing.value) return
+  subscribing.value = item.id
+  planMessage.text = ''
+  try {
+    const active = await trading.subscribe(item.id)
+    planMessage.text = `${active.name} plan active until ${formatDateTime(active.expires_at)}. Now connect your exchange.`
+    planMessage.ok = true
+  } catch (error) {
+    planMessage.text = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
+    planMessage.ok = false
+  } finally {
+    subscribing.value = ''
+  }
+}
+
+function formatDateTime(value) {
+  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function daysLeft(value) {
+  const days = Math.ceil((new Date(value) - Date.now()) / 86_400_000)
+  return days <= 1 ? 'Ends within a day' : `${days} days left`
+}
 
 const preselected = trading.supported.includes(route.query.exchange) ? route.query.exchange : trading.supported[0]
 
@@ -99,11 +136,12 @@ function formatDate(value) {
 const GUIDE_SEEN = `sm7x_api_key_guide_seen_${auth.accountId}`
 const showGuide = ref(false)
 
-// Opens only when no exchange is connected yet, once the list has loaded.
+// Opens only when no exchange is connected yet and a plan is active (the form is
+// usable), once both have loaded.
 watch(
-  () => trading.loaded,
-  (loaded) => {
-    if (!loaded || current.value || form.exchangeName !== 'Bybit') return
+  () => trading.loaded && trading.planActive,
+  (ready) => {
+    if (!ready || current.value || form.exchangeName !== 'Bybit') return
     let seen = false
     try {
       seen = localStorage.getItem(GUIDE_SEEN) === '1'
@@ -133,6 +171,82 @@ const checklist = [
 
 <template>
   <div class="grid lg:grid-cols-3 gap-5 items-start">
+    <!-- Plan: chosen before an exchange can be connected -->
+    <section class="panel lg:col-span-3" aria-labelledby="plan-heading">
+      <header class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
+        <h2 id="plan-heading" class="text-sm font-bold">{{ trading.planActive ? 'Your plan' : 'Choose a plan' }}</h2>
+        <p v-if="!trading.planActive && !current" class="text-xs text-sm-muted">Step 1 of 2 · then connect your exchange</p>
+      </header>
+
+      <p v-if="!trading.planLoaded" role="status" class="p-6 text-sm text-sm-muted">Checking your plan</p>
+
+      <!-- Active plan -->
+      <div v-else-if="trading.planActive" class="flex flex-wrap items-center gap-x-6 gap-y-3 p-6">
+        <span class="grid place-items-center w-10 h-10 shrink-0 rounded-full bg-sm-teal text-black">
+          <NavIcon name="check" class="w-5 h-5" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="text-base font-extrabold">{{ plan.name }} plan · active</p>
+          <p class="mt-1 text-xs text-sm-muted">
+            Until {{ formatDateTime(plan.expires_at) }} · {{ daysLeft(plan.expires_at) }}.
+            When it ends the bot stops and closes its open positions.
+          </p>
+        </div>
+        <p class="text-xs text-sm-muted">2-week and 1-month plans are coming soon.</p>
+      </div>
+
+      <!-- No plan yet, or the plan ended -->
+      <div v-else class="p-6 space-y-5">
+        <p v-if="planEnded" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-amber-900/20 text-amber-200 border-amber-800/50">
+          Your {{ plan.name }} plan ended on {{ formatDateTime(plan.expires_at) }}. The bot was stopped. Choose a plan to trade again.
+        </p>
+        <div class="grid sm:grid-cols-3 gap-3">
+          <div
+            v-for="item in trading.plans"
+            :key="item.id"
+            class="flex flex-col rounded-xl border p-5"
+            :class="item.available ? 'border-sm-teal/50 bg-sm-teal/[0.05]' : 'border-sm-line opacity-70'"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-base font-extrabold">{{ item.name }}</p>
+              <span
+                v-if="!item.available"
+                class="px-2 py-0.5 rounded-full border border-[#35423c] text-[11px] font-semibold text-sm-muted"
+              >
+                Coming soon
+              </span>
+            </div>
+            <p class="mt-1 text-2xl font-extrabold" :class="item.available ? 'text-sm-teal' : 'text-[#56615c]'">
+              {{ item.available ? item.price : '—' }}
+            </p>
+            <p class="mt-1 text-xs text-sm-muted">{{ item.days }} days of automated trading</p>
+            <button
+              type="button"
+              :disabled="!item.available || Boolean(subscribing)"
+              class="mt-4 h-10 rounded-lg text-sm font-extrabold transition-colors"
+              :class="
+                item.available
+                  ? 'bg-sm-teal hover:bg-teal-300 text-black cursor-pointer disabled:opacity-60 disabled:cursor-progress'
+                  : 'border border-sm-line text-[#56615c] cursor-not-allowed'
+              "
+              @click="choosePlan(item)"
+            >
+              {{ !item.available ? 'Coming soon' : subscribing === item.id ? 'Subscribing' : `Subscribe for ${item.name}` }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p
+        v-if="planMessage.text"
+        :role="planMessage.ok ? 'status' : 'alert'"
+        class="mx-6 mb-6 p-3 rounded-lg text-xs font-semibold leading-relaxed border"
+        :class="planMessage.ok ? 'bg-sm-teal/10 text-sm-teal border-sm-teal/30' : 'bg-red-900/25 text-red-200 border-red-900/60'"
+      >
+        {{ planMessage.text }}
+      </p>
+    </section>
+
     <!-- Connect form -->
     <section class="panel lg:col-span-2">
       <header class="px-6 py-4 border-b border-sm-line">
@@ -214,6 +328,19 @@ const checklist = [
           </button>
         </div>
         <p v-if="removeError" role="alert" class="text-xs font-semibold text-red-200">{{ removeError }}</p>
+      </div>
+
+      <!-- No active plan: connecting is locked until one is chosen above -->
+      <div v-else-if="!trading.planActive" class="p-6">
+        <div class="flex flex-col items-center text-center py-8 rounded-xl border border-dashed border-sm-line">
+          <span class="grid place-items-center w-11 h-11 rounded-full border border-[#35423c] text-[#56615c]">
+            <NavIcon name="lock" class="w-5 h-5" />
+          </span>
+          <p class="mt-4 text-sm font-semibold">{{ trading.planLoaded ? 'Choose a plan first' : 'Checking your plan' }}</p>
+          <p v-if="trading.planLoaded" class="mt-1 text-xs text-sm-muted max-w-xs leading-relaxed">
+            Subscribe to a plan above, then connect Bybit, WEEX or BingX here.
+          </p>
+        </div>
       </div>
 
       <form v-else class="p-6 space-y-6" novalidate @submit.prevent="submit">

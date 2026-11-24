@@ -12,8 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import models  # noqa: F401  (registers the tables)
 from app.config import settings
-from app.database import Base, engine
-from app.routers import auth, bot, exchanges, health
+from app.database import Base, SessionLocal, engine
+from app.routers import auth, bot, exchanges, health, subscription
+from app.subscriptions import grant_existing
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -23,8 +24,13 @@ async def lifespan(app: FastAPI):
     # Create any missing tables when the server starts.
     try:
         Base.metadata.create_all(bind=engine)
+        with SessionLocal() as db:
+            covered = grant_existing(db)
+            db.commit()
+        if covered:
+            logger.info("Gave a 1-week plan to %s user(s) connected before plans existed.", covered)
     except Exception as error:
-        logger.error("Could not create database tables: %s", str(error).strip().splitlines()[0])
+        logger.error("Could not prepare database tables: %s", str(error).strip().splitlines()[0])
     yield
 
 
@@ -43,3 +49,4 @@ app.include_router(health.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(exchanges.router, prefix="/api")
 app.include_router(bot.router, prefix="/api")
+app.include_router(subscription.router, prefix="/api")

@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
@@ -19,7 +19,7 @@ from app.exchanges.base import ExchangeError, KeyInfo
 from app.exchanges.bingx import BingX
 from app.exchanges.registry import CLIENTS
 from app.exchanges.weex import Weex
-from app.models import Bot, BotTrade, ExchangeConnection
+from app.models import Bot, BotTrade, ExchangeConnection, Subscription
 from app.routers.bot import position_chart, trade_history
 from app.routers.exchanges import connect_exchange, disconnect_exchange
 from app.schemas.exchange import ExchangeConnectRequest
@@ -168,6 +168,11 @@ class VenueRoutingTests(unittest.TestCase):
         self.now = datetime.now(timezone.utc)
         self.user = SimpleNamespace(id=1)
 
+    def subscribe(self, user_id):
+        self.db.add(Subscription(user_id=user_id, plan="week", started_at=self.now,
+                                 expires_at=self.now + timedelta(days=7)))
+        self.db.flush()
+
     def connect(self, user_id, venue):
         connection = ExchangeConnection(user_id=user_id, exchange_name=venue, api_key_hint="demo",
                                         api_key_encrypted="fixture", api_secret_encrypted="fixture", verified_at=self.now)
@@ -202,6 +207,7 @@ class VenueRoutingTests(unittest.TestCase):
     def test_worker_only_calls_users_connected_to_its_venue(self):
         for uid, name in enumerate(CLIENTS, 1):
             self.connect(uid, name)
+            self.subscribe(uid)
             self.db.add(Bot(user_id=uid, status="running"))
         self.db.commit()
         for uid, name in enumerate(CLIENTS, 1):
@@ -216,6 +222,7 @@ class VenueRoutingTests(unittest.TestCase):
                 self.assertEqual(poll.call_count, int(name == "Bybit"))
 
     def test_weex_passphrase_packed_and_existing_connection_preserved(self):
+        self.subscribe(1)
         req = ExchangeConnectRequest(exchange_name="WEEX", api_key="1234", api_secret="secret",
                                      passphrase="demo-pass", transfers_disabled=True)
         with patch.object(CLIENTS["WEEX"], "check_key", return_value=KeyInfo(True, False, False, None)) as verify, \

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app import subscriptions
 from app.crypto import KeyStoreError, decrypt, encrypt
 from app.database import get_db
 from app.deps import get_current_user
@@ -41,6 +42,8 @@ def connect_exchange(
     exchange, they disconnect the current one first.
     """
     db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    if subscriptions.active(db, user.id) is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, subscriptions.NO_PLAN)
     existing = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
     if existing is not None:
         raise HTTPException(

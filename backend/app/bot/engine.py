@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
+from app import subscriptions
 from app.bot import strategy, telegram, risk_exits
 from app.bot.strategy import Candle, Rules
 from app.config import settings
@@ -135,6 +136,9 @@ class Engine:
                 self.guard(db, None, self.poll_telegram, db)
             bots = db.scalars(select(Bot).join(ExchangeConnection, ExchangeConnection.user_id == Bot.user_id).where(
                 ExchangeConnection.exchange_name == self.venue_name, Bot.status.in_(("running", "stopping")))).all()
+            for bot in bots:
+                if bot.status == "running":
+                    self.guard(db, bot, self.end_if_plan_expired, db, bot)
             for bot in bots:
                 self.guard(db, bot, self.manage, db, bot)
 
@@ -826,6 +830,15 @@ class Engine:
         return config
 
     # ---- managing open trades -----------------------------------------------------
+    def end_if_plan_expired(self, db, bot: Bot) -> None:
+        """When the user's plan has ended: no new trades, and close open positions now."""
+        if subscriptions.active(db, bot.user_id, self.now()) is not None:
+            return
+        bot.status, bot.close_positions = "stopping", True
+        message = f"Plan ended: the bot on {self.venue_name} stopped and is closing its open positions."
+        record(db, bot.user_id, "plan_expired", message, "warning")
+        self.notify(db, bot.user_id, f"SM7X {message}\nChoose a plan on the Exchanges page to start it again.")
+
     def manage(self, db, bot: Bot) -> None:
         trades = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(TRACKED))).all()
         if not trades:
