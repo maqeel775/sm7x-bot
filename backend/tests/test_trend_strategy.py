@@ -396,3 +396,14 @@ class RestCloseTests(unittest.TestCase):
         trade = trend_trade()
         self.manage(trade, 100.5)
         self.client.close_market.assert_not_called()
+
+
+class BybitHalfQtyTests(unittest.TestCase):
+    def test_bybit_keeps_entry_qty_after_half_close(self):
+        engine = Engine(client=Mock(), tg=Mock(), clock=lambda: NOW.timestamp())
+        trade = trend_trade(half_done=True, half_qty=2.5)
+        engine.sync_trend_fill(trade, dict(size=2.5, entry_price=100.))
+        self.assertEqual(trade.qty, 5.)  # settlement matches the 5.0 entry order against both closes
+        trade = trend_trade()
+        engine.sync_trend_fill(trade, dict(size=4.9, entry_price=100.))
+        self.assertEqual(trade.qty, 4.9)

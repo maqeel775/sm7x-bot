@@ -1165,11 +1165,13 @@ class Engine:
     def sync_trend_fill(self, trade, position) -> None:
         """Re-anchor +1R and breakeven on the exchange's fill. The exchange stop stays where it was placed."""
         fill = position.get("entry_price") or 0
+        state = (trade.signal or {}).get("trend") or {}
+        if state.get("half_done"):
+            return  # after a half close the position is smaller than the entry; qty stays the entry size for settlement
         if self.venue_name == "Bybit" and position.get("size"):
             trade.qty = position["size"]
         elif position.get("size") != trade.qty:
             fill = trade.entry_price  # another fill shares the account position: keep our order's price
-        state = (trade.signal or {}).get("trend") or {}
         if fill <= 0 or state.get("fill") == fill or state.get("armed"):
             return
         trade.entry_price = fill
