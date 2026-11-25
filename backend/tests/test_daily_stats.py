@@ -213,7 +213,7 @@ class HalfBookingStatsTests(DailyStatsTests):
     def test_open_trade_half_counts_today(self):
         self.half(self.start + timedelta(hours=1), self.start + timedelta(hours=2))
         stats = daily_stats(self.db, 1, self.start.date())
-        self.assertEqual((stats['pnl'], stats['profit'], stats['booked_open'], stats['closed']), (30., 30., 30., 0))
+        self.assertEqual((stats['pnl'], stats['profit'], stats['booked_open'], stats['closed']), (30., 30., 30., 1))
 
     def test_half_booked_earlier_is_not_counted_twice(self):
         day1, day2 = self.start, self.start + timedelta(days=1)
@@ -225,3 +225,24 @@ class HalfBookingStatsTests(DailyStatsTests):
         self.half(self.start + timedelta(hours=1), self.start + timedelta(hours=2), self.start + timedelta(hours=5), pnl=50.)
         stats = daily_stats(self.db, 1, self.start.date())
         self.assertEqual((stats['pnl'], stats['booked_open']), (50., 0.))
+
+    def test_report_lists_half_as_its_own_row_and_rest_on_close(self):
+        t = self.half(self.start + timedelta(hours=1), self.start + timedelta(hours=2), half=30.)
+        t.signal['trend'].update(half_qty=.5, half_exit_price=104.)
+        t.signal = dict(t.signal)
+        self.db.flush()
+        with patch('app.routers.bot.connected_name', return_value=None), \
+                patch('app.routers.bot._today_start', return_value=self.start + timedelta(days=1)):
+            report = trade_report('custom', self.start.date(), self.start.date(), 25, 0, self.user, self.db)
+        self.assertEqual([(r['exit_reason'], r['pnl'], r['qty']) for r in report['trades']], [('half_profit', 30., .5)])
+        self.assertEqual((report['stats']['closed'], report['stats']['wins'], report['stats']['pnl']), (1, 1, 30.))
+        self.assertFalse(report['has_more'])
+        t.status, t.closed_at, t.pnl, t.exit_price = 'closed', self.start + timedelta(hours=5), 50., 103.
+        self.db.flush()
+        with patch('app.routers.bot.connected_name', return_value=None), \
+                patch('app.routers.bot._today_start', return_value=self.start + timedelta(days=1)):
+            report = trade_report('custom', self.start.date(), self.start.date(), 25, 0, self.user, self.db)
+        rows = [(r['part'], r['pnl'], r['qty']) for r in report['trades']]
+        self.assertEqual(rows, [('rest', 20., .5), ('half', 30., .5)])
+        self.assertAlmostEqual(report['trades'][0]['exit_price'], 102.)
+        self.assertEqual((report['stats']['closed'], report['stats']['pnl']), (2, 50.))

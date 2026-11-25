@@ -71,6 +71,53 @@ def _trade(t: BotTrade) -> dict:
     }
 
 
+def _closed_row(t: BotTrade) -> dict:
+    """A closed trade; after a trend half close it shows only the rest, which the half row completes."""
+    row = _trade(t)
+    state = (t.signal or {}).get("trend") or {}
+    half, half_qty = state.get("half_pnl"), state.get("half_qty")
+    if half is not None and half_qty and t.qty > half_qty:
+        rest = t.qty - half_qty
+        row.update(qty=rest, booked_pnl=None, part="rest",
+                   pnl=None if t.pnl is None else round(t.pnl - half, 4),
+                   pnl_before_funding=(None if row["pnl_before_funding"] is None
+                                       else round(row["pnl_before_funding"] - half, 4)))
+        if t.exit_price is not None and state.get("half_exit_price"):
+            row["exit_price"] = (t.exit_price * t.qty - state["half_exit_price"] * half_qty) / rest
+    return row
+
+
+def _half_rows(db: Session, user_id: int, venue, start: datetime, end: datetime) -> list[dict]:
+    """Trend half closes booked in [start, end), listed as closed trades of their own."""
+    rows = []
+    trades = db.scalars(select(BotTrade).where(
+        *trade_scope(user_id, venue), BotTrade.opened_at < end,
+        BotTrade.signal["strategy"].as_string() == "trend_supertrend_4h")).all()
+    for t in trades:
+        state = (t.signal or {}).get("trend") or {}
+        if state.get("half_pnl") is None or not state.get("half_booked_at"):
+            continue
+        when = datetime.fromisoformat(state["half_booked_at"])
+        when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+        if start <= when < end:
+            row = _trade(t)
+            row.update(id=f"{t.id}-half", qty=state.get("half_qty"), exit_price=state.get("half_exit_price"),
+                       pnl=state["half_pnl"], status="closed", exit_reason="half_profit", closed_at=when,
+                       booked_pnl=None, settlement_wait=None, pnl_before_funding=None,
+                       funding_estimated=False, part="half")
+            rows.append(row)
+    return rows
+
+
+def _closed_rows(db, user_id, venue, start, end, closed, offset) -> list[dict]:
+    rows = [_closed_row(t) for t in closed]
+    if offset == 0:  # half closes are few; the first page lists all of the period's
+        rows += _half_rows(db, user_id, venue, start, end)
+        rows.sort(key=lambda r: r["closed_at"] if r["closed_at"].tzinfo else r["closed_at"].replace(tzinfo=timezone.utc),
+                  reverse=True)
+    return rows
+
+
 def _rules() -> dict:
     return {
         "pairs": settings.bot_universe_size, "max_positions": settings.bot_max_positions,
@@ -239,9 +286,10 @@ def daily_trade_history(day: date | None = None, limit: int = Query(default=100,
     opened = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue),
         BotTrade.status.in_(ACTIVE)).order_by(BotTrade.opened_at)).all()
     return dict(today=today.isoformat(), timezone='UTC', stats=stats,
-                open_trades=[_trade(t) for t in opened], trades=[_trade(t) for t in closed],
+                open_trades=[_trade(t) for t in opened],
+                trades=_closed_rows(db, user.id, venue, start, end, closed, offset),
                 days=history_days(db, user.id, today, venue), offset=offset, limit=limit,
-                has_more=offset+len(closed)<stats['closed'])
+                has_more=offset+len(closed)<stats['closed']-stats['half_closes'])
 
 
 @router.get('/trades/report')
@@ -261,8 +309,9 @@ def trade_report(period: str = 'today', date_from: date | None = None, date_to: 
     opened = db.scalars(select(BotTrade).where(*trade_scope(user.id, venue),
         BotTrade.status.in_(ACTIVE)).order_by(BotTrade.opened_at)).all()
     return dict(today=today.isoformat(), timezone='UTC', period=period, stats=stats,
-                open_trades=[_trade(t) for t in opened], trades=[_trade(t) for t in closed],
-                offset=offset, limit=limit, has_more=offset+len(closed)<stats['closed'])
+                open_trades=[_trade(t) for t in opened],
+                trades=_closed_rows(db, user.id, venue, start, end, closed, offset),
+                offset=offset, limit=limit, has_more=offset+len(closed)<stats['closed']-stats['half_closes'])
 
 
 @router.post("/telegram/link")

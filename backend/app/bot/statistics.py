@@ -64,7 +64,12 @@ def period_stats(db, user_id, start, end, exchange_name=None):
     closed, known, wins, losses, profit, loss, net = row
     profit, loss, net = float(profit), float(loss), float(net)
     booked = 0.
+    halves = 0
     for part, when, counted in half_parts(db, user_id, exchange_name, end):
+        if start <= when < end:  # each booked half is listed as a closed row of its own
+            halves += 1
+            closed, known = closed + 1, known + 1
+            wins, losses = wins + (part > 0), losses + (part < 0)
         # A trend half close counts on the day it was booked. The trade's final P&L covers the
         # whole position, so that half is taken back out on its closing day if booked earlier.
         if start <= when < end and not counted(start, end):
@@ -81,7 +86,7 @@ def period_stats(db, user_id, start, end, exchange_name=None):
     return dict(day=start.date().isoformat(), date_from=start.date().isoformat(),
                 date_to=(end-timedelta(days=1)).date().isoformat(), timezone='UTC', trades=opened,
                 closed=closed, wins=wins, losses=losses, pending_pnl=closed-known,
-                profit=round(profit, 2), loss=round(loss, 2), booked_open=round(booked, 2),
+                profit=round(profit, 2), loss=round(loss, 2), booked_open=round(booked, 2), half_closes=halves,
                 pnl=round(net, 2), win_rate=round(wins/known*100, 1) if known else None,
                 starts_at=start, resets_at=end)
 
