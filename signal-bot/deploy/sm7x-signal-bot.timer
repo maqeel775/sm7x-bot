@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the SM7X signal bot every 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=2min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

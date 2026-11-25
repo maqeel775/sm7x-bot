@@ -1,0 +1,12 @@
+[Unit]
+Description=SM7X signal bot: one dashboard check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/signal-bot
+EnvironmentFile=/home/ubuntu/signal-bot/bot.env
+ExecStart=/home/ubuntu/signal-bot/run.sh
+TimeoutStartSec=150

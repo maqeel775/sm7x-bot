@@ -1,0 +1,11 @@
+# Secrets and per-machine state: never commit
+.venv/
+chrome-profile/
+session.json
+session.tmp
+bot.env
+telegram_delivery.sqlite
+futures_state.tmp
+bot.log
+__pycache__/
+futures_state.json
