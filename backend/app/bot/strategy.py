@@ -202,6 +202,14 @@ def bingx_reference_issue(spot, perp):
     return None
 
 
+def reference_gap_percent(side, spot, perp):
+    """Move from the perp entry quote to the spot reference, in the trade's direction, as % of entry.
+    Same prices the signal uses: Buy enters at the perp bid toward the spot bid, Sell at the perp ask
+    toward the spot ask."""
+    entry, reference = (perp[0], spot[0]) if side == "Buy" else (perp[1], spot[1])
+    return (reference - entry if side == "Buy" else entry - reference) / entry * 100
+
+
 def spot_reference_side(spot, perp):
     """At least a 0.5% cross-book dislocation. The order always belongs to the perp."""
     if perp[0] >= spot[1] * 1.005:

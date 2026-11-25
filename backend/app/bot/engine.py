@@ -260,6 +260,12 @@ class Engine:
                     continue
                 candidate = dict(symbol=symbol, side=side, spot_bid=spot[symbol][0], spot_ask=spot[symbol][1],
                                  perp_bid=perps[symbol][0], perp_ask=perps[symbol][1])
+                gap = strategy.reference_gap_percent(side, spot[symbol], perps[symbol])
+                if 0 < settings.bot_max_reference_gap_percent < gap:
+                    # A large perp-spot gap tends to persist instead of closing (Demo, 20-25 Nov).
+                    skipped_candidates.append(dict(candidate, reason="reference_gap_too_wide", gap_percent=round(gap, 3),
+                                                   max_gap_percent=settings.bot_max_reference_gap_percent))
+                    continue
                 if self.venue_name == "BingX":
                     reason = strategy.bingx_reference_issue(spot[symbol], perps[symbol])
                     if reason:

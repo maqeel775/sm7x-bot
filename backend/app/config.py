@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     bot_entry_order: Literal["market", "limit"] = "market"
     bot_poll_seconds: int = 5
 
+    # Main strategy: skip perp-spot gaps wider than this % (0 = no limit). Gaps over 1.5% kept
+    # losing on Demo because they persist; see reports/main-gap-check.md.
+    bot_max_reference_gap_percent: float = Field(default=0.0, ge=0)
     # false: the main strategy opens no new trades; its open positions are still managed to the end.
     bot_main_enabled: bool = True
 
