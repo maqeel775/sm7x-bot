@@ -1182,6 +1182,9 @@ class Engine:
             self.close_trend(db, bot, key, secret, trade, position, "stopped")
             return
         state = trade.signal["trend"]
+        if trend.half_profit_due(state, trade.side, position.get("mark_price"), settings.bot_trend_half_profit_percent):
+            self.close_trend_half(db, bot, key, secret, trade, position)
+            return  # the next cycle reads the reduced position
         updated, close = trend.breakeven_step(state, trade.side, position.get("mark_price"))
         if updated is not state:
             trade.signal = {**trade.signal, "trend": updated}
@@ -1190,6 +1193,37 @@ class Engine:
                    trade_id=trade.id, mark=position.get("mark_price"), breakeven=updated["breakeven"])
         if close:
             self.close_trend(db, bot, key, secret, trade, position, "breakeven_stop")
+
+    def close_trend_half(self, db, bot, key, secret, trade, position) -> None:
+        """Book half the position at +BOT_TREND_HALF_PROFIT_PERCENT. The rest keeps its exits."""
+        rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}
+        step = rules.get("qty_step") or 0.001
+        size = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
+        half = bybit.floor_to_step(size / 2, step)
+        mark = position.get("mark_price")
+        percent = settings.bot_trend_half_profit_percent
+        state = {**trade.signal["trend"], "half_done": True, "half_percent": percent, "half_mark": mark}
+        if half <= 0 or half < rules.get("min_qty", 0) or half * mark < rules.get("min_notional", 0):
+            trade.signal = {**trade.signal, "trend": {**state, "half_skipped": "below_order_minimum"}}
+            record(db, bot.user_id, "trend_half_skipped",
+                   f"Trend {trade.symbol}: +{percent:g}% reached but half the position is below the exchange minimum.",
+                   trade_id=trade.id, qty=half, mark=mark)
+            return
+        order_id = self.client.close_market(key, secret, trade.symbol, trade.side, bybit.format_step(half, step),
+                                            f"sm7x-h-{secrets.token_hex(8)}")
+        trade.signal = {**trade.signal, "trend": {**state, "half_qty": half, "half_order_id": order_id}}
+        sign = 1 if trade.side == "Buy" else -1
+        booked = sign * (mark - trade.entry_price) * half
+        record(db, bot.user_id, "trend_half_closed",
+               f"Trend {trade.symbol}: +{percent:g}% reached, closed half ({half:g}) near {mark:g} "
+               f"(about {booked:+.2f} USDT before fees). The rest follows the trend.",
+               trade_id=trade.id, qty=half, mark=mark, order_id=order_id, strategy=trend.STRATEGY)
+        db.commit()
+        self.notify(db, bot.user_id,
+                    f"SM7X Trend booked half {trade.symbol} on {self.venue_name}\n"
+                    f"+{percent:g}% reached: closed {half:g} near {mark:g} (~{booked:+,.2f} USDT before fees).\n"
+                    f"The rest stays open: breakeven after +1R, exit when the 4h trend turns.",
+                    trade_id=trade.id)
 
     def close_trend(self, db, bot, key, secret, trade, position, reason) -> None:
         rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}

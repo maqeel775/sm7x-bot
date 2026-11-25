@@ -4,8 +4,10 @@ Runs beside the main strategy on every exchange, with its own slots, sizing and 
 - Entry: on a closed 4h candle where Supertrend flips up and the close is above EMA200 (long),
   or flips down and the close is below EMA200 (short). Market order right after the close.
 - Stop: 2 x ATR14 (4h) from entry, held on the exchange from the moment of entry.
+- Half profit: once price has moved BOT_TREND_HALF_PROFIT_PERCENT (2%) in favour, the worker
+  closes half the position to book that profit.
 - Breakeven: once price has moved +1R (the stop distance) in favour, the worker closes the
-  position if price comes back to entry plus round-trip fees.
+  rest if price comes back to entry plus round-trip fees.
 - Exit: when a closed 4h candle turns Supertrend against the position. No fixed take profit
   and no time limit.
 
@@ -137,6 +139,14 @@ def plan(side: str, entry: float, atr_value: float, fee_rate: float) -> dict:
     risk = STOP_ATR * atr_value
     return dict(stop=entry - sign * risk, unit_r=risk, one_r=entry + sign * risk,
                 breakeven=entry * (1 + sign * (2 * fee_rate + BREAKEVEN_BUFFER)))
+
+
+def half_profit_due(state: dict, side: str, mark: float, percent: float) -> bool:
+    """True once, when price first reaches +percent from the fill and half is not booked yet."""
+    if percent <= 0 or state.get("half_done") or not mark or mark <= 0:
+        return False
+    sign = 1 if side == "Buy" else -1
+    return sign * (mark - state["fill"] * (1 + sign * percent / 100)) >= 0
 
 
 def breakeven_step(state: dict, side: str, mark: float) -> tuple[dict, bool]:

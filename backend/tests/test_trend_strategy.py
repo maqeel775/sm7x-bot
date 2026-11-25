@@ -239,3 +239,54 @@ class StopOnlyOrderTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HalfProfitTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock()
+        self.client.close_market.return_value = 'half-1'
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp())
+        self.engine.instrument_rules = RULES
+        self.bot = SimpleNamespace(user_id=1, status='running', close_positions=False)
+        self.patch = patch.object(settings, 'bot_trend_half_profit_percent', 2.0)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def manage(self, trade, mark, size=5.):
+        position = dict(symbol='BTCUSDT', side=trade.side, size=size, entry_price=100., mark_price=mark)
+        self.engine.manage_trend(Mock(), self.bot, 'k', 's', trade, position)
+
+    def test_due_only_once_at_two_percent(self):
+        state = {'fill': 100., 'half_done': False}
+        self.assertFalse(trend.half_profit_due(state, 'Buy', 101.9, 2))
+        self.assertTrue(trend.half_profit_due(state, 'Buy', 102., 2))
+        self.assertTrue(trend.half_profit_due(state, 'Sell', 98., 2))
+        self.assertFalse(trend.half_profit_due({**state, 'half_done': True}, 'Buy', 110., 2))
+        self.assertFalse(trend.half_profit_due(state, 'Buy', 110., 0))
+
+    def test_books_half_then_keeps_breakeven_at_one_r_for_the_rest(self):
+        trade = trend_trade()
+        self.manage(trade, 102.1)
+        self.assertEqual(self.client.close_market.call_args.args[2:5], ('BTCUSDT', 'Buy', '2.500'))
+        self.assertEqual(trade.status, 'open')
+        self.assertTrue(trade.signal['trend']['half_done'])
+        self.assertFalse(trade.signal['trend']['armed'])  # +2% < +1R (4%): breakeven still waits
+        self.client.close_market.reset_mock()
+        self.manage(trade, 101., size=2.5)               # back near entry: the rest is not closed
+        self.client.close_market.assert_not_called()
+        self.manage(trade, 104.2, size=2.5)              # +1R arms breakeven
+        self.assertTrue(trade.signal['trend']['armed'])
+        self.manage(trade, 100.1, size=2.5)              # back to breakeven: close the remaining half
+        self.assertEqual(self.client.close_market.call_args.args[4], '2.500')
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
+
+    def test_half_below_the_exchange_minimum_is_skipped_once(self):
+        trade = trend_trade()
+        trade.qty = .001
+        self.manage(trade, 102.5, size=.001)
+        self.client.close_market.assert_not_called()
+        self.assertEqual(trade.signal['trend']['half_skipped'], 'below_order_minimum')
+        self.manage(trade, 103., size=.001)
+        self.client.close_market.assert_not_called()

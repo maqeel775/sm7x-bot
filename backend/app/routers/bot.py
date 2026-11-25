@@ -61,7 +61,8 @@ def _trade(t: BotTrade) -> dict:
         "risk": {"estimated_loss_usdt": risk["estimated_loss_usdt"]} if "estimated_loss_usdt" in risk else None,
         "settlement_wait": settlement.get("waiting_for"), "pnl_before_funding": settlement.get("before_funding"),
         "funding_estimated": bool(settlement.get("funding_estimated")),
-        "breakeven": ({"trigger": trend_state["one_r"], "level": trend_state["breakeven"], "armed": bool(trend_state.get("armed"))}
+        "breakeven": ({"trigger": trend_state["one_r"], "level": trend_state["breakeven"], "armed": bool(trend_state.get("armed")),
+                       "half_done": bool(trend_state.get("half_done")) and not trend_state.get("half_skipped")}
                       if (trend_state := (t.signal or {}).get("trend")) and "one_r" in trend_state else None),
         "pnl": t.pnl, "status": t.status, "exit_reason": t.exit_reason, "network": t.network,
         "opened_at": t.opened_at, "closed_at": t.closed_at,

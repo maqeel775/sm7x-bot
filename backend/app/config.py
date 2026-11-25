@@ -111,6 +111,9 @@ class Settings(BaseSettings):
     bot_trend_risk_percent: float = Field(default=0.25, gt=0, le=100)  # stop loss cost, share of equity
     bot_trend_margin_percent: float = Field(default=5.0, gt=0, le=100)  # maximum margin per position
     bot_trend_leverage: int = Field(default=15, ge=1)  # or the pair's maximum when that is lower
+    # Close half a trend position once price moves this % in favour (0 = off). Breakeven for the
+    # rest still waits for +1R.
+    bot_trend_half_profit_percent: float = Field(default=0.0, ge=0)
 
     # Telegram notifications. Create a bot with @BotFather and paste its token here.
     telegram_bot_token: str = ""

@@ -231,9 +231,10 @@ EXIT_MODES = {
 }
 
 
-def simulate(name, data, slip, long_only, mode='base'):
+def simulate(name, data, slip, long_only, mode='base', take_pct=None, half_pct=None, be_on_half=False):
     """Adverse intrabar order: the stop is checked before any profit level in the same candle.
-    Trailing/breakeven levels move after the candle closes, so they apply from the next candle."""
+    Trailing/breakeven levels move after the candle closes, so they apply from the next candle.
+    take_pct closes the whole position, half_pct half of it, once price moves that % in favour."""
     bars = data['bars']
     funding = data['funding']
     entry, exit_long, exit_short = signals(name, bars)
@@ -255,7 +256,20 @@ def simulate(name, data, slip, long_only, mode='base'):
                 fill = min(bar[1], stop) if side == 1 else max(bar[1], stop)
                 close(pos, pos['qty'], fill, bar[0], 'stop', slip, trades)
                 pos = None
-            else:
+            elif take_pct or half_pct:
+                level = pos['raw_entry'] * (1 + side * (take_pct or half_pct) / 100)
+                if bar[2] >= level if side == 1 else bar[3] <= level:
+                    fill = max(bar[1], level) if side == 1 else min(bar[1], level)
+                    if take_pct:
+                        close(pos, pos['qty'], fill, bar[0], 'take_profit_pct', slip, trades)
+                        pos = None
+                    elif not pos.get('pct_scaled'):
+                        close(pos, pos['qty'] / 2, fill, bar[0], 'partial_pct', slip, trades, final=False)
+                        pos['pct_scaled'] = True
+                        if be_on_half:  # the rest cannot turn into a loss: breakeven from the next candle
+                            be = pos['entry'] * (1 + side * (2 * FEE + 2 * slip))
+                            pos['stop'] = be if side * (be - pos['stop']) > 0 else pos['stop']
+            if pos:
                 one_r = pos['raw_entry'] + side * pos['unit_r']
                 reached = bar[2] >= one_r if side == 1 else bar[3] <= one_r
                 if reached and mode in ('tp_1r', 'tp_1r_no_stop'):
