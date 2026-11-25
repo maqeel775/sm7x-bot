@@ -260,6 +260,11 @@ class Engine:
                     continue
                 candidate = dict(symbol=symbol, side=side, spot_bid=spot[symbol][0], spot_ask=spot[symbol][1],
                                  perp_bid=perps[symbol][0], perp_ask=perps[symbol][1])
+                if row["turnover"] < settings.bot_min_turnover_usdt:
+                    # Coins under ~5M USDT a day lost the most on Demo (avg -0.22R, 20-25 Nov).
+                    skipped_candidates.append(dict(candidate, reason="low_volume", turnover=row["turnover"],
+                                                   min_turnover=settings.bot_min_turnover_usdt))
+                    continue
                 gap = strategy.reference_gap_percent(side, spot[symbol], perps[symbol])
                 if 0 < settings.bot_max_reference_gap_percent < gap:
                     # A large perp-spot gap tends to persist instead of closing (Demo, 20-25 Nov).

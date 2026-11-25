@@ -43,3 +43,17 @@ entries from about 85 to about 15 per day across the three Demo accounts.
 `BOT_MAX_REFERENCE_GAP_PERCENT=1.5` (Demo): the scan skips candidates whose gap exceeds
 1.5% and records them as `reference_gap_too_wide`. 0 disables the check. Review the
 kept trades on new data before relying on it.
+
+## Follow-up: minimum 24h volume (same 448 trades)
+
+| 24h volume | Trades | Net USDT | Avg R, test half |
+|---|---:|---:|---:|
+| < 1M | 43 | -586 | -0.24 |
+| 1-5M | 73 | -1,272 | -0.22 |
+| 5-20M | 269 | -1,933 | -0.06 |
+| 20-50M | 63 | -968 | -0.05 |
+
+With the gap check, 5-20M coins made +721 (40 trades) and coins under 5M +37 (39).
+`BOT_MIN_TURNOVER_USDT=5000000` (Demo) skips coins below 5M USDT 24h volume,
+recorded as `low_volume`. It does not add BingX trades: BingX Demo books are thin
+even for 5-20M coins, which its depth check rejects.

@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     # Main strategy: skip perp-spot gaps wider than this % (0 = no limit). Gaps over 1.5% kept
     # losing on Demo because they persist; see reports/main-gap-check.md.
     bot_max_reference_gap_percent: float = Field(default=0.0, ge=0)
+    # Main strategy: skip coins whose 24h volume is below this many USDT (0 = no minimum).
+    bot_min_turnover_usdt: float = Field(default=0.0, ge=0)
     # false: the main strategy opens no new trades; its open positions are still managed to the end.
     bot_main_enabled: bool = True
 
