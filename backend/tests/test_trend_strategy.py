@@ -344,3 +344,55 @@ class BybitHalfFillTests(unittest.TestCase):
         with patch.object(bybit, '_pages', return_value=[]), \
                 patch.object(bybit, '_get', return_value={'list': [{**order, 'orderStatus': 'PartiallyFilled'}]}):
             self.assertEqual(bybit.order_executions('k', 's', 'TAOUSDT', 'o1'), [])
+
+
+class RestCloseTests(unittest.TestCase):
+    """BOT_TREND_REST_CLOSE_MINUTES after a half close: book the rest once it is net positive."""
+
+    def setUp(self):
+        self.client = Mock()
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp())
+        self.engine.instrument_rules = RULES
+        self.bot = SimpleNamespace(user_id=1, status='running', close_positions=False)
+        self.patches = [patch.object(settings, 'bot_trend_half_profit_percent', 1.0),
+                        patch.object(settings, 'bot_trend_rest_close_minutes', 60)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def trade(self, minutes_ago):
+        trade = trend_trade(half_done=True, half_qty=2.5, half_at=(NOW - timedelta(minutes=minutes_ago)).isoformat())
+        trade.signal['taker_fee_rate'] = .0005
+        return trade
+
+    def manage(self, trade, mark):
+        position = dict(symbol='BTCUSDT', side='Buy', size=2.5, entry_price=100., mark_price=mark)
+        self.engine.manage_trend(Mock(), self.bot, 'k', 's', trade, position)
+
+    def test_waits_an_hour_then_books_rest_in_net_profit(self):
+        trade = self.trade(59)
+        self.manage(trade, 100.5)
+        self.client.close_market.assert_not_called()
+        trade = self.trade(61)
+        self.manage(trade, 100.5)
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'rest_profit'))
+        self.assertEqual(self.client.close_market.call_args.args[4], '2.500')
+
+    def test_rest_that_does_not_cover_fees_keeps_the_plan(self):
+        trade = self.trade(120)
+        self.manage(trade, 100.15)  # +0.15% does not cover 0.05% + 0.05% fees and the 0.05% buffer
+        self.manage(trade, 98.)     # in loss: stop and trend exit stay in charge
+        self.client.close_market.assert_not_called()
+        self.assertEqual(trade.status, 'open')
+        self.manage(trade, 100.2)   # back in net profit later: booked
+        self.assertEqual(trade.exit_reason, 'rest_profit')
+
+    def test_off_without_setting_or_half(self):
+        with patch.object(settings, 'bot_trend_rest_close_minutes', 0):
+            self.manage(self.trade(120), 101.)
+        trade = trend_trade()
+        self.manage(trade, 100.5)
+        self.client.close_market.assert_not_called()

@@ -111,6 +111,7 @@ REASONS = {
     "stopped": "bot stopped",
     "trend_flip": "4h trend reversed",
     "breakeven_stop": "breakeven stop",
+    "rest_profit": "rest booked in profit after the half close",
     "closed_on_bybit": "closed on the exchange",
 }
 

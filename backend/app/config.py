@@ -116,6 +116,9 @@ class Settings(BaseSettings):
     # Close half a trend position once price moves this % in favour (0 = off). Breakeven for the
     # rest still waits for +1R.
     bot_trend_half_profit_percent: float = Field(default=0.0, ge=0)
+    # Minutes after a trend half close; from then on the rest closes once it is net positive after
+    # entry and exit fees (0 disables). A rest in loss keeps the normal plan (stop, breakeven, trend exit).
+    bot_trend_rest_close_minutes: float = Field(default=0.0, ge=0)
 
     # Telegram notifications. Create a bot with @BotFather and paste its token here.
     telegram_bot_token: str = ""

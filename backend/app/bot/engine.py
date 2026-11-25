@@ -1195,6 +1195,9 @@ class Engine:
         if trend.half_profit_due(state, trade.side, position.get("mark_price"), settings.bot_trend_half_profit_percent):
             self.close_trend_half(db, bot, key, secret, trade, position)
             return  # the next cycle reads the reduced position
+        if self.trend_rest_due(trade, position):
+            self.close_trend(db, bot, key, secret, trade, position, "rest_profit")
+            return
         updated, close = trend.breakeven_step(state, trade.side, position.get("mark_price"))
         if updated is not state:
             trade.signal = {**trade.signal, "trend": updated}
@@ -1212,7 +1215,8 @@ class Engine:
         half = bybit.floor_to_step(size / 2, step)
         mark = position.get("mark_price")
         percent = settings.bot_trend_half_profit_percent
-        state = {**trade.signal["trend"], "half_done": True, "half_percent": percent, "half_mark": mark}
+        state = {**trade.signal["trend"], "half_done": True, "half_percent": percent, "half_mark": mark,
+                 "half_at": self.now().isoformat()}
         if half <= 0 or half < rules.get("min_qty", 0) or half * mark < rules.get("min_notional", 0):
             trade.signal = {**trade.signal, "trend": {**state, "half_skipped": "below_order_minimum"}}
             record(db, bot.user_id, "trend_half_skipped",
@@ -1234,6 +1238,26 @@ class Engine:
                     f"+{percent:g}% reached: closed {half:g} near {mark:g} (~{booked:+,.2f} USDT before fees).\n"
                     f"The rest stays open: breakeven after +1R, exit when the 4h trend turns.",
                     trade_id=trade.id)
+
+    def trend_rest_due(self, trade, position) -> bool:
+        """After a half close and BOT_TREND_REST_CLOSE_MINUTES: close the rest once it is net positive."""
+        state = (trade.signal or {}).get("trend") or {}
+        minutes = settings.bot_trend_rest_close_minutes
+        half_at = state.get("half_at") or state.get("half_booked_at")
+        mark = position.get("mark_price")
+        if minutes <= 0 or not state.get("half_done") or state.get("half_skipped") or not half_at or not mark:
+            return False
+        half_at = datetime.fromisoformat(half_at)
+        half_at = half_at if half_at.tzinfo else half_at.replace(tzinfo=timezone.utc)
+        if (self.now() - half_at).total_seconds() < minutes * 60:
+            return False
+        entry_fees = (trade.signal or {}).get("entry_fees") or {}
+        total = (sum(v for c, v in (entry_fees.get("totals") or {}).items() if c in ("USDT", "VST"))
+                 if entry_fees.get("complete") else None)
+        size = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
+        net = trend.rest_net_profit(trade.side, trade.entry_price, mark, size, trade.qty,
+                                    (trade.signal or {}).get("taker_fee_rate") or 0, total)
+        return net > 0
 
     def book_trend_half(self, key, secret, trade) -> None:
         """Record the realized result of a trend half close from its exchange fills, so the

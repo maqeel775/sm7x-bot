@@ -5,7 +5,7 @@ const date = (v) => v ? new Date(v).toLocaleDateString('en-GB', { timeZone: 'UTC
 const time = (v) => v ? new Date(v).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }) : ''
 const signed = (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`
 const settlementLabels = { fills: 'Matching exchange fills', fees: 'Verifying fees', funding: 'Verifying funding', exchange: 'Retrying exchange', connection: 'Checking connection' }
-const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_exchange: 'Closed on exchange', closed_on_bybit: 'Closed on Bybit', trend_flip: 'Trend reversed', breakeven_stop: 'Breakeven stop', half_profit: 'Half profit booked' }
+const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_exchange: 'Closed on exchange', closed_on_bybit: 'Closed on Bybit', trend_flip: 'Trend reversed', breakeven_stop: 'Breakeven stop', half_profit: 'Half profit booked', rest_profit: 'Rest booked in profit' }
 </script>
 
 <template>

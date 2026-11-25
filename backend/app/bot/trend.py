@@ -6,6 +6,8 @@ Runs beside the main strategy on every exchange, with its own slots, sizing and 
 - Stop: 2 x ATR14 (4h) from entry, held on the exchange from the moment of entry.
 - Half profit: once price has moved BOT_TREND_HALF_PROFIT_PERCENT (Demo: 1%) in favour, the worker
   closes half the position to book that profit.
+- Rest close: BOT_TREND_REST_CLOSE_MINUTES (Demo: 60) after the half close, the worker closes the
+  rest as soon as it is net positive after all fees; a rest in loss keeps the plan below.
 - Breakeven: once price has moved +1R (the stop distance) in favour, the worker closes the
   rest if price comes back to entry plus round-trip fees.
 - Exit: when a closed 4h candle turns Supertrend against the position. No fixed take profit
@@ -147,6 +149,15 @@ def half_profit_due(state: dict, side: str, mark: float, percent: float) -> bool
         return False
     sign = 1 if side == "Buy" else -1
     return sign * (mark - state["fill"] * (1 + sign * percent / 100)) >= 0
+
+
+def rest_net_profit(side: str, entry: float, mark: float, size: float, qty: float, fee_rate: float,
+                    entry_fee_total: float | None = None) -> float:
+    """Net result of closing the remaining `size` at `mark`: its share of the entry fee, the exit
+    fee at the taker rate, and a BREAKEVEN_BUFFER slippage allowance are all paid."""
+    sign = 1 if side == "Buy" else -1
+    entry_fee = (entry_fee_total if entry_fee_total is not None else fee_rate * entry * qty) * size / qty
+    return sign * (mark - entry) * size - entry_fee - fee_rate * mark * size - BREAKEVEN_BUFFER * entry * size
 
 
 def breakeven_step(state: dict, side: str, mark: float) -> tuple[dict, bool]:
