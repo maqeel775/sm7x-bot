@@ -331,3 +331,16 @@ class HalfBookingTests(unittest.TestCase):
         self.client.order_executions.side_effect = ExchangeError('down')
         self.engine.book_trend_half('k', 's', trade)
         self.assertNotIn('half_pnl', trade.signal['trend'])
+
+
+class BybitHalfFillTests(unittest.TestCase):
+    def test_uses_filled_order_totals_when_executions_are_missing(self):
+        from app.exchanges import bybit
+        order = {'orderId': 'o1', 'symbol': 'TAOUSDT', 'orderStatus': 'Filled', 'cumExecQty': '17.702',
+                 'avgPrice': '174.63', 'cumExecFee': '1.87023666', 'updatedTime': '1795605880968'}
+        with patch.object(bybit, '_pages', return_value=[]), patch.object(bybit, '_get', return_value={'list': [order]}):
+            fills = bybit.order_executions('k', 's', 'TAOUSDT', 'o1')
+        self.assertEqual([(f['qty'], f['price'], f['fee']) for f in fills], [(17.702, 174.63, 1.87023666)])
+        with patch.object(bybit, '_pages', return_value=[]), \
+                patch.object(bybit, '_get', return_value={'list': [{**order, 'orderStatus': 'PartiallyFilled'}]}):
+            self.assertEqual(bybit.order_executions('k', 's', 'TAOUSDT', 'o1'), [])

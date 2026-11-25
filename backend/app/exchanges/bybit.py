@@ -668,9 +668,18 @@ def entry_executions(api_key: str, api_secret: str, symbol: str, link_id: str) -
 
 
 def order_executions(api_key: str, api_secret: str, symbol: str, order_id: str) -> list[dict]:
-    """Fills of one order by its exchange order id (e.g. a trend half close)."""
+    """Fills of one order by its exchange order id (e.g. a trend half close). Bybit Demo can
+    leave the execution list empty for hours, so a filled order's own totals stand in."""
     rows = _pages("/v5/execution/list", api_key, api_secret,
                   {"category": "linear", "symbol": symbol, "orderId": order_id, "limit": 100})
+    if not rows:
+        orders = _get("/v5/order/history", api_key, api_secret,
+                      {"category": "linear", "symbol": symbol, "orderId": order_id}).get("list") or []
+        return [{"id": row["orderId"], "qty": _number(row["cumExecQty"]), "price": _number(row["avgPrice"]),
+                 "fee": _number(row["cumExecFee"]), "fee_currency": "USDT", "time": row["updatedTime"]}
+                for row in orders if str(row.get("orderId")) == str(order_id) and row.get("symbol") == symbol
+                and row.get("orderStatus") == "Filled" and row.get("cumExecFee") not in (None, "")
+                and row.get("avgPrice") not in (None, "", "0")]
     return list({row["execId"]: {
         "id": row["execId"], "qty": _number(row.get("execQty")),
         "price": _number(row.get("execPrice")), "fee": _number(row["execFee"]),
