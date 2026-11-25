@@ -4,7 +4,7 @@ Runs beside the main strategy on every exchange, with its own slots, sizing and 
 - Entry: on a closed 4h candle where Supertrend flips up and the close is above EMA200 (long),
   or flips down and the close is below EMA200 (short). Market order right after the close.
 - Stop: 2 x ATR14 (4h) from entry, held on the exchange from the moment of entry.
-- Half profit: once price has moved BOT_TREND_HALF_PROFIT_PERCENT (2%) in favour, the worker
+- Half profit: once price has moved BOT_TREND_HALF_PROFIT_PERCENT (Demo: 1%) in favour, the worker
   closes half the position to book that profit.
 - Breakeven: once price has moved +1R (the stop distance) in favour, the worker closes the
   rest if price comes back to entry plus round-trip fees.
