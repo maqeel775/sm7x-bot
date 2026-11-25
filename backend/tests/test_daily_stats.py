@@ -199,3 +199,29 @@ class DailyStatsTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HalfBookingStatsTests(DailyStatsTests):
+    """A trend half close counts on its booking day; the final P&L keeps only the rest."""
+
+    def half(self, opened, booked, closed=None, pnl=None, half=30.):
+        t = self.trade(opened, closed, pnl)
+        t.signal = {'strategy': 'trend_supertrend_4h', 'trend': {'half_pnl': half, 'half_booked_at': booked.isoformat()}}
+        self.db.flush()
+        return t
+
+    def test_open_trade_half_counts_today(self):
+        self.half(self.start + timedelta(hours=1), self.start + timedelta(hours=2))
+        stats = daily_stats(self.db, 1, self.start.date())
+        self.assertEqual((stats['pnl'], stats['profit'], stats['booked_open'], stats['closed']), (30., 30., 30., 0))
+
+    def test_half_booked_earlier_is_not_counted_twice(self):
+        day1, day2 = self.start, self.start + timedelta(days=1)
+        self.half(day1 + timedelta(hours=1), day1 + timedelta(hours=2), day2 + timedelta(hours=5), pnl=50.)
+        self.assertEqual(daily_stats(self.db, 1, day1.date())['pnl'], 30.)
+        self.assertEqual(daily_stats(self.db, 1, day2.date())['pnl'], 20.)
+
+    def test_same_day_close_counts_final_pnl_once(self):
+        self.half(self.start + timedelta(hours=1), self.start + timedelta(hours=2), self.start + timedelta(hours=5), pnl=50.)
+        stats = daily_stats(self.db, 1, self.start.date())
+        self.assertEqual((stats['pnl'], stats['booked_open']), (50., 0.))

@@ -264,7 +264,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                   <template v-if="trade.breakeven">
                     <p class="font-medium" :class="trade.breakeven.armed ? 'text-sm-teal' : ''">{{ trade.breakeven.armed ? 'Armed' : price(trade.breakeven.trigger) }}</p>
                     <p class="mt-2 text-[11px] text-sm-muted">{{ trade.breakeven.armed ? 'Closes at' : 'Breakeven at +1R · exit' }} {{ price(trade.breakeven.level) }}</p>
-                    <p v-if="trade.breakeven.half_done" class="mt-1 text-[11px] font-semibold text-sm-teal">Half booked</p>
+                    <p v-if="trade.breakeven.half_done" class="mt-1 text-[11px] font-semibold text-sm-teal">Half booked<template v-if="trade.booked_pnl != null"> {{ trade.booked_pnl > 0 ? '+' : '' }}{{ Number(trade.booked_pnl).toFixed(2) }} USDT</template></p>
                   </template>
                   <template v-else-if="trade.trailing">
                     <p class="font-medium">{{ trade.trailing.immediate ? 'Active' : price(trade.trailing.active_price) }}</p>

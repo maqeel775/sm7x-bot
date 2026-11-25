@@ -34,6 +34,7 @@ const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_s
               <span v-if="trade.strategy === 'trend'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/10 text-violet-300">Trend 4h</span>
             </div>
             <p class="mt-1.5 text-[11px] text-sm-muted">Qty {{ price(trade.qty) }}<span v-if="trade.status === 'closing'" class="ml-2 text-amber-300">Closing</span></p>
+            <p v-if="openPositions && trade.booked_pnl != null" class="mt-1 text-[11px] font-semibold" :class="trade.booked_pnl >= 0 ? 'text-sm-teal' : 'text-red-300'">Half booked {{ signed(trade.booked_pnl) }} USDT</p>
           </th>
           <td class="px-4 py-4 whitespace-nowrap"><p class="text-xs">{{ date(trade.opened_at) }}</p><p class="mt-1 text-[11px] text-sm-muted">{{ time(trade.opened_at) }}</p></td>
           <td v-if="!openPositions" class="px-4 py-4 whitespace-nowrap"><p class="text-xs">{{ date(trade.closed_at) }}</p><p class="mt-1 text-[11px] text-sm-muted">{{ time(trade.closed_at) }}</p></td>

@@ -667,6 +667,19 @@ def entry_executions(api_key: str, api_secret: str, symbol: str, link_id: str) -
         and row.get("execFee") not in (None, "")}.values())
 
 
+def order_executions(api_key: str, api_secret: str, symbol: str, order_id: str) -> list[dict]:
+    """Fills of one order by its exchange order id (e.g. a trend half close)."""
+    rows = _pages("/v5/execution/list", api_key, api_secret,
+                  {"category": "linear", "symbol": symbol, "orderId": order_id, "limit": 100})
+    return list({row["execId"]: {
+        "id": row["execId"], "qty": _number(row.get("execQty")),
+        "price": _number(row.get("execPrice")), "fee": _number(row["execFee"]),
+        "fee_currency": row.get("feeCurrency") or "USDT", "time": row.get("execTime"),
+    } for row in rows if row.get("execId") and str(row.get("orderId")) == str(order_id)
+        and row.get("symbol") == symbol and row.get("execType") == "Trade"
+        and row.get("execFee") not in (None, "")}.values())
+
+
 def cancel_order(api_key: str, api_secret: str, symbol: str, link_id: str) -> None:
     """Cancel an open order. An order that already finished is not an error."""
     try:

@@ -9,6 +9,7 @@ from app.bot import exit_reasons, major_trend_research as research, trend
 from app.bot.engine import Engine
 from app.bot.strategy import Candle
 from app.config import settings
+from app.exchanges import ExchangeError
 
 NOW = datetime(2026, 11, 25, 8, 0, 5, tzinfo=timezone.utc)
 RULES = {'BTCUSDT': dict(max_leverage=10, max_market_qty=1000, qty_step=.001, min_qty=.001, min_notional=5, tick=.01),
@@ -290,3 +291,43 @@ class HalfProfitTests(unittest.TestCase):
         self.assertEqual(trade.signal['trend']['half_skipped'], 'below_order_minimum')
         self.manage(trade, 103., size=.001)
         self.client.close_market.assert_not_called()
+
+
+class HalfBookingTests(unittest.TestCase):
+    """The realized half is read from the exchange fills of the half-close order."""
+
+    def setUp(self):
+        self.client = Mock()
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp())
+
+    def half_trade(self, side='Sell'):
+        trade = trend_trade()
+        trade.side, trade.entry_price, trade.qty = side, 100., 10.
+        trade.signal = {**trade.signal, 'taker_fee_rate': .0005,
+                        'entry_fees': {'totals': {'USDT': .5}, 'complete': True},
+                        'trend': {**trade.signal['trend'], 'half_done': True, 'half_qty': 5., 'half_order_id': 'h1'}}
+        return trade
+
+    def test_books_net_half_from_fills(self):
+        trade = self.half_trade()
+        self.client.order_executions.return_value = [
+            dict(qty=3., price=99., fee=.15, fee_currency='USDT', time='1795600000000'),
+            dict(qty=2., price=98.5, fee=.1, fee_currency='USDT', time='1795600001000')]
+        self.engine.book_trend_half('k', 's', trade)
+        state = trade.signal['trend']
+        # short: (100 - 98.8) * 5 = 6.0, minus exit fees .25 and half the entry fee .25
+        self.assertAlmostEqual(state['half_pnl'], 5.5)
+        self.assertAlmostEqual(state['half_exit_price'], 98.8)
+        self.assertTrue(state['half_booked_at'].startswith('2026-11-25'))
+        self.client.order_executions.reset_mock()
+        self.engine.book_trend_half('k', 's', trade)  # booked once
+        self.client.order_executions.assert_not_called()
+
+    def test_waits_for_the_full_half_fill(self):
+        trade = self.half_trade()
+        self.client.order_executions.return_value = [dict(qty=2., price=99., fee=.1, fee_currency='USDT', time=1)]
+        self.engine.book_trend_half('k', 's', trade)
+        self.assertNotIn('half_pnl', trade.signal['trend'])
+        self.client.order_executions.side_effect = ExchangeError('down')
+        self.engine.book_trend_half('k', 's', trade)
+        self.assertNotIn('half_pnl', trade.signal['trend'])

@@ -1235,6 +1235,36 @@ class Engine:
                     f"The rest stays open: breakeven after +1R, exit when the 4h trend turns.",
                     trade_id=trade.id)
 
+    def book_trend_half(self, key, secret, trade) -> None:
+        """Record the realized result of a trend half close from its exchange fills, so the
+        booked profit shows before the rest of the position closes. The trade's final P&L
+        still covers the whole position; reports split it by booking time (app/bot/statistics.py)."""
+        state = (trade.signal or {}).get("trend") or {}
+        if not state.get("half_order_id") or state.get("half_pnl") is not None:
+            return
+        try:
+            fills = self.client.order_executions(key, secret, trade.symbol, state["half_order_id"])
+        except ExchangeError as error:
+            log.warning("Half-close fills for trade %s unavailable: %s", trade.id, error.message)
+            return
+        qty = sum(f["qty"] for f in fills or [])
+        if (not fills or qty < state.get("half_qty", 0) * (1 - 1e-8)
+                or any(f["fee_currency"] not in ("USDT", "VST") for f in fills)):
+            return  # not filled or not reported yet: the next cycle retries
+        exit_price = sum(f["qty"] * f["price"] for f in fills) / qty
+        entry_fees = (trade.signal or {}).get("entry_fees") or {}
+        if entry_fees.get("complete"):
+            entry_fee = sum(v for c, v in (entry_fees.get("totals") or {}).items() if c in ("USDT", "VST"))
+        else:
+            entry_fee = ((trade.signal or {}).get("taker_fee_rate") or 0) * trade.entry_price * trade.qty
+        sign = 1 if trade.side == "Buy" else -1
+        pnl = (sign * (exit_price - trade.entry_price) * qty - sum(f["fee"] for f in fills)
+               - entry_fee * qty / trade.qty)
+        booked = datetime.fromtimestamp(max(int(f["time"]) for f in fills) / 1000, timezone.utc)
+        trade.signal = {**trade.signal, "trend": {**state, "half_pnl": round(pnl, 4),
+                                                  "half_exit_price": exit_price,
+                                                  "half_booked_at": booked.isoformat()}}
+
     def close_trend(self, db, bot, key, secret, trade, position, reason) -> None:
         rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}
         qty = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
@@ -1273,6 +1303,7 @@ class Engine:
             self.capture_entry_fees(db, key, secret, trade)
             position = positions.get((trade.symbol, trade.side))
             if trend.is_trend(trade):
+                self.book_trend_half(key, secret, trade)
                 if position and position["size"] > 0:
                     self.manage_trend(db, bot, key, secret, trade, position)
                 else:

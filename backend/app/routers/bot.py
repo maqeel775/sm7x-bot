@@ -64,6 +64,8 @@ def _trade(t: BotTrade) -> dict:
         "breakeven": ({"trigger": trend_state["one_r"], "level": trend_state["breakeven"], "armed": bool(trend_state.get("armed")),
                        "half_done": bool(trend_state.get("half_done")) and not trend_state.get("half_skipped")}
                       if (trend_state := (t.signal or {}).get("trend")) and "one_r" in trend_state else None),
+        "booked_pnl": ((t.signal or {}).get("trend") or {}).get("half_pnl"),
+        "booked_at": ((t.signal or {}).get("trend") or {}).get("half_booked_at"),
         "pnl": t.pnl, "status": t.status, "exit_reason": t.exit_reason, "network": t.network,
         "opened_at": t.opened_at, "closed_at": t.closed_at,
     }

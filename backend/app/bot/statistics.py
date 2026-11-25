@@ -62,11 +62,27 @@ def period_stats(db, user_id, start, end, exchange_name=None):
     ).where(*trade_scope(user_id, exchange_name), BotTrade.status == 'closed',
             BotTrade.closed_at >= start, BotTrade.closed_at < end)).one()
     closed, known, wins, losses, profit, loss, net = row
+    profit, loss, net = float(profit), float(loss), float(net)
+    booked = 0.
+    for part, when, counted in half_parts(db, user_id, exchange_name, end):
+        # A trend half close counts on the day it was booked. The trade's final P&L covers the
+        # whole position, so that half is taken back out on its closing day if booked earlier.
+        if start <= when < end and not counted(start, end):
+            booked += part
+        elif counted(start, end) and when < start:
+            part = -part
+        else:
+            continue
+        net += part
+        if part > 0:
+            profit += part
+        else:
+            loss += part
     return dict(day=start.date().isoformat(), date_from=start.date().isoformat(),
                 date_to=(end-timedelta(days=1)).date().isoformat(), timezone='UTC', trades=opened,
                 closed=closed, wins=wins, losses=losses, pending_pnl=closed-known,
-                profit=round(float(profit), 2), loss=round(float(loss), 2),
-                pnl=round(float(net), 2), win_rate=round(wins/known*100, 1) if known else None,
+                profit=round(profit, 2), loss=round(loss, 2), booked_open=round(booked, 2),
+                pnl=round(net, 2), win_rate=round(wins/known*100, 1) if known else None,
                 starts_at=start, resets_at=end)
 
 
@@ -77,4 +93,45 @@ def history_days(db, user_id, today, exchange_name=None):
     rows = db.execute(select(bucket, func.count(), func.coalesce(func.sum(BotTrade.pnl), 0))
         .where(*trade_scope(user_id, exchange_name), BotTrade.status == 'closed', BotTrade.closed_at < start)
         .group_by(bucket).order_by(bucket.desc())).all()
-    return [dict(day=str(day), closed=count, pnl=round(float(pnl), 2)) for day, count, pnl in rows]
+    days = {str(day): [count, float(pnl)] for day, count, pnl in rows}
+    for part, when, counted in half_parts(db, user_id, exchange_name, start):
+        booked_day = when.date().isoformat()
+        closed_day = counted.closed_day
+        if closed_day == booked_day:
+            continue
+        if booked_day < today.isoformat():
+            days.setdefault(booked_day, [0, 0.])[1] += part
+        if closed_day and closed_day < today.isoformat():
+            days.setdefault(closed_day, [0, 0.])[1] -= part
+    return [dict(day=day, closed=count, pnl=round(pnl, 2)) for day, (count, pnl) in sorted(days.items(), reverse=True)]
+
+
+class _Counted:
+    """Whether a trade's final P&L is inside [start, end)."""
+    def __init__(self, trade):
+        closed = trade.closed_at
+        if closed is not None and closed.tzinfo is None:
+            closed = closed.replace(tzinfo=timezone.utc)
+        self.closed = closed if trade.status == "closed" and trade.pnl is not None else None
+        self.closed_day = self.closed.date().isoformat() if self.closed else None
+
+    def __call__(self, start, end):
+        return self.closed is not None and start <= self.closed < end
+
+
+def half_parts(db, user_id, exchange_name, before):
+    """(booked P&L, booking time, counted) for every trend half close booked before `before`."""
+    trades = db.scalars(select(BotTrade).where(
+        *trade_scope(user_id, exchange_name), BotTrade.opened_at < before,
+        BotTrade.signal["strategy"].as_string() == "trend_supertrend_4h")).all()
+    parts = []
+    for trade in trades:
+        state = (trade.signal or {}).get("trend") or {}
+        if state.get("half_pnl") is None or not state.get("half_booked_at"):
+            continue
+        when = datetime.fromisoformat(state["half_booked_at"])
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        if when < before:
+            parts.append((float(state["half_pnl"]), when, _Counted(trade)))
+    return parts

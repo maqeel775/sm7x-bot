@@ -102,6 +102,9 @@ class DemoPerpetual:
     def entry_executions(self, key, secret, symbol, order_id):
         return self.fills(key, secret, symbol, order_id=order_id)
 
+    def order_executions(self, key, secret, symbol, order_id):
+        return self.fills(key, secret, symbol, order_id=order_id)
+
     def trade_settlement(self, key, secret, symbol, side, qty, order_id, end_ms, *, opened_ms):
         entry = self.entry_executions(key, secret, symbol, order_id)
         if not entry or any(f["side"] != side or f["order_id"] != str(order_id) for f in entry) or not math.isclose(sum(f["qty"] for f in entry), qty):
