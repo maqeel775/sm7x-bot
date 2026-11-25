@@ -96,6 +96,12 @@ const time = (v) => new Date(v).toLocaleTimeString([], { timeZone: 'UTC', hour: 
 const dateTime = (v) =>
   new Date(v).toLocaleString([], { timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC'
 const hasTimeLimit = computed(() => (bot.value?.rules.max_hold_minutes || 0) > 0)
+// Trend positions have no time limit: show how long they have been open instead.
+function openFor(trade) {
+  const minutes = Math.round(Math.max(0, now.value - new Date(trade.opened_at).getTime()) / 60000)
+  const hours = Math.floor(minutes / 60)
+  return hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`
+}
 // Time left before the time limit closes it, or how long it has been open when there is no limit.
 function timeLeft(trade) {
   const opened = new Date(trade.opened_at).getTime()
@@ -229,7 +235,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                 <th scope="col" class="px-4 py-3 font-semibold">Entry price</th>
                 <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Take profit</th>
                 <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Stop loss</th>
-                <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Trailing stop</th>
+                <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Trailing / breakeven</th>
                 <th scope="col" class="px-4 py-3 font-semibold">Margin</th>
                 <th scope="col" class="px-5 py-3 font-semibold whitespace-nowrap">{{ hasTimeLimit ? 'Time left' : 'Open for' }}</th>
               </tr>
@@ -255,7 +261,11 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                 </td>
                 <td class="px-4 py-5 text-right whitespace-nowrap font-semibold text-red-300">{{ price(trade.stop_loss) }}</td>
                 <td class="px-4 py-5 text-right whitespace-nowrap">
-                  <template v-if="trade.trailing">
+                  <template v-if="trade.breakeven">
+                    <p class="font-medium" :class="trade.breakeven.armed ? 'text-sm-teal' : ''">{{ trade.breakeven.armed ? 'Armed' : price(trade.breakeven.trigger) }}</p>
+                    <p class="mt-2 text-[11px] text-sm-muted">{{ trade.breakeven.armed ? 'Closes at' : 'Breakeven at +1R · exit' }} {{ price(trade.breakeven.level) }}</p>
+                  </template>
+                  <template v-else-if="trade.trailing">
                     <p class="font-medium">{{ trade.trailing.immediate ? 'Active' : price(trade.trailing.active_price) }}</p>
                     <p class="mt-2 text-[11px] text-sm-muted">{{ trade.trailing.immediate ? 'Gap' : 'Activation · Gap' }} {{ price(trade.trailing.distance) }}</p>
                   </template>
@@ -266,7 +276,11 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                   <p v-if="trade.risk" class="mt-2 text-[11px] text-sm-muted">Est. risk {{ usd.format(trade.risk.estimated_loss_usdt) }}</p>
                 </td>
                 <td class="px-5 py-5 text-right whitespace-nowrap">
-                  <span class="inline-flex rounded-md border border-sm-line bg-white/[0.03] px-3 py-1.5 text-xs font-semibold">{{ timeLeft(trade) }}</span>
+                  <template v-if="trade.strategy === 'trend'">
+                    <span class="inline-flex rounded-md border border-sm-line bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-sm-muted">No time limit</span>
+                    <p class="mt-2 text-[11px] text-sm-muted">Open {{ openFor(trade) }}</p>
+                  </template>
+                  <span v-else class="inline-flex rounded-md border border-sm-line bg-white/[0.03] px-3 py-1.5 text-xs font-semibold">{{ timeLeft(trade) }}</span>
                 </td>
               </tr>
             </tbody>
