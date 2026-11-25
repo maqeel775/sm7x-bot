@@ -91,12 +91,14 @@ class DailyStatsTests(unittest.TestCase):
 
     def test_exact_midnight_belongs_to_new_day_and_unknown_pnl_is_visible(self):
         self.trade(self.start-timedelta(hours=1), self.start-timedelta(microseconds=1), -3)
-        self.trade(self.start-timedelta(minutes=2), self.start, 4)
+        estimated = self.trade(self.start-timedelta(minutes=2), self.start, 4)
+        estimated.signal = {"settlement": {"funding_estimated": True}}
         self.trade(self.start, self.start+timedelta(minutes=1), None)
         self.trade(self.start, self.start+timedelta(minutes=2), 500, user_id=2)
         prior = daily_stats(self.db, 1, self.start.date()-timedelta(days=1))
         today = daily_stats(self.db, 1, self.start.date())
         self.assertEqual(prior['pnl'], -3)
+        self.assertEqual((prior['estimated_funding_trades'], today['estimated_funding_trades']), (0, 1))
         self.assertEqual((today['closed'], today['pnl'], today['pending_pnl']), (2, 4, 1))
         self.assertEqual(today['win_rate'], 100)
         tomorrow = daily_stats(self.db, 1, self.start.date()+timedelta(days=1))

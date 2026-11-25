@@ -58,6 +58,21 @@ class TradeSettlementTests(unittest.TestCase):
                   dict(orderId="exit", closedSize="2", closedPnl="1.87")]
         self.assertEqual(self.settle([dict(self.exit, updatedTime="3600120")], ledger)["pnl"], 1.87)
 
+    def test_estimates_only_events_missing_from_the_account(self):
+        events = [115, 117]
+        with patch.object(bybit, "funding_events", return_value=events), \
+                patch.object(bybit, "funding_exposure", return_value={115: 2, 117: 2}), \
+                patch.object(bybit, "estimated_funding", return_value={"funding": 0.1, "events": []}) as estimate:
+            paid = dict(symbol="XUSDT", type="SETTLEMENT", side="Buy", transactionTime="115",
+                        currency="USDT", funding="-0.5", size="2")
+            result = self.settle([self.exit], executions=[paid])
+            self.assertEqual(result["pnl"], 1.53)
+            self.assertTrue(result["funding_estimated"])
+            estimate.assert_called_once_with("XUSDT", "Buy", {117: 2})
+            confirmed = self.settle([self.exit], executions=[paid, dict(paid, transactionTime="117", funding="0.2")])
+            self.assertEqual(confirmed["pnl"], 1.63)
+            self.assertNotIn("funding_estimated", confirmed)
+
     def test_partial_closes_use_weighted_exit_and_all_fees(self):
         first = dict(self.exit, orderId="first", cumExecQty="1", cumExecValue="51", updatedTime="115")
         last = dict(self.exit, cumExecQty="1", cumExecValue="52")
@@ -89,14 +104,46 @@ class FundingWindowTests(unittest.TestCase):
         first = dict(type="SETTLEMENT", symbol="XUSDT", side="Buy", transactionTime="125",
                      currency="USDT", size="2", funding="-0.5")
         second = dict(first, transactionTime="175", size="1", funding="0.25")
-        for rows, expected in [([first, second], -0.25), ([first], None), ([first, first, second], None),
+        for rows, expected in [([first, second], {125: -0.5, 175: 0.25}), ([first], {125: -0.5}), ([first, first, second], None),
                                ([first, dict(second, size="2")], None)]:
             with self.subTest(rows=rows), patch.object(bybit, "funding_events", return_value=[125, 175]), patch.object(
                     bybit, "_pages", return_value=rows):
-                self.assertEqual(bybit.trade_funding("k", "s", entry, exits), expected)
+                sizes = bybit.funding_exposure("k", "s", entry, exits, [125, 175])
+                self.assertEqual(sizes, {125: 2, 175: 1})
+                self.assertEqual(bybit.trade_funding("k", "s", entry, exits, sizes), expected)
 
 
 class PersistentRetryTests(unittest.TestCase):
+    def test_estimated_trade_is_retried_after_restart_and_becomes_final(self):
+        sql = create_engine("sqlite://")
+        self.addCleanup(sql.dispose)
+        Base.metadata.create_all(sql)
+        client = Mock()
+        estimated = dict(pnl=3, before_funding=4, funding=-1, funding_estimated=True,
+                         source="order_fills_estimated_funding", funding_events=[], exit_price=51,
+                         closed_ms=200000, reason="take_profit", exit_order_ids=["exit"])
+        client.trade_settlement.side_effect = [estimated, ExchangeError("late"),
+                                              dict(pnl=2, source="closed_pnl", exit_price=51,
+                                                   closed_ms=200000, reason="take_profit")]
+        with patch.object(bybit, "_site", return_value="demo trading"), Session(sql) as db:
+            dt = datetime.fromtimestamp(100, timezone.utc)
+            db.add(ExchangeConnection(user_id=1, exchange_name="Bybit", api_key_hint="test",
+                                      api_key_encrypted="k", api_secret_encrypted="s", verified_at=dt))
+            t = BotTrade(user_id=1, symbol="XUSDT", side="Buy", qty=2, leverage=1, margin=100,
+                         entry_price=50, stop_loss=49, take_profit=51, order_link_id="one",
+                         status="closed", network="demo trading", exchange_name="Bybit",
+                         opened_at=dt, closed_at=dt, pnl=5, signal={"settlement": {"funding_estimated": True}})
+            db.add(t)
+            db.commit()
+            for epoch, expected in [(1000, 3), (1001, 3), (4600, 3), (8200, 2), (20000, 2)]:
+                worker = Engine(client=client, clock=lambda: epoch)
+                worker.keys = Mock(return_value=(None, "k", "s"))
+                worker.retry_settlement(db)
+                db.commit()
+                self.assertEqual(t.pnl, expected)
+            self.assertEqual(client.trade_settlement.call_count, 3)
+            self.assertEqual(t.signal["settlement"], {"source": "closed_pnl"})
+
     def test_restart_keeps_verified_exit_and_does_not_block_other_trades(self):
         sql = create_engine("sqlite://")
         self.addCleanup(sql.dispose)

@@ -741,22 +741,50 @@ def funding_events(symbol, start_ms, close_ms):
     return None
 
 
-def estimated_funding(symbol: str, side: str, qty: float, start_ms: int, close_ms: int) -> dict | None:
-    """Funding for a closed position from public data, when the account ledger never records it.
-    Each settlement inside the trade pays rate x size x mark price (longs pay a positive rate).
-    None when the schedule, a rate or a mark price cannot be established."""
-    events = funding_events(symbol, start_ms, close_ms)
-    if events is None:
+def funding_exposure(key, secret, entry, exits, events):
+    """Reconstruct the quantity held at each settlement from matched orders and fills."""
+    sizes = dict.fromkeys(events, Decimal(0))
+    for order in [entry, *exits]:
+        end = int(order["updatedTime"])
+        start = int(order.get("createdTime") or end)
+        qty = Decimal(order["cumExecQty"])
+        sign = 1 if order is entry else -1
+        fills = [(end, qty)]
+        overlapping = [moment for moment in events if start <= moment <= end]
+        if overlapping:
+            rows = _pages("/v5/execution/list", key, secret, {
+                "category": "linear", "symbol": entry["symbol"], "orderId": order["orderId"],
+                "startTime": start, "endTime": end, "limit": 100})
+            executions = {r["execId"]: r for r in rows if r.get("execId") and r.get("execType") == "Trade"
+                          and r.get("orderId") == order["orderId"] and r.get("symbol") == entry["symbol"]}
+            if executions:
+                fills = [(int(r["execTime"]), Decimal(r["execQty"])) for r in executions.values()]
+                if sum(q for _, q in fills) != qty:
+                    return None
+            else:
+                # A triggered IOC market order fills at activation. Its creation may be much earlier.
+                market_fill = (order.get("orderType") == "Market" and order.get("timeInForce") == "IOC"
+                               and order.get("orderStatus") == "Filled")
+                if not market_fill or any(end - moment <= 5000 for moment in overlapping):
+                    return None
+        for moment in events:
+            if any(t == moment for t, _ in fills):
+                return None
+            sizes[moment] += sign * sum(q for t, q in fills if t < moment)
+    if any(size < 0 or size > Decimal(entry["cumExecQty"]) for size in sizes.values()):
         return None
-    if not events:
-        return {"funding": 0.0, "events": []}
+    return {moment: size for moment, size in sizes.items() if size > 0}
+
+
+def estimated_funding(symbol, side, sizes):
+    """Estimate each missing account payment using its open quantity and settlement-minute mark."""
     history = _public("/v5/market/funding/history", {
-        "category": "linear", "symbol": symbol, "startTime": min(events), "endTime": max(events), "limit": 200})
+        "category": "linear", "symbol": symbol, "startTime": min(sizes), "endTime": max(sizes), "limit": 200})
     rates = {int(r["fundingRateTimestamp"]): Decimal(r["fundingRate"]) for r in history.get("list") or []
              if r.get("symbol") == symbol and r.get("fundingRate") not in (None, "")}
     sign = Decimal(1 if side == "Buy" else -1)
     total, details = Decimal(0), []
-    for moment in events:
+    for moment, size in sizes.items():
         if moment not in rates:
             return None
         bars = _public("/v5/market/mark-price-kline", {
@@ -766,20 +794,16 @@ def estimated_funding(symbol: str, side: str, qty: float, start_ms: int, close_m
         if bar is None or Decimal(bar[1]) <= 0:
             return None
         mark = Decimal(bar[1])  # mark price at the settlement minute's open
-        amount = -sign * rates[moment] * Decimal(str(qty)) * mark
+        amount = -sign * rates[moment] * size * mark
         total += amount
-        details.append({"time_ms": moment, "rate": float(rates[moment]), "mark": float(mark), "amount": float(round(amount, 6))})
+        details.append({"time_ms": moment, "qty": float(size), "rate": float(rates[moment]),
+                        "mark": float(mark), "amount": float(round(amount, 6))})
     return {"funding": float(round(total, 6)), "events": details}
 
 
-def trade_funding(key, secret, entry, exits):
-    """Use signed account funding amounts only for matching settlement times and position sizes."""
+def trade_funding(key, secret, entry, exits, sizes):
+    """Match each available signed payment. Conflicting account records need another reconciliation."""
     start, end = int(entry["createdTime"]), int(exits[-1]["updatedTime"])
-    events = funding_events(entry["symbol"], start, end)
-    if events is None:
-        return None
-    if not events:
-        return Decimal(0)
     rows = _pages("/v5/account/transaction-log", key, secret, {
         "accountType": "UNIFIED", "category": "linear", "currency": "USDT",
         "type": "SETTLEMENT", "startTime": start, "endTime": end, "limit": 50,
@@ -789,15 +813,12 @@ def trade_funding(key, secret, entry, exits):
         if row.get("symbol") != entry["symbol"] or row.get("type") != "SETTLEMENT":
             continue
         timestamp = int(row["transactionTime"])
-        size = Decimal(entry["cumExecQty"]) - sum(
-            Decimal(order["cumExecQty"]) for order in exits if int(order["updatedTime"]) < timestamp)
-        if (timestamp not in events or timestamp in amounts or row.get("side") != entry["side"]
+        if (timestamp not in sizes or timestamp in amounts or row.get("side") != entry["side"]
                 or row.get("currency") != "USDT" or row.get("funding") in (None, "")
-                or abs(Decimal(row.get("size") or "0")) != size or size <= 0
-                or timestamp <= int(entry["updatedTime"]) or timestamp >= end):
+                or abs(Decimal(row.get("size") or "0")) != sizes[timestamp]):
             return None
         amounts[timestamp] = Decimal(row["funding"])
-    return sum(amounts.values()) if amounts.keys() == set(events) else None
+    return amounts
 
 
 def order_trading_fee(key, secret, order, window):
@@ -867,7 +888,10 @@ def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms, *, opened_
     matched = {"exit_price": float(value / filled), "closed_ms": int(exits[-1]["updatedTime"]),
                "reason": reason, "exit_order_ids": [r["orderId"] for r in exits]}
     try:
-        ledger = {r["orderId"]: r for r in _pages("/v5/position/closed-pnl", key, secret, window)}
+        # The ledger may post after the final order update. Match by exit ID, even on later retries.
+        ledger_window = dict(window, endTime=min(int(time.time() * 1000), start + 7 * 86400000 - 1,
+                                                 matched["closed_ms"] + 86400000))
+        ledger = {r["orderId"]: r for r in _pages("/v5/position/closed-pnl", key, secret, ledger_window)}
     except ExchangeError:
         ledger = {}  # order history can independently establish the result
     if all(r["orderId"] in ledger and ledger[r["orderId"]].get("closedPnl") not in (None, "")
@@ -889,13 +913,30 @@ def trade_settlement(key, secret, symbol, side, qty, link_id, end_ms, *, opened_
         fees += fee
     gross = value - Decimal(entry["cumExecValue"])
     before_funding = (gross if side == "Buy" else -gross) - fees
+    pending = {**matched, "pnl": None, "before_funding": float(round(before_funding, 4)),
+               "waiting_for": "funding"}
     try:
-        funding = trade_funding(key, secret, entry, exits)
+        events = funding_events(symbol, start, matched["closed_ms"])
+        if events is None:
+            return pending
+        sizes = funding_exposure(key, secret, entry, exits, events) if events else {}
+        if sizes is None:
+            return pending
+        payments = trade_funding(key, secret, entry, exits, sizes) if sizes else {}
+        if payments is None:
+            return pending
+        funding = sum(payments.values(), Decimal(0))
+        missing = {moment: size for moment, size in sizes.items() if moment not in payments}
+        if missing:
+            estimate = estimated_funding(symbol, side, missing)
+            if estimate is None:
+                return pending
+            funding += Decimal(str(estimate["funding"]))
+            return {**matched, "pnl": float(round(before_funding + funding, 4)),
+                    "before_funding": pending["before_funding"], "source": "order_fills_estimated_funding",
+                    "funding_estimated": True, "funding_events": estimate["events"], "funding": float(funding)}
     except ExchangeError:
-        funding = None  # retain the independently verified exit and fees
-    if funding is None:
-        return {**matched, "pnl": None, "before_funding": float(round(before_funding, 4)),
-                "waiting_for": "funding"}
+        return pending
     return {**matched, "pnl": float(round(before_funding + funding, 4)),
             "source": "order_fills", "funding": float(funding)}
 

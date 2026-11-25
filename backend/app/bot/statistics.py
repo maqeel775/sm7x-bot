@@ -54,6 +54,7 @@ def period_stats(db, user_id, start, end, exchange_name=None):
         *trade_scope(user_id, exchange_name), BotTrade.status.in_(("open", "closing", "closed")), BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
     row = db.execute(select(
         func.count(), func.count(BotTrade.pnl),
+        func.count().filter(BotTrade.signal["settlement"]["funding_estimated"].as_boolean().is_(True)),
         func.coalesce(func.sum(case((BotTrade.pnl > 0, 1), else_=0)), 0),
         func.coalesce(func.sum(case((BotTrade.pnl < 0, 1), else_=0)), 0),
         func.coalesce(func.sum(case((BotTrade.pnl > 0, BotTrade.pnl), else_=0)), 0),
@@ -61,7 +62,7 @@ def period_stats(db, user_id, start, end, exchange_name=None):
         func.coalesce(func.sum(BotTrade.pnl), 0),
     ).where(*trade_scope(user_id, exchange_name), BotTrade.status == 'closed',
             BotTrade.closed_at >= start, BotTrade.closed_at < end)).one()
-    closed, known, wins, losses, profit, loss, net = row
+    closed, known, estimated, wins, losses, profit, loss, net = row
     profit, loss, net = float(profit), float(loss), float(net)
     booked = 0.
     halves = 0
@@ -85,7 +86,7 @@ def period_stats(db, user_id, start, end, exchange_name=None):
             loss += part
     return dict(day=start.date().isoformat(), date_from=start.date().isoformat(),
                 date_to=(end-timedelta(days=1)).date().isoformat(), timezone='UTC', trades=opened,
-                closed=closed, wins=wins, losses=losses, pending_pnl=closed-known,
+                closed=closed, wins=wins, losses=losses, pending_pnl=closed-known, estimated_funding_trades=estimated,
                 profit=round(profit, 2), loss=round(loss, 2), booked_open=round(booked, 2), half_closes=halves,
                 pnl=round(net, 2), win_rate=round(wins/known*100, 1) if known else None,
                 starts_at=start, resets_at=end)
