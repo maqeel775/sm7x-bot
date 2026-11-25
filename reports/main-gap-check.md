@@ -57,3 +57,12 @@ With the gap check, 5-20M coins made +721 (40 trades) and coins under 5M +37 (39
 `BOT_MIN_TURNOVER_USDT=5000000` (Demo) skips coins below 5M USDT 24h volume,
 recorded as `low_volume`. It does not add BingX trades: BingX Demo books are thin
 even for 5-20M coins, which its depth check rejects.
+
+## Follow-up: volume relative to position size (25 Nov 2026, 456 trades)
+With the gap check, the fixed 5M floor kept 45 trades (+736, all Bybit) and left
+WEEX with no tradable coins. Requiring 24h volume of at least 50x the position
+value kept 83 trades (+884; halves +423 / +462): Bybit 71 (+886), WEEX 12 (-2).
+100x kept 72 (+787); no volume check kept 84 (+773). Demo now uses
+`BOT_MIN_TURNOVER_MULTIPLE=50` and `BOT_MIN_TURNOVER_USDT=0`; entries that fail
+are recorded as `low_volume_for_size`. The exit depth check on WEEX and BingX
+still rejects books too thin for the first trailing exit.

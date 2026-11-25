@@ -94,3 +94,24 @@ class WeexDepthQuoteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VolumeForSizeTests(WeexExitDepthGateTests):
+    """BOT_MIN_TURNOVER_MULTIPLE: the position may be at most 1/N of the coin's 24h volume."""
+
+    def place_with_turnover(self, turnover):
+        signal = Signal('T', 'Buy', 100, .5, 55, 95, turnover, 0, 99, 110)
+        return self.engine.open_one(Mock(), self.bot, SimpleNamespace(exchange_name='WEEX'), '', '', signal, 250, 2.5)
+
+    def test_skips_position_too_large_for_volume_and_keeps_others(self):
+        self.client.entry_quote.return_value = self.book([[99.9, 1000]])
+        with patch.object(settings, "bot_min_turnover_multiple", 50):
+            db = Mock()
+            signal = Signal('T', 'Buy', 100, .5, 55, 95, 1000, 0, 99, 110)
+            self.assertIsNone(self.engine.open_one(db, self.bot, SimpleNamespace(exchange_name='WEEX'), '', '', signal, 250, 2.5))
+            self.assertEqual(db.add.call_args.args[0].data["reason"], "low_volume_for_size")
+            self.client.open_limit.assert_not_called()
+            trade = self.place_with_turnover(10**9)
+        self.assertIsNotNone(trade)
+        with patch.object(settings, "bot_min_turnover_multiple", 0):
+            self.assertIsNotNone(self.place_with_turnover(1000))

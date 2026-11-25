@@ -641,6 +641,12 @@ class Engine:
                             qty = evaluation["paper_qty"]
                             paper.update(planned_loss=qty * plan["unit_risk"],
                                          **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan))
+            multiple = settings.bot_min_turnover_multiple
+            if multiple > 0 and signal.turnover < multiple * qty * price:
+                skip("low_volume_for_size", f"24h volume {signal.turnover:,.0f} USDT is under {multiple:g}x "
+                     f"the {qty * price:,.0f} USDT position.", turnover=signal.turnover,
+                     position_value=qty * price, min_multiple=multiple)
+                return None
             position_margin = qty * price / leverage
             risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                     "slippage_percent": settings.bot_risk_slippage_percent}

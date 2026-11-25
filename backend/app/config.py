@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     bot_max_reference_gap_percent: float = Field(default=0.0, ge=0)
     # Main strategy: skip coins whose 24h volume is below this many USDT (0 = no minimum).
     bot_min_turnover_usdt: float = Field(default=0.0, ge=0)
+    # Skip an entry whose size exceeds 1/N of the coin's 24h volume (0 disables). Scales with position size.
+    bot_min_turnover_multiple: float = Field(default=0.0, ge=0)
     # false: the main strategy opens no new trades; its open positions are still managed to the end.
     bot_main_enabled: bool = True
 
