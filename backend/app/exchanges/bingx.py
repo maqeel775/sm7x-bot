@@ -197,6 +197,49 @@ class BingX(DemoPerpetual):
         r = self.call("swap/v2/trade/order", p, auth=(key, secret), method="POST")
         return accepted(self.NAME, r.get("order", r))
 
+    def open_orders(self, key, secret, symbol):
+        data = self.call("swap/v2/trade/openOrders", {"symbol": contract(symbol)}, auth=(key, secret))
+        if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
+            raise ExchangeError("BingX could not confirm open orders.", 502)
+        return data["orders"]
+
+    @staticmethod
+    def matching_stop(rows, symbol, side, stop, qty, source):
+        closing = "SELL" if side == "Buy" else "BUY"
+        leg = "LONG" if side == "Buy" else "SHORT"
+        for r in rows:
+            position_side = r.get("positionSide")
+            if (r.get("symbol") != contract(symbol) or r.get("side") != closing
+                    or r.get("type") != "STOP_MARKET" or r.get("workingType") != source
+                    or r.get("status") not in ("NEW", "PENDING", "PARTIALLY_FILLED")
+                    or not r.get("orderId") or float(r.get("stopPrice") or 0) != stop):
+                continue
+            whole = flag(r.get("closePosition"))
+            if position_side != leg and not (position_side == "BOTH" and (whole or flag(r.get("reduceOnly")))):
+                continue
+            remaining = float(r.get("origQty") or r.get("quantity") or 0) - float(r.get("executedQty") or 0)
+            if whole or remaining >= qty * (1 - 1e-10):
+                return str(r["orderId"])
+        return None
+
+    def stop_reference(self, symbol, source):
+        path, field = ("premiumIndex", "markPrice") if source == "MARK_PRICE" else ("price", "price")
+        row = self.call("swap/v2/quote/" + path, {"symbol": contract(symbol)})
+        price = float(row.get(field) or 0)
+        if row.get("symbol") != contract(symbol) or not math.isfinite(price) or price <= 0:
+            raise ExchangeError("BingX stop reference price unavailable.", 502)
+        return price
+
+    def place_stop(self, key, secret, symbol, side, qty, stop, source):
+        hedge = self.hedge(key, secret)
+        params = dict(symbol=contract(symbol), side="SELL" if side == "Buy" else "BUY",
+                      positionSide=("LONG" if side == "Buy" else "SHORT") if hedge else "BOTH",
+                      type="STOP_MARKET", quantity=qty, stopPrice=stop, workingType=source)
+        if not hedge:
+            params["reduceOnly"] = "true"
+        data = self.call("swap/v2/trade/order", params, auth=(key, secret), method="POST")
+        return accepted(self.NAME, data.get("order", data))
+
     def order_state(self, key, secret, symbol, order_id):
         r = self.call("swap/v2/trade/order", dict(symbol=contract(symbol), orderId=order_id), auth=(key, secret))
         return order_state(r.get("order", r))

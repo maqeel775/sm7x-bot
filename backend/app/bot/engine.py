@@ -377,6 +377,68 @@ class Engine:
         return signals
 
     # ---- opening ----------------------------------------------------------------
+    def protection_pending(self, trades):
+        return self.venue_name == "BingX" and any(
+            t.status != "pending" and (t.status == "closing" or
+            (t.signal.get("stop_check") or {}).get("verified_at", 0) < self.clock() - 60)
+            for t in trades)
+
+    def verify_stop(self, db, trade, position, key, secret):
+        if self.venue_name != "BingX" or trade.status != "open":
+            return
+        state = trade.signal.get("stop_check") or {}
+        source = "MARK_PRICE" if settings.bot_trigger_price == "MarkPrice" else "CONTRACT_PRICE"
+        half = trade.signal.get("trend") or {}
+        owned = trade.qty - (half.get("half_qty", 0) if half.get("half_pnl") is not None else 0)
+        qty = min(owned, position["size"])
+        if state.get("qty") == qty and self.clock() - state.get("verified_at", 0) < 25:
+            return
+        def save(**values):
+            trade.signal = {**trade.signal, "stop_check": values}
+            db.commit()
+        try:
+            rows = self.client.open_orders(key, secret, trade.symbol)
+            match = self.client.matching_stop(rows, trade.symbol, trade.side, trade.stop_loss, qty, source)
+            if match:
+                save(verified_at=int(self.clock()), qty=qty, order_id=match)
+                return
+            price = self.client.stop_reference(trade.symbol, source)
+            crossed = price <= trade.stop_loss if trade.side == "Buy" else price >= trade.stop_loss
+            rules = trade.signal["instrument"]
+            size = bybit.format_step(qty, rules["qty_step"])
+            if crossed:
+                close = self.client.close_market(key, secret, trade.symbol, trade.side, size,
+                                                 f"sm7x-sl-{trade.id}-{state.get('close_attempt', 0)}")
+                trade.status, trade.exit_reason = "closing", "stop_loss"
+                trade.signal = {**trade.signal, "close_order_id": close}
+                record(db, trade.user_id, "trade_closing", f"{trade.symbol}: missing stop crossed at {price:g}.",
+                       trade_id=trade.id)
+                save()
+                return
+            if state.get("submitted"):
+                status = self.client.order_state(key, secret, trade.symbol, state["submitted"])
+                if not status or status["status"] not in ("Cancelled", "Rejected"):
+                    return
+            if self.clock() < state.get("retry_at", 0):
+                return
+            save(retry_at=int(self.clock()) + 30)
+            order_id = self.client.place_stop(key, secret, trade.symbol, trade.side, size,
+                                              bybit.format_step(trade.stop_loss, rules["tick"]), source)
+            record(db, trade.user_id, "stop_submitted", f"{trade.symbol}: submitted stop at {trade.stop_loss:g}.",
+                   trade_id=trade.id, order_id=order_id)
+            state = dict(retry_at=int(self.clock())+30, submitted=order_id)
+            save(**state)
+            rows = self.client.open_orders(key, secret, trade.symbol)
+            match = self.client.matching_stop(rows, trade.symbol, trade.side, trade.stop_loss, qty, source)
+            if match:
+                save(verified_at=int(self.clock()), qty=qty, order_id=match)
+        except ExchangeError as error:
+            if state.get("error") != error.message:
+                record(db, trade.user_id, "stop_unconfirmed", f"{trade.symbol}: {error.message}", "warning",
+                       trade_id=trade.id)
+            save(**{**state, "verified_at": 0, "error": error.message,
+                    "retry_at": max(state.get("retry_at", 0), int(self.clock())+15)})
+
     def open_trades(self, db, bot: Bot, signals: list[strategy.Signal]) -> None:
         if not signals:
             return
@@ -412,6 +474,8 @@ class Engine:
             return
 
         for signal in signals:
+            if self.protection_pending(tracked):
+                return
             if slots <= 0:
                 entry_decision(db, bot.user_id, "signal_skipped", "slots_full",
                                f"{signal.symbol}: earlier entries used the remaining slots.", signal.to_dict(),
@@ -452,6 +516,7 @@ class Engine:
                 continue
             if trade is None:
                 continue
+            tracked.append(trade)
             slots -= 1
             available -= trade.margin + trade.qty * trade.entry_price * trade.signal["taker_fee_rate"]
             held.add(signal.symbol)
@@ -712,6 +777,9 @@ class Engine:
         """Size the exits to Bybit's real fill, register the trail and announce the trade."""
         for position in self.client.open_positions(key, secret):
             if position["symbol"] == trade.symbol and position["side"] == trade.side:
+                self.verify_stop(db, trade, position, key, secret)
+                if trade.status == "closing":
+                    return
                 self.sync_fill_target(db, bot, key, secret, trade, position, rules)
         self.capture_entry_fees(db, key, secret, trade)
         trailing = self.add_trailing_stop(db, bot, key, secret, trade, rules)
@@ -732,6 +800,8 @@ class Engine:
         expires = datetime.fromisoformat(trade.signal["entry_order"]["expires_at"])
         due = self.now() >= expires or bot.status == "stopping"
         status = order["status"] if order else None
+        if self.venue_name == "BingX" and order and order["filled_qty"] > 0:
+            due = True  # Protect a partial fill immediately after cancelling the unfilled remainder.
         cancel_requested = status not in FINISHED_ORDER and due
         if cancel_requested:
             self.client.cancel_order(key, secret, trade.symbol, self.order_ref(trade))
@@ -1060,6 +1130,8 @@ class Engine:
                            strategy=trend.STRATEGY, exit_policy="trend_breakeven_flip", **details)
 
         for symbol in entries:
+            if self.protection_pending(tracked):
+                return
             if slots <= 0:
                 skip(symbol, "slots_full", f"all {settings.bot_trend_max_positions} trend slots are in use.",
                      slot_limit=settings.bot_trend_max_positions)
@@ -1085,6 +1157,7 @@ class Engine:
                 continue
             if trade is None:
                 continue
+            tracked.append(trade)
             slots -= 1
             available -= trade.margin + trade.qty * trade.entry_price * trade.signal["taker_fee_rate"]
             held.add(symbol)
@@ -1156,6 +1229,7 @@ class Engine:
         for position in self.client.open_positions(key, secret):
             if position["symbol"] == symbol and position["side"] == side and position["size"] > 0:
                 self.sync_trend_fill(trade, position)
+                self.verify_stop(db, trade, position, key, secret)
         self.capture_entry_fees(db, key, secret, trade)
         db.flush()
         record(db, bot.user_id, "trade_opened",
@@ -1331,6 +1405,10 @@ class Engine:
                 continue
             self.capture_entry_fees(db, key, secret, trade)
             position = positions.get((trade.symbol, trade.side))
+            if position and self.venue_name == "BingX" and trade.status == "open":
+                self.verify_stop(db, trade, position, key, secret)
+                if trade.status == "closing":
+                    continue
             if trend.is_trend(trade):
                 self.book_trend_half(key, secret, trade)
                 if position and position["size"] > 0:
