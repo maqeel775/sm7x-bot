@@ -11,6 +11,9 @@ x-demo-env: &demo_env
   BOT_MARGIN_PERCENT: "5"
   BOT_LEVERAGE: "15"
   BOT_UNIVERSE_SIZE: "300"
+  # Main (perp-spot gap) strategy: -4,728 USDT over 445 Demo trades, 20-25 Nov. No new entries;
+  # open positions finish by their stop, trailing or time limit. "true" turns it back on.
+  BOT_MAIN_ENABLED: "false"
   # Second strategy: 4h Supertrend + EMA200 on the top 30 coins, own 4 slots (app/bot/trend.py).
   BOT_TREND_ENABLED: "true"
   BOT_TREND_MAX_POSITIONS: "4"

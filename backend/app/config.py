@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     bot_entry_order: Literal["market", "limit"] = "market"
     bot_poll_seconds: int = 5
 
+    # false: the main strategy opens no new trades; its open positions are still managed to the end.
+    bot_main_enabled: bool = True
+
     # Second strategy (app/bot/trend.py): 4h Supertrend + EMA200 on the top 30 coins. Runs beside
     # the main strategy with its own slots and sizing; the main strategy's limits do not apply.
     bot_trend_enabled: bool = False
