@@ -99,7 +99,8 @@ def minute_exit(p, bar, intrabar='adverse'):
 
 def replay(data, start, end, candidate, slip, intrabar='adverse',
            max_hold_minutes=120, breakout_cooldown_minutes=15,
-           limit_wait_minutes=0, entry_fee=FEE, stop_min_percent=.4, stop_atr=1.):
+           limit_wait_minutes=0, entry_fee=FEE, stop_min_percent=.4, stop_atr=1.,
+           target_room=True, max_positions=2):
     """limit_wait_minutes > 0 enters with a resting limit at the signal close
     (maker, no entry slippage) that fills only if price later trades strictly
     through it before expiry; otherwise entry is at the next minute open."""
@@ -124,7 +125,7 @@ def replay(data, start, end, candidate, slip, intrabar='adverse',
                 rr_plan = risk_exits.plan(direction, entry, FEE, 1e-8, policy)
             except ValueError:
                 return None
-            if not risk_exits.has_target_room(direction, rr_plan['target'], limit):
+            if target_room and not risk_exits.has_target_room(direction, rr_plan['target'], limit):
                 return None
             risk = abs(entry-stop)
         qty = min(2.5/stop_loss_cost(entry, entry-side*risk, FEE, .15), 1250/entry)
@@ -152,7 +153,7 @@ def replay(data, start, end, candidate, slip, intrabar='adverse',
         for s in SYMBOLS:
             signals = data[s][signal_key]
             if (t not in signals or s in positions or s in pending
-                    or len(positions)+len(pending) >= 2 or t < cooldown.get(s, 0)):
+                    or len(positions)+len(pending) >= max_positions or t < cooldown.get(s, 0)):
                 continue
             if limit_wait_minutes:
                 pending[s] = dict(signal=signals[t], price=data[s]['rows'][t-MINUTE][4],
