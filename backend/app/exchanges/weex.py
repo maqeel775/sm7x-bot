@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import time
 from urllib.parse import urlencode
 
@@ -71,13 +72,38 @@ class Weex(DemoPerpetual):
         spot = request_json(self.NAME, "https://api-spot.weex.com/api/v3/market/ticker/bookTicker")
         return quotes(spot), quotes(self.call("market/ticker/bookTicker"))
 
-    def entry_quote(self, symbol):
+    def entry_quote(self, symbol, *, with_depth=False):
+        if with_depth:
+            return self.depth_quote(symbol)
         rows = self.call("market/ticker/bookTicker", {"symbol": symbol})
         row = rows[0] if isinstance(rows, list) and rows else rows
         if not isinstance(row, dict) or symbol not in quotes([row]):
             raise ExchangeError("WEEX order book is unavailable or stale.")
         return dict(bid=float(row["bidPrice"]), ask=float(row["askPrice"]), exchange_ms=int(row["time"]),
                     received_ms=time.time_ns()//1_000_000)
+
+    def depth_quote(self, symbol):
+        """Top of book plus 200 levels per side and a mark price, for the pre-entry exit depth check.
+        WEEX depth carries no timestamp, so the local receive time stamps the snapshot."""
+        mark = None
+        try:
+            rows = self.call("market/premiumIndex", {"symbol": symbol})
+            row = rows[0] if isinstance(rows, list) and rows else rows
+            value = float(row["markPrice"])
+            if row["symbol"] == symbol and math.isfinite(value) and value > 0:
+                mark = dict(price=value, observed_ms=time.time_ns()//1_000_000)
+        except (ExchangeError, TypeError, KeyError, ValueError, IndexError, OverflowError):
+            pass
+        book = self.call("market/depth", {"symbol": symbol, "limit": 200})
+        try:
+            bid, ask = float(book["bids"][0][0]), float(book["asks"][0][0])
+        except (KeyError, IndexError, ValueError, TypeError):
+            raise ExchangeError("WEEX order book is unavailable.", 502) from None
+        if not (0 < bid < ask and math.isfinite(ask)):
+            raise ExchangeError("WEEX order book has invalid prices.", 502)
+        received = time.time_ns()//1_000_000
+        return dict(bid=bid, ask=ask, exchange_ms=received, received_ms=received,
+                    depth=dict(bids=book["bids"], asks=book["asks"], mark=mark))
 
     def bars(self, symbol, interval, limit, end):
         aggregate = str(interval) == "3"

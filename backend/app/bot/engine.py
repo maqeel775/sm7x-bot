@@ -551,25 +551,29 @@ class Engine:
         quote = None
         depth = None
         capacity_qty = rules["max_market_qty"]
+        # Demo venues whose trailing exit is a worker market close: check before entry that the
+        # exit-side book can fill the first trailing exit in profit (app/bot/exit_depth.py).
+        depth_gate = self.venue_name in ("BingX", "WEEX") and self.site() == "demo trading"
         if self.venue_name == "BingX":
             self.client.prepare_leverage(key, secret, signal.symbol, leverage, signal.side)
             available_qty, available_value = self.client.entry_capacity(key, secret, signal.symbol, signal.side, leverage)
             capacity_qty = min(capacity_qty, available_qty)
             max_notional = min(max_notional, available_value)
-            if self.site() == "demo trading":
-                if not exit_policy:
-                    skip("missing_exit_policy", "no trailing exit plan for depth check")
-                    return None
-                try:
-                    snapshot = self.client.entry_quote(signal.symbol, with_depth=True)
-                    if -3000 <= self.now_ms() - snapshot["exchange_ms"] <= 5000:
-                        quote = dict(snapshot)
-                        depth = quote.pop("depth", None)
-                except ExchangeError:
-                    pass
-                if quote is None or not depth:
-                    skip("unusable_exit_depth", "fresh exit depth unavailable")
-                    return None
+        if depth_gate:
+            if not exit_policy:
+                skip("missing_exit_policy", "no trailing exit plan for depth check")
+                return None
+            try:
+                snapshot = self.client.entry_quote(signal.symbol, with_depth=True)
+                if -3000 <= self.now_ms() - snapshot["exchange_ms"] <= 5000:
+                    quote = dict(snapshot)
+                    depth = quote.pop("depth", None)
+            except ExchangeError:
+                pass
+            if quote is None or not depth:
+                skip("unusable_exit_depth", "fresh exit depth unavailable")
+                return None
+        if self.venue_name == "BingX":
             if limit:
                 if quote is None:
                     quote = self.client.entry_quote(signal.symbol)
@@ -610,7 +614,7 @@ class Engine:
                 try:
                     plan = risk_exits.plan(signal.side, price, fee_rate, rules["tick"], exit_policy)
                 except ValueError:
-                    if self.venue_name == "BingX":
+                    if depth_gate:
                         skip("invalid_trailing_plan", "cannot evaluate trailing exit")
                         return None
                     plan = None
@@ -620,7 +624,7 @@ class Engine:
                         **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan),
                         "trail_enabled": plan["trail_enabled"],
                     }
-                    if self.venue_name == "BingX":
+                    if depth_gate:
                         paper = paper_entry["paper_entry"]
                         paper["exit_depth"] = exit_depth.decision(
                             signal.side, price, qty, fee_rate, rules, exit_policy, paper, quote, depth, enforce=True)
@@ -633,7 +637,7 @@ class Engine:
                             qty = evaluation["paper_qty"]
                             paper.update(planned_loss=qty * plan["unit_risk"],
                                          **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan))
-                        if exit_policy["version"] == "risk_reward_v2":
+                        if self.venue_name == "BingX" and exit_policy["version"] == "risk_reward_v2":
                             # The entry gate still evaluates the original early exit.
                             exit_policy = {**exit_policy, "comparison_activation_risk": exit_policy["activation_risk"],
                                            "activation_risk": 0.5}
