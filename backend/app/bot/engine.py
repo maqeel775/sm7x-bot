@@ -610,6 +610,10 @@ class Engine:
             link_id = f"sm7x-{bot.user_id}-{secrets.token_hex(6)}"
             paper_entry = {}
             if exit_policy and self.site() == "demo trading":
+                if self.venue_name == "BingX" and exit_policy["version"] == "risk_reward_v2":
+                    # BingX trails from +0.5R; the depth check below evaluates that real first exit.
+                    exit_policy = {**exit_policy, "comparison_activation_risk": exit_policy["activation_risk"],
+                                   "activation_risk": 0.5}
                 # Use only information known before submission; fill reconciliation revises exit levels.
                 try:
                     plan = risk_exits.plan(signal.side, price, fee_rate, rules["tick"], exit_policy)
@@ -637,10 +641,6 @@ class Engine:
                             qty = evaluation["paper_qty"]
                             paper.update(planned_loss=qty * plan["unit_risk"],
                                          **risk_exits.first_trailing_exit(signal.side, price, qty, fee_rate, exit_policy, plan))
-                        if self.venue_name == "BingX" and exit_policy["version"] == "risk_reward_v2":
-                            # The entry gate still evaluates the original early exit.
-                            exit_policy = {**exit_policy, "comparison_activation_risk": exit_policy["activation_risk"],
-                                           "activation_risk": 0.5}
             position_margin = qty * price / leverage
             risk = {"budget_usdt": risk_budget if settings.bot_sizing_mode == "risk" else None, "estimated_loss_usdt": qty * unit_risk,
                     "slippage_percent": settings.bot_risk_slippage_percent}

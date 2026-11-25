@@ -167,7 +167,8 @@ class LimitEntryEngineTests(unittest.TestCase):
                     if venue != "BingX":
                         self.assertNotIn("comparison_activation_risk", policy)
                         continue
-                    self.assertEqual(gate.call_args.args[5]["activation_risk"], 0.)
+                    self.assertEqual(gate.call_args.args[5]["activation_risk"], .5)  # the real first exit
+                    self.assertGreater((1 if side == "Buy" else -1) * (trade.signal["paper_entry"]["first_trigger"] - trade.entry_price), 0)
                     config = self.engine.add_trailing_stop(Mock(), self.bot, "", "", trade, RULES["T"])
                     trade.signal = {**trade.signal, "trailing": config}
                     earlier = config["comparison"]["active_price"]
@@ -340,3 +341,20 @@ class MissingOrderTests(LimitEntryEngineTests):
         db.delete.assert_not_called()
         self.assertEqual(trade.status, 'open')
         self.assertEqual(trade.qty, .004)
+
+    def test_bingx_depth_check_accepts_a_book_that_only_the_early_trail_would_fail(self):
+        # BingX Demo books sit ~0.25% under mark: too far for a +0.05% early trail,
+        # close enough for the +0.5R trail BingX actually uses.
+        self.engine.venue_name = "BingX"
+        self.client._site.return_value = "demo trading"
+        self.client.leverage_limit.return_value = 5
+        self.client.entry_capacity.return_value = (1000, 100000)
+        now = self.engine.now_ms()
+        self.client.entry_quote.return_value = dict(bid=99.75, ask=100.1, exchange_ms=now, depth={
+            "mark": dict(price=100, observed_ms=now), "bids": [[99.75, 1000]], "asks": [[100.1, 1000]]})
+        with patch.object(settings, "bot_exit_policy", "risk_reward_v2"):
+            trade = self.place("Buy")
+        self.assertIsNotNone(trade)
+        self.assertEqual(trade.signal["paper_entry"]["exit_depth"]["action"], "keep")
+        self.assertEqual(trade.signal["exit_policy"]["activation_risk"], .5)
+
