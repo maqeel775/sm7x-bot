@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     bot_max_hold_minutes: int = Field(default=120, ge=0)  # 0 disables the time limit
     # Minutes a symbol is skipped for an account after the exchange rejects its entry order.
     bot_reject_cooldown_minutes: int = Field(default=60, ge=0)  # 0 retries on every signal
+    # Minutes a coin is skipped by the main strategy after one of its trades hits the stop loss.
+    bot_stop_cooldown_minutes: int = Field(default=0, ge=0)  # 0 = no pause
     bot_min_trades_per_day: int = 0  # daily target flagged in the summary; 0 = no target
     bot_trailing_profit: bool = True  # allow gains past the net-profit milestone
     # Experimental policies apply to new testnet / demo-trading positions; saved per trade.

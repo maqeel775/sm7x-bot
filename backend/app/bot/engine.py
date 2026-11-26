@@ -458,6 +458,7 @@ class Engine:
             return
 
         held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in tracked}
+        stopped = self.recent_stops(db, bot.user_id)
         if settings.bot_margin_mode == "cross":
             self.client.ensure_margin_mode(key, secret)
         equity, available = self.client.trading_balance(key, secret)
@@ -484,6 +485,12 @@ class Engine:
             if signal.symbol in held:
                 entry_decision(db, bot.user_id, "signal_skipped", "symbol_reserved",
                                f"{signal.symbol}: position or pending entry already exists.", signal.to_dict())
+                continue
+            if signal.symbol in stopped:
+                until = stopped[signal.symbol]
+                entry_decision(db, bot.user_id, "signal_skipped", "stop_cooldown",
+                               f"{signal.symbol}: stop loss hit recently; trading it again after {until:%H:%M} UTC.",
+                               signal.to_dict(), retry_at=until.isoformat())
                 continue
             retry_at = self.rejected_until.get((bot.user_id, signal.symbol), 0)
             if retry_at > self.now_ms():
@@ -525,6 +532,26 @@ class Engine:
             if trade.status == "open":  # a resting limit is announced once it fills
                 self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
             db.commit()
+
+    def recent_stops(self, db, user_id) -> dict[str, datetime]:
+        """Main-strategy coins whose last stop loss is inside the cooldown, with when each frees up."""
+        minutes = settings.bot_stop_cooldown_minutes
+        if minutes <= 0:
+            return {}
+        now = self.now()
+        since = now - timedelta(minutes=minutes)
+        trades = db.scalars(select(BotTrade).where(
+            BotTrade.user_id == user_id, BotTrade.exchange_name == self.venue_name,
+            BotTrade.exit_reason == "stop_loss", BotTrade.closed_at >= since)).all()
+        until = {}
+        for trade in trades:
+            if trend.is_trend(trade) or trade.closed_at is None:
+                continue
+            closed = trade.closed_at if trade.closed_at.tzinfo else trade.closed_at.replace(tzinfo=timezone.utc)
+            free = closed + timedelta(minutes=minutes)
+            if free > now:
+                until[trade.symbol] = max(until.get(trade.symbol, free), free)
+        return until
 
     def open_one(self, db, bot, connection, key, secret, signal, margin, risk_budget, leverage_limit=None) -> BotTrade | None:
         def skip(reason, message, **details):
