@@ -41,3 +41,26 @@ The rules below were fixed before any result was read. Script: `backend/app/bot/
   - **Uneven months:** in the holdout, only 11 of 23 months were positive.
   - **Low win rate:** it wins about a third of its trades and gives back up to 65R in a drawdown.
   - **Not ahead of the live trend:** with a realistic slot limit, its +0.04 to +0.07R per trade is about the same as the live trend.
+
+## Follow-up: BTC filter on the live trend strategy
+
+An altcoin trend trade is kept only when BTC's 4h Supertrend on the same signal candle points the same way. BTC's own trades are unchanged. The same costs and periods apply as above, with at most 4 open positions. Script: `backend/app/bot/trend_btc_filter_research.py`.
+
+| Version | Slippage | Period | Trades | Total | Per trade | Max drawdown |
+|---|---|---|---:|---:|---:|---:|
+| Live trend | 0.02% | dev | 901 | +33.0R | +0.037R | 52.4R |
+| BTC filter | 0.02% | dev | 704 | +71.6R | +0.102R | 35.0R |
+| Live trend | 0.02% | holdout | 497 | +29.5R | +0.059R | 27.3R |
+| BTC filter | 0.02% | holdout | 394 | +30.4R | +0.077R | 23.5R |
+| Live trend | 0.05% | holdout | 492 | +31.8R | +0.065R | 21.6R |
+| BTC filter | 0.05% | holdout | 395 | +19.8R | +0.050R | 24.6R |
+
+**Result:**
+
+- In development, the filter doubled profit and cut drawdown.
+- In the holdout at 0.02% slippage, total profit was about the same. Profit per trade and drawdown improved slightly.
+- In the holdout at 0.05% slippage, it was worse.
+
+**Not adopted:** the filter did not improve the holdout at both slippage levels. On 25 Nov, BTC's Supertrend was UP on Bybit all day. The filter would have blocked every trend short that day: both the 04:00 winners and the 16:00 losers.
+
+A second version that compares BTC's close with its EMA200 was weaker. Holdout total: +21.5R at 0.02% slippage and +16.3R at 0.05%.
