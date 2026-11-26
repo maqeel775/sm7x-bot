@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import math
+import re
 import time
 from datetime import datetime
 from urllib.parse import urlencode
@@ -21,6 +22,42 @@ def contract(symbol):
 class BingX(DemoPerpetual):
     NAME = "BingX"
     host = "https://open-api-vst.bingx.com"
+
+    def __init__(self):
+        self.order_retry = {}
+
+    def order_request(self, key, secret, pair, order_id, method="GET"):
+        """Respect BingX cooldowns separately for order queries and cancellations."""
+        now = time.time()
+        scope = (hashlib.sha256(key.encode()).digest(), method)
+        target = (*scope, pair, str(order_id))
+        for token in (scope, target):
+            if token in self.order_retry:
+                until, code = self.order_retry[token]
+                if now < until:
+                    raise ExchangeError("BingX order lookup deferred.", 502, code)
+                del self.order_retry[token]
+        try:
+            return self.call("swap/v2/trade/order", dict(symbol=pair, orderId=order_id),
+                             auth=(key, secret), method=method)
+        except ExchangeError as error:
+            if error.code in (109421, 109429):
+                match = re.search(r"retry after time:\s*(\d{13})", error.message, re.I)
+                until = max(now + 1, int(match[1]) / 1000) if match else now + 480
+                self.order_retry = {k: v for k, v in self.order_retry.items() if v[0] > now}
+                self.order_retry[scope if error.code == 109429 else target] = (until, error.code)
+            raise
+
+    def lookup_order(self, key, secret, pair, order_id):
+        try:
+            data = self.order_request(key, secret, pair, order_id)
+            return data.get("order", data)
+        except ExchangeError as error:
+            if error.code not in (109421, 109429):
+                raise
+        data = self.call("swap/v2/trade/allOrders", dict(symbol=pair, limit=100), auth=(key, secret))
+        rows = data if isinstance(data, list) else data.get("orders") or []
+        return next((r for r in rows if r.get("symbol") == pair and str(r.get("orderId")) == str(order_id)), None)
 
     def call(self, path, params=None, *, auth=None, method="GET", timeout=8):
         p = dict(params or {})
@@ -241,11 +278,11 @@ class BingX(DemoPerpetual):
         return accepted(self.NAME, data.get("order", data))
 
     def order_state(self, key, secret, symbol, order_id):
-        r = self.call("swap/v2/trade/order", dict(symbol=contract(symbol), orderId=order_id), auth=(key, secret))
-        return order_state(r.get("order", r))
+        row = self.lookup_order(key, secret, contract(symbol), order_id)
+        return order_state(row) if row is not None else None
 
     def cancel_order(self, key, secret, symbol, order_id):
-        self.call("swap/v2/trade/order", dict(symbol=contract(symbol), orderId=order_id), auth=(key, secret), method="DELETE")
+        self.order_request(key, secret, contract(symbol), order_id, "DELETE")
 
     def fills(self, key, secret, symbol, *, order_id=None, start=None, end=None):
         auth = (key, secret)
@@ -254,8 +291,10 @@ class BingX(DemoPerpetual):
 
         def details(oid):
             if oid not in orders:
-                result = self.call("swap/v2/trade/order", dict(symbol=pair, orderId=oid), auth=auth)
-                orders[oid] = result.get("order", result)
+                row = self.lookup_order(key, secret, pair, oid)
+                if row is None:
+                    raise ExchangeError("BingX execution order details are pending.", 502)
+                orders[oid] = row
             return orders[oid]
 
         try:

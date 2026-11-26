@@ -823,6 +823,8 @@ class Engine:
     def manage_pending(self, db, bot: Bot, key: str, secret: str, trade: BotTrade) -> None:
         """Wait for a resting limit entry; cancel it after one signal candle.
         A partial fill becomes a normal trade for the filled size."""
+        if self.venue_name == "BingX" and trade.signal.get("order_check_after", 0) > self.clock():
+            return
         order = self.client.order_state(key, secret, trade.symbol, self.order_ref(trade))
         expires = datetime.fromisoformat(trade.signal["entry_order"]["expires_at"])
         due = self.now() >= expires or bot.status == "stopping"
@@ -830,11 +832,21 @@ class Engine:
         if self.venue_name == "BingX" and order and order["filled_qty"] > 0:
             due = True  # Protect a partial fill immediately after cancelling the unfilled remainder.
         cancel_requested = status not in FINISHED_ORDER and due
-        if cancel_requested:
-            self.client.cancel_order(key, secret, trade.symbol, self.order_ref(trade))
+        if cancel_requested and (order is not None or self.venue_name != "BingX"):
+            try:
+                self.client.cancel_order(key, secret, trade.symbol, self.order_ref(trade))
+            except ExchangeError as error:
+                if self.venue_name != "BingX" or error.code not in (109421, 109429):
+                    raise
+                # A cancel racing a fill/expiry must be reconciled with the final order status.
+                trade.signal = {**trade.signal, "order_check_after": int(self.clock()) + 30}
             order = self.client.order_state(key, secret, trade.symbol, self.order_ref(trade))
             status = order["status"] if order else None
         if order is None:
+            if self.venue_name == "BingX":
+                # Keep the slot until history confirms the fill or cancellation.
+                trade.signal = {**trade.signal, "order_check_after": int(self.clock()) + 30}
+                return
             if self.now() < expires + timedelta(minutes=5):
                 return  # a brand-new order can lag in Bybit's lists
             # No order record: trust the position itself rather than orphan a fill.
@@ -1428,7 +1440,10 @@ class Engine:
         positions = {(p["symbol"], p["side"]): p for p in self.client.open_positions(key, secret)}
         for trade in trades:
             if trade.status == "pending":
-                self.manage_pending(db, bot, key, secret, trade)
+                if self.venue_name == "BingX":
+                    self.guard(db, bot, self.manage_pending, db, bot, key, secret, trade)
+                else:
+                    self.manage_pending(db, bot, key, secret, trade)
                 continue
             self.capture_entry_fees(db, key, secret, trade)
             position = positions.get((trade.symbol, trade.side))
