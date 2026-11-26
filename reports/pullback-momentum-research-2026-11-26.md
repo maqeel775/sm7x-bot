@@ -64,3 +64,20 @@ An altcoin trend trade is kept only when BTC's 4h Supertrend on the same signal 
 **Not adopted:** the filter did not improve the holdout at both slippage levels. On 25 Nov, BTC's Supertrend was UP on Bybit all day. The filter would have blocked every trend short that day: both the 04:00 winners and the 16:00 losers.
 
 A second version that compares BTC's close with its EMA200 was weaker. Holdout total: +21.5R at 0.02% slippage and +16.3R at 0.05%.
+
+## Follow-up: Bollinger Bands + RSI, VWAP pullback, RSI reversal (1h)
+
+Script: `backend/app/bot/bb_vwap_rsi_research.py`.
+
+- **Data:** Bybit 1h candles with volume for the 30 trend coins.
+- **Periods:** development 2023–2024; holdout 2025 to Nov 2026.
+- **Exits:** every idea uses the same exit, so only the entries are compared. The stop and the target are each 1.5 ATR away (1R), with a 24-hour maximum hold.
+- **Positions:** at most 4 open.
+
+| Idea | Holdout trades | Win % | Holdout per trade (0.02%) | Holdout total (0.02%) | Holdout total (0.05%) | Per trade before costs | Positive months |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bollinger + RSI | 7516 | 49.6 | -0.111R | -833R | -1158R | -0.003R | 2 / 23 |
+| VWAP pullback | 7785 | 49.9 | -0.107R | -834R | -1170R | +0.001R | 3 / 23 |
+| RSI reversal | 5437 | 48.9 | -0.118R | -639R | -857R | -0.018R | 0 / 23 |
+
+**Result:** all three ideas win about half their trades, which is no better than a coin toss. Even before fees, none made money; VWAP was the least bad, at about zero. Development results were similar. None was adopted.
