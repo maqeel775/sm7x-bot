@@ -41,7 +41,7 @@ const router = createRouter({
           path: 'help',
           name: 'help',
           component: () => import('../views/app/HelpView.vue'),
-          meta: { requiresAuth: true, title: 'Help', subtitle: 'API key setup, common questions and the risk warning.' },
+          meta: { requiresAuth: true, title: 'Help', subtitle: 'API key setup, how the bot trades, common questions and the risk warning.' },
         },
       ],
     },
