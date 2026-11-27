@@ -157,7 +157,6 @@ const cards = computed(() => !stats.value ? [] : [
         <p v-else class="text-sm text-sm-muted" role="status">{{ error ? 'Report unavailable.' : 'Loading performance…' }}</p>
         <p v-if="stats?.booked_open" class="mt-3 text-xs text-sm-muted">Net P&amp;L includes {{ signed(stats.booked_open) }} USDT booked from positions that are still half open.</p>
         <p v-if="stats?.pending_pnl" class="mt-3 text-xs text-amber-300">P&amp;L pending for {{ stats.pending_pnl }} closed trade(s). Totals include known results.</p>
-        <p v-if="stats?.estimated_funding_trades" class="mt-3 text-xs text-amber-300">Net P&amp;L includes estimated funding on {{ stats.estimated_funding_trades }} {{ stats.estimated_funding_trades === 1 ? 'trade' : 'trades' }}. Totals update when Bybit confirms settlement.</p>
       </div>
       <div class="border-t border-sm-line" :class="loading && report ? 'opacity-50' : ''">
         <TradeTable v-if="report?.trades.length" :trades="report.trades" />
