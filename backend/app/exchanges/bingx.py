@@ -281,6 +281,10 @@ class BingX(DemoPerpetual):
         row = self.lookup_order(key, secret, contract(symbol), order_id)
         return order_state(row) if row is not None else None
 
+    def order_row(self, key, secret, symbol, order_id):
+        """The raw order as BingX reports it, or None when BingX cannot find it."""
+        return self.lookup_order(key, secret, contract(symbol), order_id)
+
     def cancel_order(self, key, secret, symbol, order_id):
         self.order_request(key, secret, contract(symbol), order_id, "DELETE")
 

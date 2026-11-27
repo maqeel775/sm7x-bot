@@ -41,6 +41,7 @@ log = logging.getLogger("sm7x.bot")
 GRACE_MS = 3_000  # wait this long after a candle closes before reading it
 HOUR_MS = 60 * 60_000
 REFRESH_SECONDS = 6 * 60 * 60  # how often the pair list and trading rules are reloaded
+STOP_LOOKUP_GRACE = 300  # seconds a BingX stop we sent may stay invisible before we send another
 CLOSE_CHECKS = 6  # cycles to wait for Bybit's closed-PnL record before giving up on the figure
 ACTIVE = ("open", "closing")
 # A resting limit entry is tracked too: it holds a slot and its symbol until it fills or expires.
@@ -383,6 +384,19 @@ class Engine:
             (t.signal.get("stop_check") or {}).get("verified_at", 0) < self.clock() - 60)
             for t in trades)
 
+    def cancel_duplicate_stops(self, db, trade, key, secret, order_ids):
+        """Cancel extra copies of this trade's BingX stop (left behind when BingX timed out on earlier sends)."""
+        cancelled = []
+        for order_id in order_ids[:5]:  # a few per check, to stay clear of BingX's rate limit
+            try:
+                self.client.cancel_order(key, secret, trade.symbol, order_id)
+                cancelled.append(order_id)
+            except ExchangeError:
+                pass  # tried again on the next check
+        if cancelled:
+            record(db, trade.user_id, "stop_duplicates_cancelled",
+                   f"{trade.symbol}: cancelled {len(cancelled)} duplicate stop order(s).", trade_id=trade.id, order_ids=cancelled)
+
     def verify_stop(self, db, trade, position, key, secret):
         if self.venue_name != "BingX" or trade.status != "open":
             return
@@ -396,12 +410,37 @@ class Engine:
         def save(**values):
             trade.signal = {**trade.signal, "stop_check": values}
             db.commit()
+        def matches(rows):
+            return [m for r in rows if (m := self.client.matching_stop([r], trade.symbol, trade.side, trade.stop_loss, qty, source))]
+        # Every stop this trade sent, with when it was sent; kept so a glitchy open-orders list can't make us send more.
+        placed = {str(k): v for k, v in (state.get("placed") or {}).items()}
+        for old in (state.get("order_id"), state.get("submitted")):
+            if old:
+                placed.setdefault(str(old), int(self.clock()))
+        state = {**state, "placed": placed}
         try:
             rows = self.client.open_orders(key, secret, trade.symbol)
-            match = self.client.matching_stop(rows, trade.symbol, trade.side, trade.stop_loss, qty, source)
-            if match:
-                save(verified_at=int(self.clock()), qty=qty, order_id=match)
+            found = matches(rows)
+            if found:
+                match = str(state["order_id"]) if str(state.get("order_id")) in found else found[0]
+                self.cancel_duplicate_stops(db, trade, key, secret, [m for m in found if m != match])
+                save(verified_at=int(self.clock()), qty=qty, order_id=match, placed={match: placed.get(match, int(self.clock()))})
                 return
+            # BingX's open-orders list can come back incomplete while it is degraded. Ask about each stop
+            # we already sent before sending another, or every glitch leaves one more stop on the exchange.
+            waiting = False
+            for order_id, sent_at in list(placed.items()):
+                row = self.client.order_row(key, secret, trade.symbol, order_id)
+                if row is None:
+                    if self.clock() - sent_at < STOP_LOOKUP_GRACE:
+                        waiting = True  # sent recently and not visible yet: wait rather than send a second one
+                    else:
+                        placed.pop(order_id)
+                elif matches([row]):
+                    save(verified_at=int(self.clock()), qty=qty, order_id=order_id, placed={order_id: sent_at})
+                    return
+                elif row.get("status") not in ("NEW", "PENDING", "PARTIALLY_FILLED"):
+                    placed.pop(order_id)  # cancelled, filled or rejected: no longer protects the trade
             price = self.client.stop_reference(trade.symbol, source)
             crossed = price <= trade.stop_loss if trade.side == "Buy" else price >= trade.stop_loss
             rules = trade.signal["instrument"]
@@ -415,23 +454,22 @@ class Engine:
                        trade_id=trade.id)
                 save()
                 return
-            if state.get("submitted"):
-                status = self.client.order_state(key, secret, trade.symbol, state["submitted"])
-                if not status or status["status"] not in ("Cancelled", "Rejected"):
-                    return
-            if self.clock() < state.get("retry_at", 0):
+            if waiting or self.clock() < state.get("retry_at", 0):
+                save(**state)
                 return
-            save(retry_at=int(self.clock()) + 30)
+            state = {**state, "retry_at": int(self.clock()) + 30}
+            save(**state)
             order_id = self.client.place_stop(key, secret, trade.symbol, trade.side, size,
                                               bybit.format_step(trade.stop_loss, rules["tick"]), source)
             record(db, trade.user_id, "stop_submitted", f"{trade.symbol}: submitted stop at {trade.stop_loss:g}.",
                    trade_id=trade.id, order_id=order_id)
-            state = dict(retry_at=int(self.clock())+30, submitted=order_id)
+            placed[str(order_id)] = int(self.clock())
+            state = dict(retry_at=int(self.clock())+30, submitted=order_id, placed=placed)
             save(**state)
             rows = self.client.open_orders(key, secret, trade.symbol)
             match = self.client.matching_stop(rows, trade.symbol, trade.side, trade.stop_loss, qty, source)
             if match:
-                save(verified_at=int(self.clock()), qty=qty, order_id=match)
+                save(verified_at=int(self.clock()), qty=qty, order_id=match, placed={str(match): placed.get(str(match), int(self.clock()))})
         except ExchangeError as error:
             if state.get("error") != error.message:
                 record(db, trade.user_id, "stop_unconfirmed", f"{trade.symbol}: {error.message}", "warning",

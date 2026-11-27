@@ -5,7 +5,7 @@ from app.bot.engine import Engine
 from app.exchanges.bingx import BingX
 
 
-class ProtectionTests(unittest.TestCase):
+class StopCase(unittest.TestCase):
     def setUp(self):
         self.c = Mock()
         self.c.matching_stop = BingX.matching_stop
@@ -21,6 +21,8 @@ class ProtectionTests(unittest.TestCase):
         with patch("app.bot.engine.settings.bot_trigger_price", "LastPrice"):
             self.e.verify_stop(self.db, self.t, {"size": 4}, "k", "s")
 
+
+class ProtectionTests(StopCase):
     def test_missing_then_confirmed_survives_restart(self):
         self.c.open_orders.side_effect = [[], [self.row]]
         self.c.stop_reference.return_value = 2.9
@@ -37,4 +39,58 @@ class ProtectionTests(unittest.TestCase):
         self.run_check()
         self.assertEqual(self.t.status, "closing")
         self.assertTrue(self.e.protection_pending([self.t]))
+        self.c.place_stop.assert_not_called()
+
+
+class KnownStopTests(StopCase):
+    """BingX's open-orders list can come back empty while BingX is degraded (27 Nov: 24 TRX stops)."""
+
+    def setUp(self):
+        super().setUp()
+        self.c.open_orders.return_value = []
+        self.c.stop_reference.return_value = 2.9  # short, stop 3: not crossed
+        self.t.signal["stop_check"] = dict(verified_at=1000, qty=4, order_id="ok", placed={"ok": 1000})
+
+    def test_live_known_stop_is_not_sent_again(self):
+        self.c.order_row.return_value = self.row
+        self.run_check()
+        self.c.place_stop.assert_not_called()
+        self.assertEqual(self.t.signal["stop_check"]["order_id"], "ok")
+        self.assertFalse(self.e.protection_pending([self.t]))
+
+    def test_recent_stop_not_yet_visible_waits(self):
+        self.t.signal["stop_check"] = dict(retry_at=0, submitted="new", placed={"new": 12300})
+        self.c.order_row.return_value = None
+        self.run_check()
+        self.c.place_stop.assert_not_called()
+        self.assertTrue(self.e.protection_pending([self.t]))
+
+    def test_old_unfound_stop_is_replaced(self):
+        self.c.order_row.return_value = None
+        self.c.place_stop.return_value = "new"
+        self.run_check()
+        self.c.place_stop.assert_called_once()
+        self.assertNotIn("ok", self.t.signal["stop_check"]["placed"])
+
+    def test_cancelled_known_stop_is_replaced(self):
+        self.c.order_row.return_value = dict(self.row, status="CANCELLED")
+        self.c.place_stop.return_value = "new"
+        self.run_check()
+        self.c.place_stop.assert_called_once()
+        self.assertEqual(self.t.signal["stop_check"]["submitted"], "new")
+
+    def test_crossed_price_still_closes_while_waiting(self):
+        self.t.signal["stop_check"] = dict(retry_at=0, submitted="new", placed={"new": 12300})
+        self.c.order_row.return_value = None
+        self.c.stop_reference.return_value = 3.1
+        self.c.close_market.return_value = "closed"
+        self.run_check()
+        self.assertEqual(self.t.status, "closing")
+
+    def test_duplicates_are_cancelled_keeping_tracked_one(self):
+        self.c.open_orders.return_value = [dict(self.row, orderId="dup1"), self.row, dict(self.row, orderId="dup2")]
+        self.run_check()
+        cancelled = [call.args[3] for call in self.c.cancel_order.call_args_list]
+        self.assertEqual(cancelled, ["dup1", "dup2"])
+        self.assertEqual(self.t.signal["stop_check"]["order_id"], "ok")
         self.c.place_stop.assert_not_called()
