@@ -195,6 +195,22 @@ const updatedAt = computed(() =>
   summary.value ? new Date(summary.value.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
 )
 
+// Side panel details: margin in use and today's scorecard, from the same summary.
+const shortDate = (value) =>
+  value ? new Date(value).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '—'
+const margin = computed(() => {
+  const b = summary.value?.balance
+  if (!b || b.total_equity == null || b.available == null || b.total_equity <= 0) return null
+  const used = Math.max(0, b.total_equity - b.available)
+  return { used, equity: b.total_equity, percent: Math.min(100, (used / b.total_equity) * 100) }
+})
+const scorecard = computed(() => summary.value?.today || null)
+const keyExpiry = (item) => {
+  if (!item.expires_at) return 'No expiry'
+  const days = Math.ceil((new Date(item.expires_at).getTime() - Date.now()) / 86400000)
+  return days < 0 ? 'Expired' : days === 0 ? 'Expires today' : `${days} day${days === 1 ? '' : 's'} left`
+}
+
 // The four tiles. Dashes until an exchange is connected and has answered.
 const figures = computed(() => {
   const s = summary.value
@@ -444,7 +460,9 @@ const figures = computed(() => {
             </span>
             <div class="min-w-0 flex-1">
               <p class="text-sm font-semibold">{{ item.exchange_name }}</p>
-              <p class="text-xs text-sm-teal">Connected</p>
+              <p class="text-xs text-sm-teal">
+                Connected<span v-if="summary" class="text-sm-muted capitalize"> · {{ summary.account.network }}</span>
+              </p>
             </div>
             <button
               v-if="confirmingId === item.id"
@@ -470,6 +488,99 @@ const figures = computed(() => {
           </li>
           <li v-if="disconnectError" role="alert" class="px-6 py-3 text-xs font-semibold text-red-200">
             {{ disconnectError }}
+          </li>
+
+          <!-- Today's scorecard -->
+          <li class="px-6 py-5">
+            <div class="flex items-baseline justify-between gap-3">
+              <h3 class="text-xs font-semibold text-sm-muted">Today's scorecard · UTC</h3>
+              <span v-if="scorecard" class="text-[11px] text-sm-muted tabular-nums">{{ scorecard.closed }} closed</span>
+            </div>
+            <div class="mt-3 flex items-end justify-between gap-4">
+              <div>
+                <p class="text-3xl font-extrabold tabular-nums" :class="scorecard?.win_rate == null ? 'text-[#3d4843]' : 'text-white'">
+                  {{ scorecard?.win_rate == null ? '—' : `${Math.round(scorecard.win_rate)}%` }}
+                </p>
+                <p class="mt-1 text-[11px] text-sm-muted">Win rate</p>
+              </div>
+              <p class="text-xs tabular-nums text-right">
+                <span class="font-bold text-sm-teal">{{ scorecard ? scorecard.wins : '—' }} won</span>
+                <span class="text-sm-muted"> · </span>
+                <span class="font-bold text-red-300">{{ scorecard ? scorecard.losses : '—' }} lost</span>
+              </p>
+            </div>
+            <div
+              class="mt-3 flex h-1.5 overflow-hidden rounded-full bg-white/[0.06]"
+              role="img"
+              :aria-label="scorecard ? `${scorecard.wins} won, ${scorecard.losses} lost` : 'No closed trades yet'"
+            >
+              <div v-if="scorecard && scorecard.wins + scorecard.losses" class="bg-sm-teal" :style="{ width: `${(scorecard.wins / (scorecard.wins + scorecard.losses)) * 100}%` }" />
+              <div v-if="scorecard && scorecard.wins + scorecard.losses" class="bg-red-400/70 flex-1" />
+            </div>
+            <dl class="mt-4 grid grid-cols-2 gap-3 text-xs tabular-nums">
+              <div class="rounded-lg bg-white/[0.025] px-3 py-2.5">
+                <dt class="text-[11px] text-sm-muted">Gross profit</dt>
+                <dd class="mt-1 font-bold text-sm-teal">{{ scorecard ? signedMoney(scorecard.profit) : '—' }}</dd>
+              </div>
+              <div class="rounded-lg bg-white/[0.025] px-3 py-2.5">
+                <dt class="text-[11px] text-sm-muted">Gross loss</dt>
+                <dd class="mt-1 font-bold text-red-300">{{ scorecard ? signedMoney(scorecard.loss) : '—' }}</dd>
+              </div>
+            </dl>
+            <p v-if="scorecard?.half_closes" class="mt-3 text-[11px] text-sm-muted">
+              Includes {{ scorecard.half_closes }} trend half {{ scorecard.half_closes === 1 ? 'close' : 'closes' }} booked today.
+            </p>
+          </li>
+
+          <!-- Margin in use -->
+          <li class="px-6 py-5">
+            <div class="flex items-baseline justify-between gap-3">
+              <h3 class="text-xs font-semibold text-sm-muted">Margin in use</h3>
+              <span class="text-xs font-bold tabular-nums">{{ margin ? `${margin.percent.toFixed(1)}%` : '—' }}</span>
+            </div>
+            <div
+              class="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]"
+              role="progressbar"
+              aria-label="Margin in use"
+              :aria-valuenow="margin ? Math.round(margin.percent) : undefined"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div
+                class="h-full rounded-full"
+                :class="!margin ? '' : margin.percent >= 80 ? 'bg-red-400' : margin.percent >= 50 ? 'bg-amber-400' : 'bg-sm-teal'"
+                :style="{ width: `${margin ? Math.max(margin.percent, margin.used > 0 ? 2 : 0) : 0}%` }"
+              />
+            </div>
+            <p class="mt-2 text-[11px] text-sm-muted tabular-nums">
+              <template v-if="margin">{{ money(margin.used) }} of {{ money(margin.equity) }} equity</template>
+              <template v-else>Waiting for {{ connected?.exchange_name || 'the exchange' }}</template>
+            </p>
+          </li>
+
+          <!-- Connection details -->
+          <li v-for="item in trading.exchanges" :key="`key-${item.id}`" class="px-6 py-5">
+            <h3 class="text-xs font-semibold text-sm-muted">API key</h3>
+            <dl class="mt-3 space-y-2.5 text-xs">
+              <div class="flex justify-between gap-3">
+                <dt class="text-sm-muted">Key ending</dt>
+                <dd class="font-mono text-gray-300">{{ item.api_key_hint }}</dd>
+              </div>
+              <div v-if="summary?.account.account_type" class="flex justify-between gap-3">
+                <dt class="text-sm-muted">Account</dt>
+                <dd class="text-gray-300">{{ summary.account.account_type }}</dd>
+              </div>
+              <div class="flex justify-between gap-3">
+                <dt class="text-sm-muted">Connected</dt>
+                <dd class="text-gray-300">{{ shortDate(item.created_at) }}</dd>
+              </div>
+              <div class="flex justify-between gap-3">
+                <dt class="text-sm-muted">Key validity</dt>
+                <dd :class="item.expires_at && new Date(item.expires_at).getTime() - Date.now() < 7 * 86400000 ? 'text-amber-300 font-semibold' : 'text-gray-300'">
+                  {{ keyExpiry(item) }}
+                </dd>
+              </div>
+            </dl>
           </li>
         </ul>
         <div v-else class="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center">
