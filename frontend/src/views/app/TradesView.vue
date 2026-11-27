@@ -3,8 +3,10 @@ import { useVisiblePolling } from '@/services/useVisiblePolling'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useTradingStore } from '@/stores/trading'
 import TradeTable from '@/components/app/TradeTable.vue'
+import { useLiveUnrealised } from '@/services/useLiveUnrealised'
 
 const trading = useTradingStore()
+const unrealised = useLiveUnrealised()
 const report = ref(null)
 const openTrades = ref(null)
 const mode = ref('today')
@@ -112,7 +114,7 @@ const cards = computed(() => !stats.value ? [] : [
         </div>
         <RouterLink :to="{ name: 'bot' }" class="text-xs font-bold text-sm-teal hover:underline">Manage bot</RouterLink>
       </header>
-      <TradeTable v-if="openTrades?.length" :trades="openTrades" open-positions />
+      <TradeTable v-if="openTrades?.length" :trades="openTrades" open-positions :unrealised="unrealised" />
       <p v-else class="px-5 py-6 text-sm text-sm-muted">{{ !openTrades ? 'Loading positions…' : 'No open bot positions.' }}</p>
     </section>
 
