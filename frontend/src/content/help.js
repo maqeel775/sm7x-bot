@@ -1,13 +1,14 @@
-// Text for the Help page.
+// Text for the Help page. Written for everyday users: plain words, no trading jargon,
+// and nothing about how the bot decides its trades.
 
 export const apiKeySteps = [
   {
     title: 'Create an API key on your exchange',
-    text: 'Log in to your exchange, open API Management and create a new key. Turn on read and trade permissions for USDT perpetual futures.',
+    text: 'Log in to your exchange, open API Management and create a new key. Allow it to read your account and to trade futures.',
   },
   {
     title: 'Keep withdrawals turned off',
-    text: 'Do not enable Withdrawals or Transfers on the key. SM7X only needs permission to read your account and place trades.',
+    text: 'Do not allow Withdrawals or Transfers on the key. SM7X only needs to see your account and place trades.',
   },
   {
     title: 'Paste the key into SM7X',
@@ -15,46 +16,10 @@ export const apiKeySteps = [
   },
 ]
 
-// What the bot does, in plain words. Keep in step with the worker settings in deploy/compose.yml.
-export const strategies = [
-  {
-    name: 'Price-gap strategy',
-    tag: 'Main',
-    summary:
-      'Watches the most traded USDT perpetuals and compares each futures price with the spot price. When futures move unusually far from spot, the bot enters with a limit order and aims for the gap to close.',
-    points: [
-      'Take profit and stop loss on every trade',
-      'A trailing exit locks in profit once the trade moves in its favour',
-      'Closes after 2 hours if neither level is reached',
-      'Up to 2 positions at a time',
-    ],
-  },
-  {
-    name: 'Trend 4h strategy',
-    tag: 'Trend 4h',
-    summary:
-      'Follows the bigger trend on the top 30 coins using 4-hour candles. It enters when the trend turns, and only in the direction of the longer-term average.',
-    points: [
-      'Books half the position at +1%',
-      'Moves the rest to breakeven once the trade is up by its risk',
-      'From 60 minutes after the half, closes the rest once it is in profit after fees',
-      'Exits early if the trend reverses',
-      'Up to 4 positions, separate from the main strategy',
-    ],
-  },
-]
-
-export const protections = [
-  { title: 'Stop loss on the exchange', text: 'Every position has its stop placed on the exchange, so it works even if SM7X is unreachable.' },
-  { title: 'Sized by risk', text: 'Position size is set so a stop loss costs only a small, fixed share of your equity.' },
-  { title: 'Pause after a loss', text: 'After a stop loss, the bot leaves that coin alone for 2 hours.' },
-  { title: 'Liquid coins only', text: 'Coins with too little trading volume for the position size are skipped.' },
-]
-
 export const faqCategories = [
   { id: 'start', label: 'Getting started' },
   { id: 'safety', label: 'Safety & keys' },
-  { id: 'trading', label: 'How the bot trades' },
+  { id: 'using', label: 'Using the bot' },
   { id: 'results', label: 'Trades & profit' },
   { id: 'account', label: 'Plan & alerts' },
 ]
@@ -63,118 +28,108 @@ export const faqs = [
   // Getting started
   {
     category: 'start',
-    question: 'How much capital do I need to start?',
-    answer:
-      'The bot can trade small amounts, but starting with at least $100 is recommended so orders meet exchange minimum sizes.',
+    question: 'How much money do I need to start?',
+    answer: 'We recommend at least $100, so every trade is large enough for your exchange to accept it.',
   },
   {
     category: 'start',
-    question: 'Which exchanges are supported?',
-    answer:
-      'Bybit, WEEX and BingX, trading USDT perpetual futures. You connect one exchange to your SM7X account at a time.',
+    question: 'Which exchanges can I use?',
+    answer: 'Bybit, WEEX and BingX. You can connect one exchange to your SM7X account at a time.',
   },
   {
     category: 'start',
     question: 'How do I start or stop the bot?',
     answer:
-      'Open the Bot page and press Start. To stop, you can either stop new trades and let open positions finish by their own exits, or stop and close all open positions straight away.',
+      'Open the Bot page and press Start. When you stop it, you can either let the open trades finish on their own, or close them all straight away.',
   },
   {
     category: 'start',
     question: 'Do I need to keep my computer or this page open?',
-    answer:
-      'No. The bot runs on SM7X servers around the clock. You can close the browser and check back any time.',
+    answer: 'No. The bot runs on our servers day and night. You can close the browser and check back any time.',
   },
 
   // Safety & keys
   {
     category: 'safety',
-    question: 'Is my money safe? Do you have access to my funds?',
+    question: 'Is my money safe? Can you take my funds?',
     answer:
-      'SM7X is non-custodial. Your money stays on your exchange. A key with withdrawals turned off can place trades but cannot move funds out of your account.',
+      'Your money always stays in your own exchange account. Because withdrawals are turned off on your key, SM7X can place trades but can never move money out.',
   },
   {
     category: 'safety',
-    question: 'Which permissions should the API key have?',
-    answer:
-      'Read and trade permissions for USDT perpetual futures. Never turn on Withdrawals or Transfers for a bot key. SM7X does not need them.',
+    question: 'Which options should I turn on for the API key?',
+    answer: 'Only reading your account and trading futures. Never turn on Withdrawals or Transfers.',
   },
   {
     category: 'safety',
-    question: 'How is my API key stored?',
+    question: 'Is my API key kept private?',
     answer:
-      'The secret is encrypted before it is saved and is never shown again in SM7X. Only the last few characters of the key appear on screen so you can recognise it.',
+      'Yes. Your key is stored in a locked (encrypted) form and the secret is never shown again. You will only see the last few characters, so you can recognise it.',
   },
   {
     category: 'safety',
     question: 'How do I change or remove my key?',
     answer:
-      'Stop the bot and wait for its open positions to close, then press Disconnect on the Exchanges or Overview page. You can connect a new key straight after. Disconnecting is blocked while positions are open, so they are never left without the bot watching them.',
+      'Stop the bot and wait for its open trades to finish, then press Disconnect on the Exchanges page. You can connect a new key straight after.',
   },
 
-  // How the bot trades
+  // Using the bot
   {
-    category: 'trading',
-    question: 'Why are all my positions in the same direction?',
-    answer:
-      'The Trend 4h strategy only trades with the bigger trend. When most coins are below their long-term average it opens shorts only, and when they are above it opens longs only. This is by design, not a fault.',
-  },
-  {
-    category: 'trading',
+    category: 'using',
     question: 'Why has the bot not opened a trade for a while?',
     answer:
-      'It only trades when its conditions are met. Common reasons it waits: no price gap large enough to cover fees, the coin was paused after a recent stop loss, the coin has too little volume, or the position slots are already full.',
+      'The bot only trades when it finds a good chance. On quiet days it may wait for hours. This is normal and helps protect your money.',
   },
   {
-    category: 'trading',
-    question: 'What leverage does the bot use?',
+    category: 'using',
+    question: 'Why are all my trades in the same direction?',
     answer:
-      'Positions open at 15x. Your risk is set by the position size and the stop loss, not by the leverage, so a stop costs only a small share of equity. The Bot page shows the estimated risk of each open position.',
+      'The bot follows the market. When most prices are moving the same way, its trades often point the same way too. This is expected.',
   },
   {
-    category: 'trading',
-    question: 'Can I close a position myself on the exchange?',
+    category: 'using',
+    question: 'Does every trade have a loss limit?',
     answer:
-      'Yes. The bot notices the position is gone and records it as closed on the exchange. Please do not edit or cancel the stop orders the bot placed while it is still managing the position.',
+      'Yes. Every trade is opened with a loss limit already set on your exchange, so a single trade can only lose a small, planned amount.',
+  },
+  {
+    category: 'using',
+    question: 'Can I close a trade myself?',
+    answer:
+      'Yes, you can close it on your exchange and the bot will notice. Please do not change or cancel the orders the bot placed while a trade is still open.',
   },
 
   // Trades & profit
   {
     category: 'results',
-    question: 'What does Net P&L include?',
-    answer:
-      'The profit or loss after trading fees and funding payments. While the exchange is still confirming the fills, the trade shows as pending and the totals include only known results.',
+    question: 'What does Net P&L mean?',
+    answer: 'Your profit or loss after the exchange has taken its fees. It is the amount that actually changed in your account.',
   },
   {
     category: 'results',
-    question: 'What is Unr. PnL?',
-    answer:
-      'Unrealised profit or loss: what an open position would make or lose at the current price. It changes with the market until the position closes.',
+    question: 'What does Unr. PnL mean?',
+    answer: 'The profit or loss of a trade that is still open. It moves with the price and becomes final when the trade closes.',
   },
   {
     category: 'results',
-    question: 'Why does one trade appear as First half and Second half?',
-    answer:
-      'Trend trades book half the position at +1%. Each half is listed as its own closed row, on the day it was booked.',
+    question: 'Why does one trade show as First half and Second half?',
+    answer: 'Sometimes the bot takes part of the profit early and closes the rest later. Each part is listed as its own row.',
   },
   {
     category: 'results',
     question: 'When does "today" start?',
-    answer:
-      'At 00:00 UTC. All times and daily figures on SM7X use UTC, wherever you are.',
+    answer: 'At 00:00 UTC. All times and daily numbers on SM7X use UTC, wherever you live.',
   },
 
   // Plan & alerts
   {
     category: 'account',
-    question: 'How do I get trade alerts on Telegram?',
-    answer:
-      'Open the Bot page and link Telegram. You will get a message when a trade opens or closes, and a daily summary.',
+    question: 'Can I get alerts on my phone?',
+    answer: 'Yes. Open the Bot page and connect Telegram. You will get a message when a trade opens or closes, plus a daily summary.',
   },
   {
     category: 'account',
     question: 'What happens when my plan ends?',
-    answer:
-      'The bot stops and closes its open positions. Choose a plan on the Exchanges page to start trading again.',
+    answer: 'The bot stops and closes its open trades. Choose a plan on the Exchanges page to start again.',
   },
 ]

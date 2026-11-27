@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { apiKeySteps, faqCategories, faqs, protections, strategies } from '@/content/help'
+import { apiKeySteps, faqCategories, faqs } from '@/content/help'
 import { riskPoints } from '@/content/risk'
 import NavIcon from '@/components/app/NavIcon.vue'
 
@@ -9,7 +9,6 @@ const category = ref('all')
 
 const sections = [
   { id: 'setup', label: 'API key setup' },
-  { id: 'how-it-trades', label: 'How the bot trades' },
   { id: 'faq', label: 'Questions' },
   { id: 'risk', label: 'Risk warning' },
 ]
@@ -46,7 +45,7 @@ function clearFilters() {
           v-model="query"
           type="search"
           autocomplete="off"
-          placeholder="Search: stop loss, funding, Telegram…"
+          placeholder="Search: safety, profit, Telegram…"
           class="field w-full pl-10"
           @input="category = 'all'"
         />
@@ -86,49 +85,6 @@ function clearFilters() {
         <NavIcon name="shield" class="w-4 h-4 shrink-0 text-sm-teal mt-px" />
         Copy the secret when you create the key. Most exchanges show it only once.
       </p>
-    </section>
-
-    <!-- How the bot trades -->
-    <section id="how-it-trades" class="panel scroll-mt-5">
-      <header class="px-6 py-4 border-b border-sm-line">
-        <h2 class="text-sm font-bold">How the bot trades</h2>
-        <p class="mt-1 text-xs text-sm-muted">Two strategies run side by side, each with its own position slots.</p>
-      </header>
-      <div class="grid md:grid-cols-2">
-        <article
-          v-for="strategy in strategies"
-          :key="strategy.name"
-          class="p-6 border-sm-line max-md:border-b md:border-r md:last:border-r-0"
-        >
-          <div class="flex items-center gap-2">
-            <h3 class="text-sm font-bold">{{ strategy.name }}</h3>
-            <span
-              class="px-1.5 py-0.5 rounded text-[10px] font-bold"
-              :class="strategy.tag === 'Main' ? 'bg-sm-teal/10 text-sm-teal' : 'bg-violet-400/10 text-violet-300'"
-            >
-              {{ strategy.tag }}
-            </span>
-          </div>
-          <p class="mt-2 text-sm text-sm-muted leading-relaxed">{{ strategy.summary }}</p>
-          <ul class="mt-4 space-y-2">
-            <li v-for="point in strategy.points" :key="point" class="flex items-start gap-2 text-sm text-gray-300">
-              <svg class="w-4 h-4 shrink-0 mt-0.5 text-sm-teal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-                <path d="m5 12 5 5 9-10" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              {{ point }}
-            </li>
-          </ul>
-        </article>
-      </div>
-      <div class="border-t border-sm-line px-6 py-5">
-        <h3 class="text-xs font-semibold text-sm-muted">Built-in protections</h3>
-        <dl class="mt-3 grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          <div v-for="item in protections" :key="item.title" class="rounded-lg bg-white/[0.025] p-4">
-            <dt class="text-sm font-semibold">{{ item.title }}</dt>
-            <dd class="mt-1.5 text-xs text-sm-muted leading-relaxed">{{ item.text }}</dd>
-          </div>
-        </dl>
-      </div>
     </section>
 
     <!-- Questions -->
