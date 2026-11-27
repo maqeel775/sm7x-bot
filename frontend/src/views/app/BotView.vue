@@ -24,6 +24,23 @@ async function refresh() {
 
 useVisiblePolling(refresh, 10000)
 
+// Live unrealised P&L comes from the exchange summary (the same figures as Overview).
+const connected = computed(() => trading.exchanges[0] || null)
+const livePositions = computed(() => (connected.value ? trading.summaries[connected.value.id]?.positions : null))
+async function refreshLive() {
+  if (!connected.value) return
+  try {
+    await trading.loadSummary(connected.value.id)
+  } catch {
+    // keep showing the last known figures
+  }
+}
+useVisiblePolling(refreshLive, 15000, () => connected.value?.id)
+function unrealised(trade) {
+  const position = livePositions.value?.find((p) => p.symbol === trade.symbol && p.side === trade.side)
+  return position ? position.unrealised_pnl : null
+}
+
 async function act(fn) {
   busy.value = true
   actionError.value = ''
@@ -237,7 +254,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                 <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Stop loss</th>
                 <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Trailing / breakeven</th>
                 <th scope="col" class="px-4 py-3 font-semibold">Margin</th>
-                <th scope="col" class="px-5 py-3 font-semibold whitespace-nowrap">{{ hasTimeLimit ? 'Time left' : 'Open for' }}</th>
+                <th scope="col" class="px-5 py-3 font-semibold whitespace-nowrap">Unr. PnL</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-sm-line">
@@ -277,11 +294,8 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                   <p v-if="trade.risk" class="mt-2 text-[11px] text-sm-muted">Est. risk {{ usd.format(trade.risk.estimated_loss_usdt) }}</p>
                 </td>
                 <td class="px-5 py-5 text-right whitespace-nowrap">
-                  <template v-if="trade.strategy === 'trend'">
-                    <span class="inline-flex rounded-md border border-sm-line bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-sm-muted">No time limit</span>
-                    <p class="mt-2 text-[11px] text-sm-muted">Open {{ openFor(trade) }}</p>
-                  </template>
-                  <span v-else class="inline-flex rounded-md border border-sm-line bg-white/[0.03] px-3 py-1.5 text-xs font-semibold">{{ timeLeft(trade) }}</span>
+                  <p class="font-bold" :class="unrealised(trade) == null ? 'text-sm-muted' : tone(unrealised(trade))">{{ unrealised(trade) == null ? '—' : signed(unrealised(trade)) }}</p>
+                  <p class="mt-2 text-[11px] text-sm-muted">{{ trade.strategy === 'trend' || !hasTimeLimit ? `Open ${openFor(trade)}` : `${timeLeft(trade)} left` }}</p>
                 </td>
               </tr>
             </tbody>
