@@ -26,6 +26,15 @@ const levels = computed(() => {
     ['Trail activation', t.trailing?.immediate ? null : t.trailing?.active_price, '#c6a5ff'], ['Exit', t.exit_price, '#e6e9ed'],
   ].filter(([, price]) => price > 0)
 })
+// Before the price reaches the activation level there is no trailing stop yet, so nothing is missing.
+const trailNote = computed(() => {
+  const t = trade.value
+  if (!t?.trailing || t.status === 'closed' || result.value?.trigger) return ''
+  const start = t.trailing.immediate ? null : t.trailing.active_price
+  return start > 0
+    ? `Trailing stop starts when the price reaches ${number.format(start)}.`
+    : 'The exchange has not reported the trailing stop level yet.'
+})
 const pnl = computed(() => trade.value?.status === 'closed' ? trade.value.pnl : live.value?.unrealised_pnl)
 const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 10 })
@@ -111,7 +120,7 @@ onBeforeUnmount(() => { generation++; destroy() })
 </script>
 
 <template>
-  <section class="panel lg:col-span-2 overflow-hidden min-w-0">
+  <section class="panel lg:col-span-2 overflow-hidden min-w-0 flex flex-col">
     <header class="chart-head">
       <div>
         <h2 class="font-bold text-lg">{{ symbol || props.fallback.title }}</h2>
@@ -145,9 +154,7 @@ onBeforeUnmount(() => { generation++; destroy() })
         <dd>{{ number.format(price) }}</dd>
       </div>
     </dl>
-    <p v-if="trade?.trailing && trade.status !== 'closed' && !result.trigger" class="text-xs text-sm-muted px-6 py-2">
-      Exchange trigger unavailable.
-    </p>
+    <p v-if="trailNote" class="text-xs text-sm-muted px-6 py-2">{{ trailNote }}</p>
   </section>
 </template>
 
@@ -160,7 +167,8 @@ onBeforeUnmount(() => { generation++; destroy() })
 .frames button:hover { background:#1e2924 }
 .frames button[aria-pressed=true] { background:#18382c; color:#86efc6 }
 .frames button:focus-visible { outline:2px solid #86efc6 }
-.chart-plot { height:clamp(290px,32vw,408px) }
+/* Grow with the panel when the Exchanges panel beside it is taller, so no empty band is left below. */
+.chart-plot { flex:1 1 auto; min-height:clamp(290px,32vw,408px) }
 .levels { display:grid; grid-template-columns:repeat(auto-fit,minmax(96px,1fr)); gap:1rem .6rem; padding:1rem 1.25rem; border-top:1px solid #24312b }
 .levels dt { display:flex; align-items:center; gap:.4rem; font-size:.7rem; color:#abb8b2 }
 .levels i { width:9px; height:2px; flex:none }
