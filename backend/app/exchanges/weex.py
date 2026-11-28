@@ -112,7 +112,10 @@ class Weex(DemoPerpetual):
         path = "market/klines"
         if end is not None:
             path = "market/historyKlines"
-            params.update(endTime=end, limit=min(params["limit"], 100))
+            # WEEX rejects endTime on its own (code -1128): it needs startTime with it.
+            limit = min(params["limit"], 100)
+            step = (1 if aggregate else int(interval)) * 60000
+            params.update(startTime=end - (limit - 1) * step, endTime=end, limit=limit)
         bars = sorted(([int(r[0]), *map(float, r[1:6])] for r in self.call(path, params)), key=lambda r:r[0])
         if not aggregate:
             return bars
