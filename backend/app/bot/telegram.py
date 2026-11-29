@@ -117,6 +117,8 @@ REASONS = {
 
 
 def _reason(trade) -> str:
+    if trade.exit_reason == "rest_profit" and trade.pnl is not None and trade.pnl < 0:
+        return "rest closed after the half close"
     if trade.exit_reason == "closed_on_bybit" and getattr(trade, "exchange_name", None):
         return f"closed on {trade.exchange_name}"
     return REASONS.get(trade.exit_reason, trade.exit_reason or "closed")

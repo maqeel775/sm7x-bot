@@ -255,7 +255,9 @@ class HalfProfitTests(unittest.TestCase):
     def tearDown(self):
         self.patch.stop()
 
-    def manage(self, trade, mark, size=5.):
+    def manage(self, trade, mark, size=5., book=None):
+        book = mark if book is None else book
+        self.client.entry_quote.return_value = dict(bid=book, ask=book)
         position = dict(symbol='BTCUSDT', side=trade.side, size=size, entry_price=100., mark_price=mark)
         self.engine.manage_trend(Mock(), self.bot, 'k', 's', trade, position)
 
@@ -291,6 +293,80 @@ class HalfProfitTests(unittest.TestCase):
         self.assertEqual(trade.signal['trend']['half_skipped'], 'below_order_minimum')
         self.manage(trade, 103., size=.001)
         self.client.close_market.assert_not_called()
+
+
+class BookPriceGateTests(unittest.TestCase):
+    """A demo book can sit away from the mark price: WEEX demo CCUSDT traded at 0.0723 while its
+    mark fell to 0.0701, so a +1% half close on the mark filled at a loss. Profit exits now wait
+    until the order-book close price is in profit too."""
+
+    def setUp(self):
+        self.client = Mock()
+        self.client.close_market.return_value = 'half-1'
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp(), venue_name='WEEX')
+        self.engine.instrument_rules = RULES
+        self.bot = SimpleNamespace(user_id=1, status='running', close_positions=False)
+        self.patches = [patch.object(settings, 'bot_trend_half_profit_percent', 1.0),
+                        patch.object(settings, 'bot_trend_rest_close_minutes', 60)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def manage(self, trade, mark, quote, size=5.):
+        if isinstance(quote, Exception):
+            self.client.entry_quote.side_effect = quote
+        else:
+            self.client.entry_quote.side_effect = None
+            self.client.entry_quote.return_value = quote
+        position = dict(symbol='BTCUSDT', side=trade.side, size=size, entry_price=100., mark_price=mark)
+        db = Mock()
+        with patch('app.bot.engine.record') as record:
+            self.engine.manage_trend(db, self.bot, 'k', 's', trade, position)
+        return record
+
+    def test_short_half_waits_for_the_ask_then_books_at_it(self):
+        trade = trend_trade(side='Sell')
+        record = self.manage(trade, 97., dict(bid=100.05, ask=100.1))  # mark +3%, book still above entry
+        self.client.close_market.assert_not_called()
+        self.assertFalse(trade.signal['trend'].get('half_done'))
+        self.assertEqual(record.call_args.args[2], 'trend_exit_waiting')
+        record = self.manage(trade, 97., dict(bid=100.05, ask=100.1))  # said once
+        record.assert_not_called()
+        self.manage(trade, 97., dict(bid=98.9, ask=98.95))              # book reaches +1%: booked
+        self.assertEqual(self.client.close_market.call_count, 1)
+        state = trade.signal['trend']
+        self.assertTrue(state['half_done'])
+        self.assertEqual((state['half_mark'], state['half_book']), (97., 98.95))
+
+    def test_long_half_uses_the_bid(self):
+        trade = trend_trade()
+        self.manage(trade, 102., dict(bid=100.9, ask=101.2))  # bid below +1%
+        self.client.close_market.assert_not_called()
+        self.manage(trade, 102., dict(bid=101., ask=101.2))
+        self.client.close_market.assert_called_once()
+
+    def test_unreadable_book_holds_the_exit(self):
+        trade = trend_trade(side='Sell')
+        self.manage(trade, 97., ExchangeError('WEEX order book is unavailable or stale.'))
+        self.client.close_market.assert_not_called()
+        self.assertTrue(trade.signal['trend']['half_waiting_for_book'])
+
+    def test_rest_waits_until_the_book_is_net_positive(self):
+        trade = trend_trade(side='Sell', half_done=True, half_qty=2.5,
+                            half_at=(NOW - timedelta(minutes=120)).isoformat())
+        self.manage(trade, 99.5, dict(bid=100.0, ask=100.06), size=2.5)  # mark in profit, ask above entry
+        self.client.close_market.assert_not_called()
+        self.assertEqual(trade.status, 'open')
+        self.manage(trade, 99.5, dict(bid=99.4, ask=99.5), size=2.5)
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'rest_profit'))
+
+    def test_breakeven_stop_does_not_wait_for_the_book(self):
+        trade = trend_trade(armed=True)
+        self.manage(trade, 100.1, dict(bid=90., ask=90.1))
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
 
 
 class HalfBookingTests(unittest.TestCase):
@@ -368,7 +444,9 @@ class RestCloseTests(unittest.TestCase):
         trade.signal['taker_fee_rate'] = .0005
         return trade
 
-    def manage(self, trade, mark):
+    def manage(self, trade, mark, book=None):
+        book = mark if book is None else book
+        self.client.entry_quote.return_value = dict(bid=book, ask=book)
         position = dict(symbol='BTCUSDT', side='Buy', size=2.5, entry_price=100., mark_price=mark)
         self.engine.manage_trend(Mock(), self.bot, 'k', 's', trade, position)
 

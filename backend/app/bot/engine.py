@@ -15,6 +15,7 @@ worker is offline. The time limit needs the worker running.
 
 import json
 import logging
+import math
 import re
 import secrets
 import time
@@ -1348,12 +1349,20 @@ class Engine:
             self.close_trend(db, bot, key, secret, trade, position, "stopped")
             return
         state = trade.signal["trend"]
-        if trend.half_profit_due(state, trade.side, position.get("mark_price"), settings.bot_trend_half_profit_percent):
-            self.close_trend_half(db, bot, key, secret, trade, position)
-            return  # the next cycle reads the reduced position
-        if self.trend_rest_due(trade, position):
-            self.close_trend(db, bot, key, secret, trade, position, "rest_profit")
-            return
+        percent = settings.bot_trend_half_profit_percent
+        if trend.half_profit_due(state, trade.side, position.get("mark_price"), percent):
+            book = self.trend_close_price(trade)
+            if book is not None and trend.half_profit_due(state, trade.side, book, percent):
+                self.close_trend_half(db, bot, key, secret, trade, position, book)
+                return  # the next cycle reads the reduced position
+            self.note_book_behind(db, bot, trade, position, book, "half")
+        elif self.trend_rest_due(trade, position):
+            book = self.trend_close_price(trade)
+            if book is not None and self.trend_rest_due(trade, position, book):
+                self.close_trend(db, bot, key, secret, trade, position, "rest_profit")
+                return
+            self.note_book_behind(db, bot, trade, position, book, "rest")
+        state = trade.signal["trend"]
         updated, close = trend.breakeven_step(state, trade.side, position.get("mark_price"))
         if updated is not state:
             trade.signal = {**trade.signal, "trend": updated}
@@ -1363,16 +1372,45 @@ class Engine:
         if close:
             self.close_trend(db, bot, key, secret, trade, position, "breakeven_stop")
 
-    def close_trend_half(self, db, bot, key, secret, trade, position) -> None:
+    def trend_close_price(self, trade) -> float | None:
+        """The order-book price a market close would get now: the bid for a long, the ask for a short.
+        A demo exchange's book can sit away from its mark price (WEEX demo CCUSDT traded at 0.0723
+        while its mark fell to 0.0701), so profit exits are confirmed on this price before they are sent."""
+        try:
+            quote = self.client.entry_quote(trade.symbol)
+            price = float(quote["bid"] if trade.side == "Buy" else quote["ask"])
+        except ExchangeError as error:
+            log.warning("Order book for %s trend exit unavailable: %s", trade.symbol, error.message)
+            return None
+        except (KeyError, TypeError, ValueError):
+            return None
+        return price if math.isfinite(price) and price > 0 else None
+
+    def note_book_behind(self, db, bot, trade, position, book, kind) -> None:
+        """Say once per trade and exit why a profit exit due on the mark price was held back."""
+        state = trade.signal["trend"]
+        flag = f"{kind}_waiting_for_book"
+        if state.get(flag):
+            return
+        trade.signal = {**trade.signal, "trend": {**state, flag: True}}
+        what = "half profit" if kind == "half" else "closing the rest in profit"
+        where = (f"the order book would close at {book:g}" if book is not None
+                 else "the order book could not be read")
+        record(db, bot.user_id, "trend_exit_waiting",
+               f"Trend {trade.symbol}: {what} is due on the mark price ({position.get('mark_price'):g}), "
+               f"but {where}. Waiting until the order book is in profit too.",
+               trade_id=trade.id, kind=kind, mark=position.get("mark_price"), book=book, strategy=trend.STRATEGY)
+
+    def close_trend_half(self, db, bot, key, secret, trade, position, book=None) -> None:
         """Book half the position at +BOT_TREND_HALF_PROFIT_PERCENT. The rest keeps its exits."""
         rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}
         step = rules.get("qty_step") or 0.001
         size = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
         half = bybit.floor_to_step(size / 2, step)
-        mark = position.get("mark_price")
+        mark = book or position.get("mark_price")
         percent = settings.bot_trend_half_profit_percent
-        state = {**trade.signal["trend"], "half_done": True, "half_percent": percent, "half_mark": mark,
-                 "half_at": self.now().isoformat()}
+        state = {**trade.signal["trend"], "half_done": True, "half_percent": percent,
+                 "half_mark": position.get("mark_price"), "half_book": book, "half_at": self.now().isoformat()}
         if half <= 0 or half < rules.get("min_qty", 0) or half * mark < rules.get("min_notional", 0):
             trade.signal = {**trade.signal, "trend": {**state, "half_skipped": "below_order_minimum"}}
             record(db, bot.user_id, "trend_half_skipped",
@@ -1395,12 +1433,13 @@ class Engine:
                     f"The rest stays open: breakeven after +1R, exit when the 4h trend turns.",
                     trade_id=trade.id)
 
-    def trend_rest_due(self, trade, position) -> bool:
-        """After a half close and BOT_TREND_REST_CLOSE_MINUTES: close the rest once it is net positive."""
+    def trend_rest_due(self, trade, position, price=None) -> bool:
+        """After a half close and BOT_TREND_REST_CLOSE_MINUTES: close the rest once it is net positive
+        at `price` (the order-book close price), or at the mark price when none is given."""
         state = (trade.signal or {}).get("trend") or {}
         minutes = settings.bot_trend_rest_close_minutes
         half_at = state.get("half_at") or state.get("half_booked_at")
-        mark = position.get("mark_price")
+        mark = price or position.get("mark_price")
         if minutes <= 0 or not state.get("half_done") or state.get("half_skipped") or not half_at or not mark:
             return False
         half_at = datetime.fromisoformat(half_at)

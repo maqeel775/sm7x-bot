@@ -7,6 +7,9 @@ const pnlTone = (v) => v == null ? 'text-sm-muted' : v > 0 ? 'text-sm-teal' : v 
 const signed = (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`
 const settlementLabels = { fills: 'Matching exchange fills', fees: 'Verifying fees', funding: 'Verifying funding', exchange: 'Retrying exchange', connection: 'Checking connection' }
 const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_exchange: 'Closed on exchange', closed_on_bybit: 'Closed on Bybit', trend_flip: 'Trend reversed', breakeven_stop: 'Breakeven stop', half_profit: 'Half profit booked', rest_profit: 'Rest booked in profit' }
+// A half or rest exit is only called profit when its result is one.
+const lossReasons = { half_profit: 'Half closed at a loss', rest_profit: 'Rest closed at a loss' }
+const reason = (t) => (t.pnl < 0 && lossReasons[t.exit_reason]) || reasons[t.exit_reason] || 'Closed'
 </script>
 
 <template>
@@ -49,7 +52,7 @@ const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_s
             <td class="px-5 py-4 text-right font-bold whitespace-nowrap" :class="pnlTone(unrealised?.(trade))">{{ unrealised?.(trade) == null ? '—' : signed(unrealised(trade)) }}</td>
           </template>
           <template v-else>
-            <td class="px-4 py-4 whitespace-nowrap"><span class="rounded-md border border-sm-line bg-white/[0.025] px-2 py-1 text-[11px] text-gray-300">{{ reasons[trade.exit_reason] || 'Closed' }}</span></td>
+            <td class="px-4 py-4 whitespace-nowrap"><span class="rounded-md border border-sm-line bg-white/[0.025] px-2 py-1 text-[11px] text-gray-300">{{ reason(trade) }}</span></td>
             <td class="px-5 py-4 text-right font-bold whitespace-nowrap" :class="trade.pnl > 0 ? 'text-sm-teal' : trade.pnl < 0 ? 'text-red-300' : 'text-sm-muted'"><template v-if="trade.pnl != null">{{ signed(trade.pnl) }}</template>
               <template v-else>
                 <span class="text-xs font-medium">{{ settlementLabels[trade.settlement_wait] || 'Matching exchange fills' }}</span>
