@@ -42,7 +42,8 @@ log = logging.getLogger("sm7x.bot")
 GRACE_MS = 3_000  # wait this long after a candle closes before reading it
 HOUR_MS = 60 * 60_000
 REFRESH_SECONDS = 6 * 60 * 60  # how often the pair list and trading rules are reloaded
-RECOVERED_AFTER = timedelta(minutes=5)  # a bot error older than this clears once positions read fine
+RECOVERED_AFTER = timedelta(minutes=5)
+DEFER_RETRY_SECONDS = 15  # how often 4h entries waiting on a BingX stop confirmation are retried  # a bot error older than this clears once positions read fine
 STOP_LOOKUP_GRACE = 300  # seconds a BingX stop we sent may stay invisible before we send another
 CLOSE_CHECKS = 6  # cycles to wait for Bybit's closed-PnL record before giving up on the figure
 ACTIVE = ("open", "closing")
@@ -130,6 +131,8 @@ class Engine:
         # Trend strategy: last 4h candle handled, and when to retry a failed 4h scan.
         self.last_trend_candle: int | None = None
         self.trend_retry_after = 0.0
+        self.deferred_entries = None  # (candle, readings, [(strategy, bot id, symbols)]) waiting on a BingX stop
+        self.deferred_retry_after = 0.0
 
     # ---- time -------------------------------------------------------------------
     def site(self):
@@ -1166,6 +1169,7 @@ class Engine:
     def trend_cycle(self, db, bots) -> None:
         """Once per closed 4h candle: close 4h trades whose exit signal is due, then open new ones
         for each enabled 4h strategy (trend, then Donchian)."""
+        self.retry_deferred_entries(db)
         candle = self.closed_trend_candle()
         if candle == self.last_trend_candle or self.clock() < self.trend_retry_after:
             return
@@ -1187,12 +1191,55 @@ class Engine:
             # e.g. the worker restarted mid-candle: never enter hours after the signal.
             log.info("%s trend entries skipped: candle closed %d min ago", self.venue_name, late_ms // 60_000)
             return
+        deferred = []
         for spec in FOUR_HOUR:
             if not spec.enabled:
                 continue
             for bot in running:
                 if bot.status == "running":
-                    self.guard(db, bot, self.open_trend_trades, db, bot, readings.get(spec.strategy, {}), spec)
+                    waiting = self.guard(db, bot, self.open_trend_trades, db, bot, readings.get(spec.strategy, {}), spec)
+                    if isinstance(waiting, list) and waiting:
+                        deferred.append((spec.strategy, bot.id, waiting))
+        self.deferred_entries = (candle, readings, deferred) if deferred else None
+        if deferred:
+            log.info("%s entries waiting for a stop confirmation: %s", self.venue_name,
+                     {s: w for s, _, w in deferred})
+
+    def retry_deferred_entries(self, db) -> None:
+        """Entries held back because a just-opened BingX position's stop was not confirmed yet are
+        retried every DEFER_RETRY_SECONDS until the entry window closes; then they are recorded as skipped."""
+        if not self.deferred_entries or self.clock() < self.deferred_retry_after:
+            return
+        self.deferred_retry_after = self.clock() + DEFER_RETRY_SECONDS
+        candle, readings, deferred = self.deferred_entries
+        elapsed = self.now_ms() - (candle + trend.CANDLE_MS)
+        if elapsed > trend.ENTRY_WINDOW_MS:  # never enter late: record what was not taken
+            for strategy, bot_id, waiting in deferred:
+                bot = db.get(Bot, bot_id)
+                spec = next(s for s in FOUR_HOUR if s.strategy == strategy)
+                for symbol in waiting:
+                    reading = readings.get(strategy, {}).get(symbol)
+                    if bot is not None and reading is not None:
+                        entry_decision(db, bot.user_id, "signal_skipped", "protection_pending",
+                                       f"{spec.label} {symbol}: the stop of a position opened just before was not "
+                                       "confirmed on the exchange before the entry window closed.",
+                                       dict(symbol=symbol, side=reading.entry_side, **reading.to_dict()),
+                                       strategy=strategy, exit_policy="trend_breakeven_flip")
+            db.commit()
+            self.deferred_entries = None
+            return
+        final = elapsed > trend.ENTRY_WINDOW_MS - DEFER_RETRY_SECONDS * 1000
+        still = []
+        for strategy, bot_id, waiting in deferred:
+            bot = db.get(Bot, bot_id)
+            spec = next(s for s in FOUR_HOUR if s.strategy == strategy)
+            if bot is None or bot.status != "running" or not spec.enabled:
+                continue
+            subset = {s: r for s, r in readings.get(strategy, {}).items() if s in waiting}
+            left = self.guard(db, bot, self.open_trend_trades, db, bot, subset, spec, final)
+            if isinstance(left, list) and left:
+                still.append((strategy, bot_id, left))
+        self.deferred_entries = (candle, readings, still) if still and not final else None
 
     def scan_trend(self, db, candle: int, open_symbols=frozenset()) -> dict:
         """Read each coin's closed 4h candles once; returns {strategy: {symbol: reading}} for trend and Donchian."""
@@ -1255,8 +1302,10 @@ class Engine:
                 trade.signal = {**trade.signal, "exit_reading": reading.to_dict()}
                 self.close_trend(db, bot, key, secret, trade, position, "trend_flip")
 
-    def open_trend_trades(self, db, bot: Bot, readings: dict, spec: FourHour = TREND) -> None:
-        """readings: {symbol: reading} of one 4h strategy; it fills only its own slots."""
+    def open_trend_trades(self, db, bot: Bot, readings: dict, spec: FourHour = TREND, final: bool = False):
+        """readings: {symbol: reading} of one 4h strategy; it fills only its own slots.
+        Returns the symbols still waiting when a BingX stop is not confirmed yet (trend_cycle retries
+        them inside the entry window); with final=True they are recorded as skipped instead."""
         entries = sorted((s for s, r in readings.items() if r.entry_side and s in spec.module.SYMBOLS),
                          key=lambda s: spec.module.PRIORITY[s])
         if not entries:
@@ -1279,9 +1328,15 @@ class Engine:
             entry_decision(db, bot.user_id, "signal_skipped", reason, f"{spec.label} {symbol}: {message}", snapshot,
                            strategy=spec.strategy, exit_policy="trend_breakeven_flip", **details)
 
-        for symbol in entries:
+        for n, symbol in enumerate(entries):
             if self.protection_pending(tracked):
-                return
+                waiting = entries[n:]
+                if not final:
+                    return waiting
+                for left in waiting:
+                    skip(left, "protection_pending", "the stop of a position opened just before was not "
+                         "confirmed on the exchange before the entry window closed.")
+                return None
             if slots <= 0:
                 skip(symbol, "slots_full", f"all {spec.max_positions} {spec.label.lower()} slots are in use.",
                      slot_limit=spec.max_positions)

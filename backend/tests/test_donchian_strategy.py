@@ -191,5 +191,80 @@ class CoinListTests(unittest.TestCase):
         self.assertEqual(donchian.SYMBOLS, trend.SYMBOLS)
 
 
+
+class BingXDeferredEntryTests(unittest.TestCase):
+    """A just-opened BingX position whose stop is not confirmed yet holds the next 4h entries back;
+    they are retried inside the 30-minute window instead of being dropped silently."""
+
+    def setUp(self):
+        self.client = Mock()
+        self.client.taker_fee_rate.return_value = .00055
+        self.client.trading_balance.return_value = (10_000., 10_000.)
+        self.client.open_positions.return_value = []
+        self.at = datetime(2026, 11, 25, 8, 1, tzinfo=timezone.utc)
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: self.at.timestamp(), venue_name='BingX')
+        self.engine.instrument_rules = RULES
+        self.engine.keys = Mock(return_value=(SimpleNamespace(exchange_name='BingX'), 'k', 's'))
+        self.engine.open_trend_one = Mock(return_value=None)
+        self.bot = SimpleNamespace(id=3, user_id=10, status='running', close_positions=False, last_error=None)
+        self.patches = [patch('app.exchanges.bybit._site', return_value='demo trading'),
+                        patch.object(settings, 'bot_margin_mode', 'isolated'),
+                        patch.object(settings, 'bot_donchian_enabled', True)]
+        for p in self.patches:
+            p.start()
+        self.candle = int(datetime(2026, 11, 25, 4, tzinfo=timezone.utc).timestamp() * 1000)
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def db(self, tracked):
+        db = Mock()
+        db.scalars.return_value.all.return_value = list(tracked)
+        db.get.return_value = self.bot
+        return db
+
+    unconfirmed = SimpleNamespace(symbol='UNIUSDT', status='open', signal={'strategy': trend.STRATEGY})
+
+    def test_unconfirmed_stop_defers_instead_of_dropping(self):
+        left = self.engine.open_trend_trades(self.db([self.unconfirmed]), self.bot,
+                                             {'ETHUSDT': channel(), 'BTCUSDT': channel()}, DONCHIAN)
+        self.assertEqual(left, ['BTCUSDT', 'ETHUSDT'])
+        self.engine.open_trend_one.assert_not_called()
+
+    def test_retry_inside_the_window_enters_once_the_stop_is_confirmed(self):
+        readings = {donchian.STRATEGY: {'ETHUSDT': channel(), 'BTCUSDT': channel()}}
+        self.engine.deferred_entries = (self.candle, readings, [(donchian.STRATEGY, 3, ['ETHUSDT'])])
+        with patch('app.bot.engine.entry_decision'):
+            self.engine.retry_deferred_entries(self.db([self.unconfirmed]))   # still unconfirmed: keep waiting
+        self.engine.open_trend_one.assert_not_called()
+        self.assertIsNotNone(self.engine.deferred_entries)
+        self.at += timedelta(seconds=20)
+        confirmed = SimpleNamespace(symbol='UNIUSDT', status='open',
+                                    signal={'strategy': trend.STRATEGY, 'stop_check': {'verified_at': self.at.timestamp()}})
+        self.engine.retry_deferred_entries(self.db([confirmed]))
+        self.assertEqual(self.engine.open_trend_one.call_args.args[5], 'ETHUSDT')  # only the waiting coin
+        self.assertIsNone(self.engine.deferred_entries)
+
+    def test_after_the_window_it_records_the_skip_and_never_enters_late(self):
+        readings = {donchian.STRATEGY: {'ETHUSDT': channel()}}
+        self.engine.deferred_entries = (self.candle, readings, [(donchian.STRATEGY, 3, ['ETHUSDT'])])
+        self.at = datetime(2026, 11, 25, 8, 31, tzinfo=timezone.utc)
+        with patch('app.bot.engine.entry_decision') as decision:
+            self.engine.retry_deferred_entries(self.db([]))
+        self.engine.open_trend_one.assert_not_called()
+        self.assertEqual(decision.call_args.args[3], 'protection_pending')
+        self.assertIsNone(self.engine.deferred_entries)
+
+    def test_cycle_keeps_what_is_waiting(self):
+        db = self.db([])
+        db.scalars.return_value.all.side_effect = [['UNIUSDT'], [self.unconfirmed]]  # open symbols, then tracked trades
+        self.engine.scan_trend = Mock(return_value={trend.STRATEGY: {}, donchian.STRATEGY: {'ETHUSDT': channel()}})
+        self.engine.trend_exits = Mock()
+        with patch.object(settings, 'bot_trend_enabled', True):
+            self.engine.trend_cycle(db, [self.bot])
+        self.assertEqual(self.engine.deferred_entries[2], [(donchian.STRATEGY, 3, ['ETHUSDT'])])
+
+
 if __name__ == '__main__':
     unittest.main()
