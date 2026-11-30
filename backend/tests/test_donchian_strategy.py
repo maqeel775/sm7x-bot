@@ -159,7 +159,17 @@ class EngineTests(unittest.TestCase):
     def test_labels(self):
         trade = self.breakout_trade()
         trade.exchange_name, trade.network, trade.margin = 'Bybit', 'demo trading', 50.
-        self.assertTrue(telegram.opened_text(trade).startswith('SM7X Breakout opened LONG BTCUSDT'))
+        text = telegram.opened_text(trade)
+        self.assertTrue(text.startswith('SM7X opened LONG BTCUSDT'))
+        self.assertIn('Exit: managed automatically', text)
+        for word in ('Breakout', 'Trend', 'Breakeven', 'Supertrend', '4h', 'channel'):
+            self.assertNotIn(word, text)  # client messages never name the strategy
+        for reason, shown in (('trend_flip', 'automatic exit'), ('breakeven_stop', 'protected exit'),
+                              ('trailing_stop', 'protected exit'), ('rest_profit', 'profit taken')):
+            trade.exit_reason, trade.exit_price, trade.pnl = reason, 104., 12.5
+            closed = telegram.closed_text(trade, 30)
+            self.assertIn(f'Reason: {shown}', closed)
+            self.assertNotIn('Breakout', closed); self.assertNotIn('4h', closed)
         trade.exit_price = 95.9
         self.assertEqual(exit_reasons.infer(trade), 'stop_loss')
         from app.routers.bot import _trade

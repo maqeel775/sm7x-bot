@@ -100,7 +100,7 @@ const time = (v) => new Date(v).toLocaleTimeString([], { timeZone: 'UTC', hour: 
 const dateTime = (v) =>
   new Date(v).toLocaleString([], { timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC'
 const hasTimeLimit = computed(() => (bot.value?.rules.max_hold_minutes || 0) > 0)
-// Trend positions have no time limit: show how long they have been open instead.
+// 4h positions have no time limit: show how long they have been open instead.
 function openFor(trade) {
   const minutes = Math.round(Math.max(0, now.value - new Date(trade.opened_at).getTime()) / 60000)
   const hours = Math.floor(minutes / 60)
@@ -296,7 +296,7 @@ const nextIn = computed(() => {
                 <th scope="col" class="px-4 py-3 font-semibold">Entry price</th>
                 <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Take profit</th>
                 <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Stop loss</th>
-                <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Trailing / breakeven</th>
+                <th scope="col" class="px-4 py-3 font-semibold whitespace-nowrap">Protection</th>
                 <th scope="col" class="px-4 py-3 font-semibold">Margin</th>
                 <th scope="col" class="px-5 py-3 font-semibold whitespace-nowrap">Unr. PnL</th>
               </tr>
@@ -307,7 +307,6 @@ const nextIn = computed(() => {
                   <p class="font-bold text-white">{{ trade.symbol }}</p>
                   <div class="mt-2 flex items-center gap-2 text-[11px]">
                     <span class="rounded px-2 py-0.5 font-bold" :class="trade.side === 'Buy' ? 'bg-sm-teal/10 text-sm-teal' : 'bg-red-400/10 text-red-300'">{{ trade.side === 'Buy' ? 'Long' : 'Short' }} · {{ trade.leverage }}×</span>
-                    <span v-if="trade.strategy === 'trend'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/10 text-violet-300">Trend 4h</span><span v-if="trade.strategy === 'donchian'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-400/10 text-sky-300">Breakout 4h</span>
                     <span v-if="trade.status === 'closing'" class="text-amber-300">Closing</span>
                   </div>
                   <p class="mt-2 text-[11px] text-sm-muted">{{ dateTime(trade.opened_at) }}</p>
@@ -317,19 +316,17 @@ const nextIn = computed(() => {
                   <p class="mt-2 text-[11px] text-sm-muted">Qty {{ price(trade.qty) }}</p>
                 </td>
                 <td class="px-4 py-5 text-right whitespace-nowrap">
-                  <p class="font-semibold text-sm-teal">{{ trade.strategy === 'trend' || trade.strategy === 'donchian' ? 'Trend exit' : trade.floating_tp ? 'Trailing exit' : price(trade.take_profit) }}</p>
-                  <p v-if="trade.floating_tp" class="mt-2 text-[11px] text-sm-muted">Milestone {{ price(trade.profit_milestone) }}</p>
+                  <p class="font-semibold text-sm-teal">{{ trade.strategy === 'trend' || trade.strategy === 'donchian' || trade.floating_tp ? 'Auto exit' : price(trade.take_profit) }}</p>
                 </td>
                 <td class="px-4 py-5 text-right whitespace-nowrap font-semibold text-red-300">{{ price(trade.stop_loss) }}</td>
                 <td class="px-4 py-5 text-right whitespace-nowrap">
                   <template v-if="trade.breakeven">
-                    <p class="font-medium" :class="trade.breakeven.armed ? 'text-sm-teal' : ''">{{ trade.breakeven.armed ? 'Armed' : price(trade.breakeven.trigger) }}</p>
-                    <p class="mt-2 text-[11px] text-sm-muted">{{ trade.breakeven.armed ? 'Closes at' : 'Breakeven at +1R · exit' }} {{ price(trade.breakeven.level) }}</p>
-                    <p v-if="trade.breakeven.half_done" class="mt-1 text-[11px] font-semibold text-sm-teal">Half booked<template v-if="trade.booked_pnl != null"> {{ trade.booked_pnl > 0 ? '+' : '' }}{{ Number(trade.booked_pnl).toFixed(2) }} USDT</template></p>
+                    <p class="font-medium" :class="trade.breakeven.armed ? 'text-sm-teal' : 'text-sm-muted'">{{ trade.breakeven.armed ? 'Protected' : 'Auto-managed' }}</p>
+                    <p v-if="trade.breakeven.armed" class="mt-2 text-[11px] text-sm-muted">Exit at {{ price(trade.breakeven.level) }}</p>
+                    <p v-if="trade.breakeven.half_done" class="mt-1 text-[11px] font-semibold text-sm-teal">Partly booked<template v-if="trade.booked_pnl != null"> {{ trade.booked_pnl > 0 ? '+' : '' }}{{ Number(trade.booked_pnl).toFixed(2) }} USDT</template></p>
                   </template>
                   <template v-else-if="trade.trailing">
-                    <p class="font-medium">{{ trade.trailing.immediate ? 'Active' : price(trade.trailing.active_price) }}</p>
-                    <p class="mt-2 text-[11px] text-sm-muted">{{ trade.trailing.immediate ? 'Gap' : 'Activation · Gap' }} {{ price(trade.trailing.distance) }}</p>
+                    <p class="font-medium" :class="trade.trailing.immediate ? 'text-sm-teal' : 'text-sm-muted'">{{ trade.trailing.immediate ? 'Protected' : 'Auto-managed' }}</p>
                   </template>
                   <span v-else class="text-sm-muted">—</span>
                 </td>

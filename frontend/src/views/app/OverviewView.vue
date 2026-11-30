@@ -528,7 +528,7 @@ const figures = computed(() => {
               </div>
             </dl>
             <p v-if="scorecard?.half_closes" class="mt-3 text-[11px] text-sm-muted">
-              Includes {{ scorecard.half_closes }} trend half {{ scorecard.half_closes === 1 ? 'close' : 'closes' }} booked today.
+              Includes {{ scorecard.half_closes }} partial {{ scorecard.half_closes === 1 ? 'close' : 'closes' }} booked today.
             </p>
           </li>
 

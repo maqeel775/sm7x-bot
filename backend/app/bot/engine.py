@@ -1500,9 +1500,9 @@ class Engine:
                trade_id=trade.id, qty=half, mark=mark, order_id=order_id, strategy=trend.strategy_of(trade))
         db.commit()
         self.notify(db, bot.user_id,
-                    f"SM7X {four_hour_label(trade)} booked half {trade.symbol} on {self.venue_name}\n"
-                    f"+{percent:g}% reached: closed {half:g} near {mark:g} (~{booked:+,.2f} USDT before fees).\n"
-                    f"The rest stays open: breakeven after +1R, exit when the 4h trend turns.",
+                    f"SM7X booked part of {trade.symbol} on {self.venue_name}\n"
+                    f"Closed {half:g} near {mark:g} (~{booked:+,.2f} USDT before fees).\n"
+                    f"The rest stays open and is managed automatically.",
                     trade_id=trade.id)
 
     def trend_rest_due(self, trade, position, price=None) -> bool:

@@ -112,7 +112,7 @@ export const faqs = [
   },
   {
     category: 'results',
-    question: 'Why does one trade show as First half and Second half?',
+    question: 'Why does one trade show as First part and Second part?',
     answer: 'Sometimes the bot takes part of the profit early and closes the rest later. Each part is listed as its own row.',
   },
   {

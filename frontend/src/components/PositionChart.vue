@@ -22,18 +22,9 @@ const levels = computed(() => {
   const data = result.value
   return [
     ['Entry', live.value?.entry_price || t.entry_price, '#73b6f4'], ['Mark', live.value?.mark_price, '#f6c253'], ['Take profit', t.take_profit, '#28d8a3'],
-    ['Stop loss', t.stop_loss, '#ff858d'], ['Trailing trigger', data.trigger, '#ffbf64'],
-    ['Trail activation', t.trailing?.immediate ? null : t.trailing?.active_price, '#c6a5ff'], ['Exit', t.exit_price, '#e6e9ed'],
+    ['Stop loss', t.stop_loss, '#ff858d'], ['Protected stop', data.trigger, '#ffbf64'],
+    ['Exit', t.exit_price, '#e6e9ed'],
   ].filter(([, price]) => price > 0)
-})
-// Before the price reaches the activation level there is no trailing stop yet, so nothing is missing.
-const trailNote = computed(() => {
-  const t = trade.value
-  if (!t?.trailing || t.status === 'closed' || result.value?.trigger) return ''
-  const start = t.trailing.immediate ? null : t.trailing.active_price
-  return start > 0
-    ? `Trailing stop starts when the price reaches ${number.format(start)}.`
-    : 'The exchange has not reported the trailing stop level yet.'
 })
 const pnl = computed(() => trade.value?.status === 'closed' ? trade.value.pnl : live.value?.unrealised_pnl)
 const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })
@@ -154,7 +145,6 @@ onBeforeUnmount(() => { generation++; destroy() })
         <dd>{{ number.format(price) }}</dd>
       </div>
     </dl>
-    <p v-if="trailNote" class="text-xs text-sm-muted px-6 py-2">{{ trailNote }}</p>
   </section>
 </template>
 

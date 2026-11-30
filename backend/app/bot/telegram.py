@@ -86,17 +86,14 @@ def _on(trade) -> str:
 
 
 def _label(signal) -> str:
-    return {"trend_supertrend_4h": "SM7X Trend", "donchian_4h": "SM7X Breakout"}.get(signal.get("strategy"), "SM7X")
+    """Client messages never name the strategy."""
+    return "SM7X"
 
 
 def opened_text(trade) -> str:
     signal = trade.signal or {}
-    if signal.get("strategy") == "trend_supertrend_4h":
-        profit = f"Trend exit (4h Supertrend) · Breakeven after {_price(signal.get('trend', {}).get('one_r'))}"
-    elif signal.get("strategy") == "donchian_4h":
-        profit = f"Trend exit (4h channel) · Breakeven after {_price(signal.get('trend', {}).get('one_r'))}"
-    elif signal.get("floating_tp"):
-        profit = f"Trailing profit · Milestone: {_price(trade.take_profit)}"
+    if signal.get("strategy") in ("trend_supertrend_4h", "donchian_4h") or signal.get("floating_tp"):
+        profit = "Exit: managed automatically"
     else:
         profit = f"Take profit: {_price(trade.take_profit)}"
     label = _label(signal)
@@ -113,18 +110,18 @@ REASONS = {
     "take_profit": "take profit",
     "stop_loss": "stop loss",
     "time_limit": "time limit",
-    "trailing_stop": "trailing stop",
+    "trailing_stop": "protected exit",
     "stopped": "bot stopped",
-    "trend_flip": "4h trend reversed",
-    "breakeven_stop": "breakeven stop",
-    "rest_profit": "rest booked in profit after the half close",
+    "trend_flip": "automatic exit",
+    "breakeven_stop": "protected exit",
+    "rest_profit": "profit taken",
     "closed_on_bybit": "closed on the exchange",
 }
 
 
 def _reason(trade) -> str:
     if trade.exit_reason == "rest_profit" and trade.pnl is not None and trade.pnl < 0:
-        return "rest closed after the half close"
+        return "closed"
     if trade.exit_reason == "closed_on_bybit" and getattr(trade, "exchange_name", None):
         return f"closed on {trade.exchange_name}"
     return REASONS.get(trade.exit_reason, trade.exit_reason or "closed")

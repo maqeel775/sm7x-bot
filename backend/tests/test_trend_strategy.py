@@ -89,7 +89,7 @@ class TrendEngineTests(unittest.TestCase):
         self.client.entry_executions.return_value = []
         self.client.open_market.return_value = 'order-1'
         self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp())
-        self.engine.tg.opened_text.return_value = 'SM7X Trend opened LONG BTCUSDT'
+        self.engine.tg.opened_text.return_value = 'SM7X opened LONG BTCUSDT'
         self.engine.instrument_rules = RULES
         self.engine.keys = Mock(return_value=(SimpleNamespace(exchange_name='Bybit'), 'k', 's'))
         self.bot = SimpleNamespace(user_id=1, status='running', close_positions=False, last_error=None)
