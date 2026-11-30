@@ -4,6 +4,7 @@ The trading itself runs in the worker (python -m app.bot); these routes only
 change what the worker should do and report what it has done.
 """
 
+import re
 import secrets
 from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
@@ -159,6 +160,42 @@ ACCOUNT_ACTIVITY = {
 }
 
 
+REVIEW_MS = 4 * 60 * 60_000  # the 4h strategies review the market once per closed 4h candle
+
+
+def _activity(db: Session, user_id: int, venue, event_venue, now: datetime) -> dict:
+    """What the client sees of the bot at work: recent market reviews (when, how many markets,
+    how many new trades) and when the next one is due. No strategy names, rules or signals."""
+    rows = db.execute(select(BotEvent.message, BotEvent.data).where(
+        BotEvent.kind == "trend_scan", event_venue == venue, BotEvent.created_at >= now - timedelta(days=2))
+        .order_by(BotEvent.id.desc()).limit(80)).all()
+    markets = {}
+    for message, data in rows:
+        start = (data or {}).get("candle_start")
+        if start is None:
+            continue
+        found = (data or {}).get("markets")
+        if found is None:
+            match = re.search(r"(\d+) coins read", message or "")
+            found = int(match.group(1)) if match else 0
+        markets[int(start) + REVIEW_MS] = max(markets.get(int(start) + REVIEW_MS, 0), found)
+    latest = sorted(markets, reverse=True)[:6]
+    opened = []
+    if latest:
+        since = datetime.fromtimestamp(latest[-1] / 1000, timezone.utc)
+        opened = [t if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in db.scalars(select(BotTrade.opened_at).where(
+            *trade_scope(user_id, venue), BotTrade.opened_at >= since,
+            BotTrade.signal["strategy"].as_string().in_(trend.FOUR_HOUR_STRATEGIES))).all()]
+    reviews = []
+    for ms in latest:
+        at = datetime.fromtimestamp(ms / 1000, timezone.utc)
+        reviews.append({"at": at, "markets": markets[ms],
+                        "new_trades": sum(1 for t in opened if at <= t < at + timedelta(minutes=35))})
+    now_ms = int(now.timestamp() * 1000)
+    return {"reviews": reviews,
+            "next_review_at": datetime.fromtimestamp((now_ms // REVIEW_MS + 1) * REVIEW_MS / 1000, timezone.utc)}
+
+
 @router.get("/bot")
 def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     bot = _bot(db, user)
@@ -180,6 +217,7 @@ def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get
     network = CLIENTS[venue]._site() if venue else bybit._site()
     return {
         "last_scan_at": updated,
+        "activity": _activity(db, user.id, venue, event_venue, datetime.now(timezone.utc)),
         "status": bot.status,
         "close_positions": bot.close_positions,
         "started_at": bot.started_at,

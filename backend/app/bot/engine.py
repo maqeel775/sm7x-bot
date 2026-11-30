@@ -1230,7 +1230,7 @@ class Engine:
             if not spec.enabled:
                 message += " (strategy off: no new entries)"
             record(db, None, "trend_scan", message, exchange_name=self.venue_name, strategy=spec.strategy,
-                   candle_start=candle, signals=[dict(symbol=s, side=got[s].entry_side, **got[s].to_dict())
+                   candle_start=candle, markets=len(got), signals=[dict(symbol=s, side=got[s].entry_side, **got[s].to_dict())
                                                  for s in entries], skipped=skipped)
             log.info("%s %s skipped: %s", self.venue_name, message, skipped)
         return found

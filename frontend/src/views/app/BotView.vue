@@ -117,6 +117,23 @@ function timeLeft(trade) {
 }
 
 const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 'text-red-300' }
+
+// ---- Bot activity: shows that the bot is at work, without how it decides.
+const reviews = computed(() => bot.value?.activity?.reviews || [])
+const lastReview = computed(() => reviews.value[0] || null)
+const reviewResult = (r) => (r.new_trades ? `${r.new_trades} new ${r.new_trades === 1 ? 'trade' : 'trades'} opened` : 'No new trade')
+const monitoredText = computed(() => {
+  const at = bot.value?.last_scan_at
+  if (!at) return 'Starting'
+  const minutes = Math.floor(Math.max(0, now.value - new Date(at).getTime()) / 60000)
+  return minutes < 1 ? 'Active · just now' : `Active · ${minutes} min ago`
+})
+const nextIn = computed(() => {
+  const at = bot.value?.activity?.next_review_at
+  if (!at) return '—'
+  const minutes = Math.max(0, Math.ceil((new Date(at).getTime() - now.value) / 60000))
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
+})
 </script>
 
 <template>
@@ -220,6 +237,46 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
           <p class="mt-2 text-3xl font-extrabold tabular-nums">{{ bot.open_trades.length }}</p>
           <p class="mt-2 text-xs text-sm-muted">Currently managed by the bot</p>
         </div>
+      </section>
+
+      <!-- Bot activity -->
+      <section v-if="bot && bot.status !== 'stopped' && bot.activity" class="panel overflow-hidden" aria-label="Bot activity">
+        <header class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-sm-line">
+          <div class="flex items-center gap-3">
+            <h2 class="text-sm font-bold">Bot activity</h2>
+            <span class="flex items-center gap-1.5 rounded-md bg-sm-teal/10 px-2 py-1 text-[11px] font-bold text-sm-teal">
+              <span class="w-1.5 h-1.5 rounded-full bg-sm-teal animate-pulse"></span>Live
+            </span>
+          </div>
+          <span class="text-xs text-sm-muted">Times in UTC</span>
+        </header>
+        <div class="grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-sm-line">
+          <div class="p-5">
+            <p class="text-xs font-semibold text-sm-muted">Position monitoring</p>
+            <p class="mt-2 text-lg font-bold">{{ monitoredText }}</p>
+            <p class="mt-1 text-xs text-sm-muted">Open positions are checked around the clock.</p>
+          </div>
+          <div class="p-5">
+            <p class="text-xs font-semibold text-sm-muted">Last market review</p>
+            <p class="mt-2 text-lg font-bold">{{ lastReview ? time(lastReview.at) : 'Waiting' }}</p>
+            <p class="mt-1 text-xs text-sm-muted">
+              <template v-if="lastReview">{{ lastReview.markets }} markets reviewed · {{ reviewResult(lastReview) }}</template>
+              <template v-else>The first review runs shortly.</template>
+            </p>
+          </div>
+          <div class="p-5">
+            <p class="text-xs font-semibold text-sm-muted">Next market review</p>
+            <p class="mt-2 text-lg font-bold tabular-nums">in {{ nextIn }}</p>
+            <p class="mt-1 text-xs text-sm-muted">At {{ time(bot.activity.next_review_at) }}</p>
+          </div>
+        </div>
+        <ol v-if="reviews.length > 1" class="border-t border-sm-line divide-y divide-sm-line" aria-label="Recent market reviews">
+          <li v-for="r in reviews.slice(1)" :key="r.at" class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-xs">
+            <span class="w-40 shrink-0 whitespace-nowrap text-sm-muted tabular-nums">{{ dateTime(r.at) }}</span>
+            <span class="text-gray-300">{{ r.markets }} markets reviewed</span>
+            <span class="ml-auto font-semibold" :class="r.new_trades ? 'text-sm-teal' : 'text-sm-muted'">{{ reviewResult(r) }}</span>
+          </li>
+        </ol>
       </section>
 
       <!-- Open positions -->
