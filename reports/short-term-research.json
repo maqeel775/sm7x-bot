@@ -1,0 +1,317 @@
+{
+ "generated": "2026-11-30T11:06:26+00:00",
+ "results": {
+  "ema_pullback / balanced @ 0.02%": {
+   "dev": {
+    "n": 7219,
+    "per_day": 19.8,
+    "win": 49.3,
+    "avg_win": 0.86,
+    "avg_loss": -1.11,
+    "per_trade": -0.138,
+    "total": -993.5,
+    "before_costs": -0.007,
+    "max_dd": 994.7,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 12209,
+    "per_day": 22.3,
+    "win": 50.2,
+    "avg_win": 0.84,
+    "avg_loss": -1.12,
+    "per_trade": -0.138,
+    "total": -1679.1,
+    "before_costs": 0.011,
+    "max_dd": 1684.8,
+    "positive_months": "0/18"
+   }
+  },
+  "ema_pullback / balanced @ 0.05%": {
+   "dev": {
+    "n": 7219,
+    "per_day": 19.8,
+    "win": 49.3,
+    "avg_win": 0.81,
+    "avg_loss": -1.16,
+    "per_trade": -0.19,
+    "total": -1370.8,
+    "before_costs": -0.007,
+    "max_dd": 1371.8,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 12209,
+    "per_day": 22.3,
+    "win": 50.0,
+    "avg_win": 0.78,
+    "avg_loss": -1.17,
+    "per_trade": -0.197,
+    "total": -2402.3,
+    "before_costs": 0.011,
+    "max_dd": 2406.3,
+    "positive_months": "0/18"
+   }
+  },
+  "ema_pullback / win_rate @ 0.02%": {
+   "dev": {
+    "n": 7243,
+    "per_day": 19.8,
+    "win": 64.6,
+    "avg_win": 0.4,
+    "avg_loss": -1.05,
+    "per_trade": -0.109,
+    "total": -791.0,
+    "before_costs": -0.016,
+    "max_dd": 791.6,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 12151,
+    "per_day": 22.2,
+    "win": 65.2,
+    "avg_win": 0.39,
+    "avg_loss": -1.04,
+    "per_trade": -0.106,
+    "total": -1290.3,
+    "before_costs": 0.001,
+    "max_dd": 1296.1,
+    "positive_months": "0/18"
+   }
+  },
+  "ema_pullback / win_rate @ 0.05%": {
+   "dev": {
+    "n": 7243,
+    "per_day": 19.8,
+    "win": 64.2,
+    "avg_win": 0.37,
+    "avg_loss": -1.07,
+    "per_trade": -0.147,
+    "total": -1061.9,
+    "before_costs": -0.016,
+    "max_dd": 1062.2,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 12151,
+    "per_day": 22.2,
+    "win": 64.0,
+    "avg_win": 0.36,
+    "avg_loss": -1.05,
+    "per_trade": -0.149,
+    "total": -1810.5,
+    "before_costs": 0.001,
+    "max_dd": 1814.9,
+    "positive_months": "0/18"
+   }
+  },
+  "rsi_dip / balanced @ 0.02%": {
+   "dev": {
+    "n": 3585,
+    "per_day": 9.8,
+    "win": 47.4,
+    "avg_win": 0.86,
+    "avg_loss": -1.1,
+    "per_trade": -0.174,
+    "total": -622.4,
+    "before_costs": -0.045,
+    "max_dd": 626.0,
+    "positive_months": "1/12"
+   },
+   "holdout": {
+    "n": 6810,
+    "per_day": 12.4,
+    "win": 50.0,
+    "avg_win": 0.84,
+    "avg_loss": -1.11,
+    "per_trade": -0.134,
+    "total": -909.7,
+    "before_costs": 0.007,
+    "max_dd": 944.2,
+    "positive_months": "2/18"
+   }
+  },
+  "rsi_dip / balanced @ 0.05%": {
+   "dev": {
+    "n": 3585,
+    "per_day": 9.8,
+    "win": 47.3,
+    "avg_win": 0.81,
+    "avg_loss": -1.15,
+    "per_trade": -0.225,
+    "total": -806.8,
+    "before_costs": -0.045,
+    "max_dd": 810.0,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 6810,
+    "per_day": 12.4,
+    "win": 49.9,
+    "avg_win": 0.79,
+    "avg_loss": -1.16,
+    "per_trade": -0.19,
+    "total": -1291.5,
+    "before_costs": 0.007,
+    "max_dd": 1302.9,
+    "positive_months": "0/18"
+   }
+  },
+  "rsi_dip / win_rate @ 0.02%": {
+   "dev": {
+    "n": 3472,
+    "per_day": 9.5,
+    "win": 63.4,
+    "avg_win": 0.41,
+    "avg_loss": -1.04,
+    "per_trade": -0.124,
+    "total": -430.0,
+    "before_costs": -0.032,
+    "max_dd": 431.8,
+    "positive_months": "1/12"
+   },
+   "holdout": {
+    "n": 6796,
+    "per_day": 12.4,
+    "win": 65.4,
+    "avg_win": 0.4,
+    "avg_loss": -1.03,
+    "per_trade": -0.097,
+    "total": -658.6,
+    "before_costs": 0.004,
+    "max_dd": 673.8,
+    "positive_months": "1/18"
+   }
+  },
+  "rsi_dip / win_rate @ 0.05%": {
+   "dev": {
+    "n": 3472,
+    "per_day": 9.5,
+    "win": 63.1,
+    "avg_win": 0.37,
+    "avg_loss": -1.07,
+    "per_trade": -0.16,
+    "total": -557.0,
+    "before_costs": -0.032,
+    "max_dd": 558.3,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 6796,
+    "per_day": 12.4,
+    "win": 64.6,
+    "avg_win": 0.36,
+    "avg_loss": -1.05,
+    "per_trade": -0.137,
+    "total": -933.7,
+    "before_costs": 0.004,
+    "max_dd": 940.3,
+    "positive_months": "0/18"
+   }
+  },
+  "breakout_1h / balanced @ 0.02%": {
+   "dev": {
+    "n": 5521,
+    "per_day": 15.1,
+    "win": 50.5,
+    "avg_win": 0.87,
+    "avg_loss": -1.12,
+    "per_trade": -0.116,
+    "total": -639.3,
+    "before_costs": 0.011,
+    "max_dd": 644.5,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 10089,
+    "per_day": 18.4,
+    "win": 49.8,
+    "avg_win": 0.85,
+    "avg_loss": -1.12,
+    "per_trade": -0.14,
+    "total": -1413.8,
+    "before_costs": -0.002,
+    "max_dd": 1437.4,
+    "positive_months": "1/18"
+   }
+  },
+  "breakout_1h / balanced @ 0.05%": {
+   "dev": {
+    "n": 5521,
+    "per_day": 15.1,
+    "win": 50.5,
+    "avg_win": 0.82,
+    "avg_loss": -1.17,
+    "per_trade": -0.167,
+    "total": -920.4,
+    "before_costs": 0.011,
+    "max_dd": 924.8,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 10089,
+    "per_day": 18.4,
+    "win": 49.7,
+    "avg_win": 0.8,
+    "avg_loss": -1.18,
+    "per_trade": -0.196,
+    "total": -1973.2,
+    "before_costs": -0.002,
+    "max_dd": 1988.8,
+    "positive_months": "0/18"
+   }
+  },
+  "breakout_1h / win_rate @ 0.02%": {
+   "dev": {
+    "n": 5741,
+    "per_day": 15.7,
+    "win": 67.2,
+    "avg_win": 0.41,
+    "avg_loss": -1.07,
+    "per_trade": -0.076,
+    "total": -438.6,
+    "before_costs": 0.015,
+    "max_dd": 442.0,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 10470,
+    "per_day": 19.1,
+    "win": 65.6,
+    "avg_win": 0.4,
+    "avg_loss": -1.06,
+    "per_trade": -0.102,
+    "total": -1072.9,
+    "before_costs": -0.002,
+    "max_dd": 1086.2,
+    "positive_months": "0/18"
+   }
+  },
+  "breakout_1h / win_rate @ 0.05%": {
+   "dev": {
+    "n": 5741,
+    "per_day": 15.7,
+    "win": 66.7,
+    "avg_win": 0.37,
+    "avg_loss": -1.09,
+    "per_trade": -0.113,
+    "total": -649.5,
+    "before_costs": 0.015,
+    "max_dd": 652.3,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 10470,
+    "per_day": 19.1,
+    "win": 64.5,
+    "avg_win": 0.37,
+    "avg_loss": -1.07,
+    "per_trade": -0.143,
+    "total": -1495.4,
+    "before_costs": -0.002,
+    "max_dd": 1503.8,
+    "positive_months": "0/18"
+   }
+  }
+ }
+}
