@@ -111,7 +111,7 @@ class Settings(BaseSettings):
     # its open positions there are still managed to the end. The trend strategy is not affected.
     bot_main_paused_exchanges: str = ""
 
-    # Second strategy (app/bot/trend.py): 4h Supertrend + EMA200 on the top 30 coins. Runs beside
+    # Second strategy (app/bot/trend.py): 4h Supertrend + EMA200 on 60 coins (trend.SYMBOLS). Runs beside
     # the main strategy with its own slots and sizing; the main strategy's limits do not apply.
     bot_trend_enabled: bool = False
     bot_trend_max_positions: int = Field(default=4, ge=0)

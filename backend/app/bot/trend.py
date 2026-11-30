@@ -1,4 +1,4 @@
-"""Second strategy: 4h Supertrend(10, 3) + EMA200 trend following on the top 30 coins.
+"""Second strategy: 4h Supertrend(10, 3) + EMA200 trend following on 60 coins (SYMBOLS).
 
 Runs beside the main strategy on every exchange, with its own slots, sizing and exits:
 - Entry: on a closed 4h candle where Supertrend flips up and the close is above EMA200 (long),
@@ -32,12 +32,20 @@ ENTRY_WINDOW_MS = 30 * 60_000  # only enter within 30 minutes of the 4h close
 BREAKEVEN_BUFFER = 0.0005  # added to the round-trip taker fee when placing the breakeven level
 
 # Top 30 by market cap (CoinGecko, 25 Nov 2026) with USDT perpetuals; stablecoins excluded.
+TOP30 = ('BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'XRPUSDT', 'SOLUSDT', 'TRXUSDT', 'HYPEUSDT', 'ZECUSDT',
+         'XMRUSDT', 'DOGEUSDT', 'LINKUSDT', 'ADAUSDT', 'XLMUSDT', 'BCHUSDT', 'NEARUSDT', 'LTCUSDT',
+         'CCUSDT', 'AVAXUSDT', 'UNIUSDT', 'GRAMUSDT', 'SUIUSDT', 'HBARUSDT', 'SHIB1000USDT', 'QNTUSDT',
+         'TAOUSDT', 'MUSDT', '1000PEPEUSDT', 'AAVEUSDT', 'ONDOUSDT', 'ENAUSDT')
+# Added 30 Nov 2026: the next 30 crypto perpetuals by Bybit 24h turnover (stocks, metals and
+# stablecoins excluded). Backtest Jun 2024 - Nov 2026, trend + Donchian, 4 + 4 slots: 60 coins
+# +404R / 43R max drawdown against 30 coins +345R / 55R (reports/coin-universe-2026-11-30.md).
+MORE30 = ('WLFIUSDT', 'EULUSDT', 'TRUMPUSDT', 'AKEUSDT', 'PIEVERSEUSDT', 'BTWUSDT', 'ICNTUSDT', 'INJUSDT',
+          'MMTUSDT', 'LITUSDT', 'ROBOUSDT', 'WLDUSDT', 'PUMPFUNUSDT', 'VVVUSDT', 'PORTALUSDT', 'INITUSDT',
+          'BLURUSDT', 'ARBUSDT', 'PONSUSDT', 'OPUSDT', 'ZROUSDT', 'SEIUSDT', 'MNTUSDT', 'ACEUSDT',
+          'APTUSDT', 'STRKUSDT', 'THEUSDT', 'DOTUSDT', 'FARTCOINUSDT', 'WIFUSDT')
 # Symbols an exchange does not list are skipped on that exchange.
-SYMBOLS = ('BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'XRPUSDT', 'SOLUSDT', 'TRXUSDT', 'HYPEUSDT', 'ZECUSDT',
-           'XMRUSDT', 'DOGEUSDT', 'LINKUSDT', 'ADAUSDT', 'XLMUSDT', 'BCHUSDT', 'NEARUSDT', 'LTCUSDT',
-           'CCUSDT', 'AVAXUSDT', 'UNIUSDT', 'GRAMUSDT', 'SUIUSDT', 'HBARUSDT', 'SHIB1000USDT', 'QNTUSDT',
-           'TAOUSDT', 'MUSDT', '1000PEPEUSDT', 'AAVEUSDT', 'ONDOUSDT', 'ENAUSDT')
-PRIORITY = {s: i for i, s in enumerate(SYMBOLS)}  # larger market cap first when slots are short
+SYMBOLS = TOP30 + MORE30
+PRIORITY = {s: i for i, s in enumerate(SYMBOLS)}  # top 30 by market cap first, then by turnover
 
 
 # Strategies run by the 4h machinery (stop, breakeven, exit on a closed 4h candle): trend and

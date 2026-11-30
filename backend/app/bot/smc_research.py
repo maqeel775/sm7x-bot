@@ -123,7 +123,7 @@ def fill_trades(symbol, b, pending, slip, killzone, maker=False, through=0.):
 
 
 def with_slots(trades, slots=4):
-    order = {s: i for i, s in enumerate(trend.SYMBOLS)}
+    order = {s: i for i, s in enumerate(trend.TOP30)}
     kept, open_until = [], []
     for t in sorted(trades, key=lambda t: (t['opened'], order[t['symbol']])):
         open_until = [u for u in open_until if u > t['opened']]
@@ -155,7 +155,7 @@ def main():
     global cache
     if len(sys.argv) > 1:
         cache = Path(sys.argv[1])
-    data = {s: bars(s) for s in trend.SYMBOLS if (cache / f'{s}-60.json').exists()}
+    data = {s: bars(s) for s in trend.TOP30 if (cache / f'{s}-60.json').exists()}
     found = {s: setups(b) for s, b in data.items()}
     results = {}
     for idea in ('fvg', 'order_block', 'sweep'):

@@ -22,7 +22,7 @@ x-demo-env: &demo_env
   BOT_MIN_TURNOVER_USDT: "0"
   BOT_MIN_TURNOVER_MULTIPLE: "50"
   BOT_STOP_COOLDOWN_MINUTES: "120"
-  # Second strategy: 4h Supertrend + EMA200 on the top 30 coins, own 4 slots (app/bot/trend.py).
+  # Second strategy: 4h Supertrend + EMA200 on 60 coins (trend.SYMBOLS), own 4 slots (app/bot/trend.py).
   BOT_TREND_ENABLED: "true"
   BOT_TREND_MAX_POSITIONS: "4"
   BOT_TREND_RISK_PERCENT: "0.25"

@@ -1,7 +1,7 @@
 """Trend 4h exit research (2026-11-30): live entry rules, different stop/exit rules, Bybit 1h bars.
 
 Run from backend/:  .venv/bin/python -m app.bot.trend_exit_research [cache-folder]
-Downloads Bybit public 4h and 1h klines for trend.SYMBOLS from 2024-03-01 into the cache folder,
+Downloads Bybit public 4h and 1h klines for trend.TOP30 from 2024-03-01 into the cache folder,
 prints one line per exit rule and writes reports/trend-exit-research.json.
 
 Entry: Supertrend(10,3) flip on a closed 4h candle on the EMA200 side (live trend.read rules),
@@ -164,7 +164,7 @@ def manage(side, b4, b1, k, i, st, atr_value, cfg):
 
 def run(cfg):
     trades = []
-    for s in trend.SYMBOLS:
+    for s in trend.TOP30:
         try:
             b4, b1 = load(s)
         except FileNotFoundError:
@@ -194,7 +194,7 @@ def stats(tr):
 
 def with_slots(trades, slots=4):
     """Live keeps at most `slots` trend positions per exchange; larger market cap first."""
-    order = {s: i for i, s in enumerate(trend.SYMBOLS)}
+    order = {s: i for i, s in enumerate(trend.TOP30)}
     kept, open_until = [], []
     for t in sorted(trades, key=lambda t: (t['opened'], order[t['symbol']])):
         open_until = [u for u in open_until if u > t['opened']]
@@ -262,7 +262,7 @@ def main():
     if len(sys.argv) > 1:
         cache = Path(sys.argv[1])
     cache.mkdir(parents=True, exist_ok=True)
-    for symbol in trend.SYMBOLS:
+    for symbol in trend.TOP30:
         for interval in ('240', '60'):
             download(symbol, interval)
     results = {}
@@ -288,7 +288,7 @@ def main():
               f"years={results[name]['years']}", flush=True)
     Path('../reports/trend-exit-research.json').write_text(json.dumps(dict(
         generated=datetime.now(timezone.utc).isoformat(timespec='seconds'), test_start='2024-06-01',
-        fee=FEE, slippage=SLIP, symbols=list(trend.SYMBOLS), results=results), indent=1))
+        fee=FEE, slippage=SLIP, symbols=list(trend.TOP30), results=results), indent=1))
 
 
 if __name__ == '__main__':
