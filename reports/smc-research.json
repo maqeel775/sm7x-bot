@@ -1,0 +1,341 @@
+{
+ "generated": "2026-11-30T08:41:07+00:00",
+ "results": {
+  "fvg @ 0.02% slippage": {
+   "dev": {
+    "n": 4311,
+    "win": 43.5,
+    "avg_win": 1.76,
+    "avg_loss": -1.15,
+    "per_trade": 0.115,
+    "total": 494.3,
+    "before_costs": 0.286,
+    "max_dd": 71.9,
+    "positive_months": "11/12"
+   },
+   "holdout": {
+    "n": 6495,
+    "win": 42.6,
+    "avg_win": 1.74,
+    "avg_loss": -1.17,
+    "per_trade": 0.071,
+    "total": 460.6,
+    "before_costs": 0.261,
+    "max_dd": 67.3,
+    "positive_months": "13/18"
+   }
+  },
+  "fvg @ 0.05% slippage": {
+   "dev": {
+    "n": 4311,
+    "win": 43.5,
+    "avg_win": 1.7,
+    "avg_loss": -1.23,
+    "per_trade": 0.046,
+    "total": 198.2,
+    "before_costs": 0.286,
+    "max_dd": 98.5,
+    "positive_months": "9/12"
+   },
+   "holdout": {
+    "n": 6495,
+    "win": 42.4,
+    "avg_win": 1.68,
+    "avg_loss": -1.24,
+    "per_trade": -0.005,
+    "total": -33.1,
+    "before_costs": 0.261,
+    "max_dd": 129.6,
+    "positive_months": "9/18"
+   }
+  },
+  "fvg + killzone @ 0.02% slippage": {
+   "dev": {
+    "n": 2295,
+    "win": 41.8,
+    "avg_win": 1.78,
+    "avg_loss": -1.17,
+    "per_trade": 0.065,
+    "total": 150.1,
+    "before_costs": 0.249,
+    "max_dd": 64.1,
+    "positive_months": "9/12"
+   },
+   "holdout": {
+    "n": 3371,
+    "win": 41.1,
+    "avg_win": 1.76,
+    "avg_loss": -1.19,
+    "per_trade": 0.024,
+    "total": 81.6,
+    "before_costs": 0.23,
+    "max_dd": 78.3,
+    "positive_months": "12/18"
+   }
+  },
+  "fvg + killzone @ 0.05% slippage": {
+   "dev": {
+    "n": 2295,
+    "win": 41.7,
+    "avg_win": 1.71,
+    "avg_loss": -1.24,
+    "per_trade": -0.008,
+    "total": -18.2,
+    "before_costs": 0.249,
+    "max_dd": 100.2,
+    "positive_months": "7/12"
+   },
+   "holdout": {
+    "n": 3371,
+    "win": 40.9,
+    "avg_win": 1.69,
+    "avg_loss": -1.27,
+    "per_trade": -0.058,
+    "total": -195.4,
+    "before_costs": 0.23,
+    "max_dd": 259.1,
+    "positive_months": "6/18"
+   }
+  },
+  "order_block @ 0.02% slippage": {
+   "dev": {
+    "n": 2513,
+    "win": 38.8,
+    "avg_win": 1.74,
+    "avg_loss": -1.12,
+    "per_trade": -0.007,
+    "total": -16.8,
+    "before_costs": 0.131,
+    "max_dd": 107.3,
+    "positive_months": "7/12"
+   },
+   "holdout": {
+    "n": 3822,
+    "win": 37.1,
+    "avg_win": 1.73,
+    "avg_loss": -1.14,
+    "per_trade": -0.074,
+    "total": -283.9,
+    "before_costs": 0.087,
+    "max_dd": 319.8,
+    "positive_months": "5/18"
+   }
+  },
+  "order_block @ 0.05% slippage": {
+   "dev": {
+    "n": 2513,
+    "win": 38.6,
+    "avg_win": 1.7,
+    "avg_loss": -1.17,
+    "per_trade": -0.062,
+    "total": -155.1,
+    "before_costs": 0.131,
+    "max_dd": 173.5,
+    "positive_months": "4/12"
+   },
+   "holdout": {
+    "n": 3822,
+    "win": 36.9,
+    "avg_win": 1.68,
+    "avg_loss": -1.2,
+    "per_trade": -0.139,
+    "total": -531.0,
+    "before_costs": 0.087,
+    "max_dd": 554.0,
+    "positive_months": "4/18"
+   }
+  },
+  "order_block + killzone @ 0.02% slippage": {
+   "dev": {
+    "n": 974,
+    "win": 39.0,
+    "avg_win": 1.76,
+    "avg_loss": -1.12,
+    "per_trade": 0.006,
+    "total": 5.8,
+    "before_costs": 0.145,
+    "max_dd": 36.7,
+    "positive_months": "5/12"
+   },
+   "holdout": {
+    "n": 1412,
+    "win": 37.3,
+    "avg_win": 1.73,
+    "avg_loss": -1.15,
+    "per_trade": -0.077,
+    "total": -109.4,
+    "before_costs": 0.09,
+    "max_dd": 113.7,
+    "positive_months": "6/18"
+   }
+  },
+  "order_block + killzone @ 0.05% slippage": {
+   "dev": {
+    "n": 974,
+    "win": 38.8,
+    "avg_win": 1.72,
+    "avg_loss": -1.17,
+    "per_trade": -0.05,
+    "total": -48.2,
+    "before_costs": 0.145,
+    "max_dd": 56.3,
+    "positive_months": "2/12"
+   },
+   "holdout": {
+    "n": 1412,
+    "win": 37.0,
+    "avg_win": 1.68,
+    "avg_loss": -1.22,
+    "per_trade": -0.145,
+    "total": -204.1,
+    "before_costs": 0.09,
+    "max_dd": 207.3,
+    "positive_months": "4/18"
+   }
+  },
+  "sweep @ 0.02% slippage": {
+   "dev": {
+    "n": 3579,
+    "win": 32.4,
+    "avg_win": 1.72,
+    "avg_loss": -1.19,
+    "per_trade": -0.25,
+    "total": -894.4,
+    "before_costs": -0.048,
+    "max_dd": 908.2,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 5251,
+    "win": 34.5,
+    "avg_win": 1.68,
+    "avg_loss": -1.2,
+    "per_trade": -0.21,
+    "total": -1105.0,
+    "before_costs": 0.012,
+    "max_dd": 1110.3,
+    "positive_months": "1/18"
+   }
+  },
+  "sweep @ 0.05% slippage": {
+   "dev": {
+    "n": 3579,
+    "win": 32.4,
+    "avg_win": 1.64,
+    "avg_loss": -1.27,
+    "per_trade": -0.33,
+    "total": -1182.8,
+    "before_costs": -0.048,
+    "max_dd": 1193.7,
+    "positive_months": "0/12"
+   },
+   "holdout": {
+    "n": 5251,
+    "win": 34.4,
+    "avg_win": 1.6,
+    "avg_loss": -1.29,
+    "per_trade": -0.299,
+    "total": -1571.6,
+    "before_costs": 0.012,
+    "max_dd": 1576.4,
+    "positive_months": "0/18"
+   }
+  },
+  "sweep + killzone @ 0.02% slippage": {
+   "dev": {
+    "n": 1192,
+    "win": 33.5,
+    "avg_win": 1.76,
+    "avg_loss": -1.21,
+    "per_trade": -0.218,
+    "total": -259.8,
+    "before_costs": -0.007,
+    "max_dd": 278.4,
+    "positive_months": "1/12"
+   },
+   "holdout": {
+    "n": 1794,
+    "win": 34.2,
+    "avg_win": 1.68,
+    "avg_loss": -1.22,
+    "per_trade": -0.232,
+    "total": -415.4,
+    "before_costs": -0.001,
+    "max_dd": 420.6,
+    "positive_months": "2/18"
+   }
+  },
+  "sweep + killzone @ 0.05% slippage": {
+   "dev": {
+    "n": 1192,
+    "win": 33.5,
+    "avg_win": 1.67,
+    "avg_loss": -1.3,
+    "per_trade": -0.302,
+    "total": -360.4,
+    "before_costs": -0.007,
+    "max_dd": 366.8,
+    "positive_months": "1/12"
+   },
+   "holdout": {
+    "n": 1794,
+    "win": 34.1,
+    "avg_win": 1.59,
+    "avg_loss": -1.31,
+    "per_trade": -0.324,
+    "total": -581.2,
+    "before_costs": -0.001,
+    "max_dd": 584.8,
+    "positive_months": "0/18"
+   }
+  },
+  "fvg maker entry, fill 0.05% through @ 0.02% exit slippage": {
+   "dev": {
+    "n": 4331,
+    "win": 41.6,
+    "avg_win": 1.82,
+    "avg_loss": -1.09,
+    "per_trade": 0.12,
+    "total": 518.2,
+    "before_costs": 0.228,
+    "max_dd": 50.1,
+    "positive_months": "11/12"
+   },
+   "holdout": {
+    "n": 6590,
+    "win": 40.6,
+    "avg_win": 1.79,
+    "avg_loss": -1.1,
+    "per_trade": 0.069,
+    "total": 458.0,
+    "before_costs": 0.19,
+    "max_dd": 69.4,
+    "positive_months": "14/18"
+   }
+  },
+  "fvg maker entry, fill 0.05% through @ 0.05% exit slippage": {
+   "dev": {
+    "n": 4331,
+    "win": 41.6,
+    "avg_win": 1.79,
+    "avg_loss": -1.13,
+    "per_trade": 0.085,
+    "total": 369.5,
+    "before_costs": 0.228,
+    "max_dd": 57.5,
+    "positive_months": "10/12"
+   },
+   "holdout": {
+    "n": 6590,
+    "win": 40.5,
+    "avg_win": 1.76,
+    "avg_loss": -1.14,
+    "per_trade": 0.031,
+    "total": 206.9,
+    "before_costs": 0.19,
+    "max_dd": 105.0,
+    "positive_months": "12/18"
+   }
+  }
+ }
+}
