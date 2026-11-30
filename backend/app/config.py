@@ -123,8 +123,11 @@ class Settings(BaseSettings):
     bot_donchian_enabled: bool = False
     bot_donchian_max_positions: int = Field(default=4, ge=0)
     # Close half a trend position once price moves this % in favour (0 = off). Breakeven for the
-    # rest still waits for +1R.
+    # rest still waits for +1R unless BOT_TREND_BREAKEVEN_ON_HALF is true.
     bot_trend_half_profit_percent: float = Field(default=0.0, ge=0)
+    # true: once half is booked, the rest closes if price comes back to entry plus fees (its stop
+    # moves to entry), so a trade with a booked half cannot end in a loss on the rest.
+    bot_trend_breakeven_on_half: bool = False
     # Minutes after a trend half close; from then on the rest closes once it is net positive after
     # entry and exit fees (0 disables). A rest in loss keeps the normal plan (stop, breakeven, trend exit).
     bot_trend_rest_close_minutes: float = Field(default=0.0, ge=0)

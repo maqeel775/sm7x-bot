@@ -288,6 +288,31 @@ class HalfProfitTests(unittest.TestCase):
         self.assertEqual(self.client.close_market.call_args.args[4], '2.500')
         self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
 
+    def test_half_booked_moves_the_rest_to_breakeven(self):
+        """BOT_TREND_BREAKEVEN_ON_HALF: after the half is booked, the rest cannot end in a loss."""
+        with patch.object(settings, 'bot_trend_half_profit_percent', 1.6), \
+                patch.object(settings, 'bot_trend_breakeven_on_half', True):
+            trade = trend_trade(side='Sell')
+            self.manage(trade, 98.3)                      # short: +1.7% in favour, mark and book agree
+            self.assertEqual(self.client.close_market.call_args.args[2:5], ('BTCUSDT', 'Sell', '2.500'))
+            state = trade.signal['trend']
+            self.assertTrue(state['half_done'] and state['armed'])
+            self.assertEqual(state['armed_by'], 'half')
+            self.client.close_market.reset_mock()
+            self.manage(trade, 99.0, size=2.5)            # still in profit: the rest keeps running
+            self.client.close_market.assert_not_called()
+            self.manage(trade, state['breakeven'] + .01, size=2.5)  # back to entry plus fees
+            self.assertEqual(self.client.close_market.call_args.args[4], '2.500')
+            self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
+
+    def test_without_the_setting_breakeven_still_waits_for_one_r(self):
+        with patch.object(settings, 'bot_trend_half_profit_percent', 1.6), \
+                patch.object(settings, 'bot_trend_breakeven_on_half', False):
+            trade = trend_trade(side='Sell')
+            self.manage(trade, 98.3)
+            self.assertTrue(trade.signal['trend']['half_done'])
+            self.assertFalse(trade.signal['trend']['armed'])
+
     def test_half_below_the_exchange_minimum_is_skipped_once(self):
         trade = trend_trade()
         trade.qty = .001

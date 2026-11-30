@@ -1491,7 +1491,13 @@ class Engine:
             return
         order_id = self.client.close_market(key, secret, trade.symbol, trade.side, bybit.format_step(half, step),
                                             f"sm7x-h-{secrets.token_hex(8)}")
-        trade.signal = {**trade.signal, "trend": {**state, "half_qty": half, "half_order_id": order_id}}
+        protect = settings.bot_trend_breakeven_on_half
+        trade.signal = {**trade.signal, "trend": {**state, "half_qty": half, "half_order_id": order_id,
+                                                  **({"armed": True, "armed_by": "half"} if protect else {})}}
+        if protect:
+            record(db, bot.user_id, "trend_breakeven_armed",
+                   f"{four_hour_label(trade)} {trade.symbol}: half booked; the rest closes if price returns to "
+                   f"{state['breakeven']:g}.", trade_id=trade.id, breakeven=state["breakeven"], reason="half_booked")
         sign = 1 if trade.side == "Buy" else -1
         booked = sign * (mark - trade.entry_price) * half
         record(db, bot.user_id, "trend_half_closed",

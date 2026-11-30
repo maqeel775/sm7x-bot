@@ -31,10 +31,13 @@ x-demo-env: &demo_env
   BOT_TREND_RISK_PERCENT: "0.12"
   BOT_TREND_MARGIN_PERCENT: "5"
   BOT_TREND_LEVERAGE: "15"
-  # Early half (+1%) and rest close (60 min) turned off 2026-11-30: they cut winners to ~0.2R while a
-  # stop costs 1R. Backtest Jun 2024-Nov 2026: -41R with them, +170R without
-  # (reports/trend-exit-research-2026-11-30.md). Breakeven at +1R and the trend-flip exit stay.
-  BOT_TREND_HALF_PROFIT_PERCENT: "0"
+  # 2026-11-30 evening, owner's choice: book half at +1.6% and move the rest's stop to entry (the
+  # rest then closes at entry plus fees or rides to the trend exit). Backtest, 60 coins, 12 + 12:
+  # about 6.6 trades a day, 77% wins, +0.03R a trade, +163R, 105R max drawdown, every year positive
+  # (2024 +81R, 2025 +83R, 2026 +16R). No booking was +767R; +2% half was +271R.
+  # The old rest close after 60 minutes stays off.
+  BOT_TREND_HALF_PROFIT_PERCENT: "1.6"
+  BOT_TREND_BREAKEVEN_ON_HALF: "true"
   BOT_TREND_REST_CLOSE_MINUTES: "0"
   # Third strategy, shown as "Breakout 4h": Donchian 55/20 + EMA200 on the trend coins, own 4 slots,
   # trend risk/margin/leverage and exits (app/bot/donchian.py). Backtest Jun 2024-Nov 2026: +175R,
