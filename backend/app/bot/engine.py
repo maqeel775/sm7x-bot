@@ -42,6 +42,7 @@ log = logging.getLogger("sm7x.bot")
 GRACE_MS = 3_000  # wait this long after a candle closes before reading it
 HOUR_MS = 60 * 60_000
 REFRESH_SECONDS = 6 * 60 * 60  # how often the pair list and trading rules are reloaded
+RECOVERED_AFTER = timedelta(minutes=5)  # a bot error older than this clears once positions read fine
 STOP_LOOKUP_GRACE = 300  # seconds a BingX stop we sent may stay invisible before we send another
 CLOSE_CHECKS = 6  # cycles to wait for Bybit's closed-PnL record before giving up on the figure
 ACTIVE = ("open", "closing")
@@ -112,6 +113,7 @@ class Engine:
         self.universe: list[dict] = []
         self.refreshed_at = 0.0
         self.last_scanned_candle: int | None = None
+        self.last_heartbeat_candle: int | None = None
         self.settlement_retry_after = 0.0
         self.telegram_offset = 0
         self.telegram_poll_after = 0.0
@@ -176,10 +178,17 @@ class Engine:
                 if bot.status == "running":
                     self.guard(db, bot, self.end_if_plan_expired, db, bot)
             for bot in bots:
-                self.guard(db, bot, self.manage, db, bot)
+                if self.guard(db, bot, self.manage_checked, db, bot):
+                    self.clear_recovered_error(db, bot)
 
             running = [bot for bot in bots if bot.status == "running"]
             candle = self.closed_candle_start()
+            if not settings.main_enabled_on(self.venue_name) and bots and candle != self.last_heartbeat_candle:
+                # With the main strategy off nothing else is recorded every candle; the dashboard's
+                # "Last update" reads this so a healthy worker is not shown as delayed.
+                self.last_heartbeat_candle = candle
+                record(db, None, "heartbeat", f"{self.venue_name}: open positions checked.")
+                db.commit()
             if settings.main_enabled_on(self.venue_name) and running and candle != self.last_scanned_candle:
                 self.last_scanned_candle = candle
                 signals = self.guard(db, None, self.scan, db, candle)
@@ -195,6 +204,21 @@ class Engine:
             if self.clock() >= self.settlement_retry_after:
                 self.settlement_retry_after = self.clock() + 15
                 self.guard(db, None, self.retry_settlement, db)
+
+    def manage_checked(self, db, bot) -> bool:
+        self.manage(db, bot)
+        return True
+
+    def clear_recovered_error(self, db, bot) -> None:
+        """Clear a bot error that has not repeated for RECOVERED_AFTER while its positions are read fine.
+        A persistent problem keeps refreshing last_error_at, so it stays on the dashboard."""
+        at = getattr(bot, "last_error_at", None)
+        if not getattr(bot, "last_error", None) or at is None:
+            return
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        if self.now() - at >= RECOVERED_AFTER:
+            bot.last_error = None
+            db.commit()
 
     def retry_settlement(self, db):
         needs_settlement = BotTrade.pnl.is_(None)

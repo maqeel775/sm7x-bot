@@ -174,7 +174,9 @@ def bot_status(user: User = Depends(get_current_user), db: Session = Depends(get
         activity = activity.where(or_(event_venue == venue, BotEvent.kind.in_(("telegram_linked", "telegram_unlinked"))))
     events = db.execute(activity.order_by(BotEvent.id.desc()).limit(25)).all()
     link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user.id))
-    updated = db.scalar(select(BotEvent.created_at).where(BotEvent.kind == "scan", event_venue == venue).order_by(BotEvent.id.desc()).limit(1))
+    # The main scan, the worker heartbeat (main strategy off) and the 4h scans all show the worker is alive.
+    updated = db.scalar(select(BotEvent.created_at).where(BotEvent.kind.in_(("scan", "heartbeat", "trend_scan")),
+                                                          event_venue == venue).order_by(BotEvent.id.desc()).limit(1))
     network = CLIENTS[venue]._site() if venue else bybit._site()
     return {
         "last_scan_at": updated,
