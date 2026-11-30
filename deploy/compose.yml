@@ -13,6 +13,9 @@ x-demo-env: &demo_env
   BOT_UNIVERSE_SIZE: "300"
   # Main (perp-spot gap) strategy. "false" stops its new entries; open positions are still managed.
   BOT_MAIN_ENABLED: "true"
+  # Exchanges where the main strategy opens no new trades (comma-separated). WEEX paused 2026-11-30:
+  # 26-29 Nov it lost -10.9R on thin coins where fees took 97% of the winning trades' gross profit.
+  BOT_MAIN_PAUSED_EXCHANGES: "WEEX"
   BOT_MAX_REFERENCE_GAP_PERCENT: "1.5"
   BOT_MIN_TURNOVER_USDT: "0"
   BOT_MIN_TURNOVER_MULTIPLE: "50"

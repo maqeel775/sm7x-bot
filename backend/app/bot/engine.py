@@ -127,7 +127,7 @@ class Engine:
     def run_forever(self) -> None:
         log.info("SM7X bot worker started (%s %s, %s-minute candles, checks every %ss; main strategy %s, trend strategy %s)",
                  self.venue_name, self.site(), settings.bot_candle_minutes, settings.bot_poll_seconds,
-                 "on" if settings.bot_main_enabled else "paused: no new entries",
+                 "on" if settings.main_enabled_on(self.venue_name) else "paused: no new entries",
                  "on" if settings.bot_trend_enabled else "off")
         while True:
             started = time.monotonic()
@@ -152,7 +152,7 @@ class Engine:
 
             running = [bot for bot in bots if bot.status == "running"]
             candle = self.closed_candle_start()
-            if settings.bot_main_enabled and running and candle != self.last_scanned_candle:
+            if settings.main_enabled_on(self.venue_name) and running and candle != self.last_scanned_candle:
                 self.last_scanned_candle = candle
                 signals = self.guard(db, None, self.scan, db, candle)
                 if signals is not None:

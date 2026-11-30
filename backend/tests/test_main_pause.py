@@ -8,12 +8,12 @@ from app.config import settings
 
 
 class MainPauseTests(unittest.TestCase):
-    def run_cycle(self, enabled):
+    def run_cycle(self, enabled, venue="WEEX", paused="", trend=False):
         bot = SimpleNamespace(id=1, user_id=1, status="running")
         db = MagicMock()
         db.scalars.return_value.all.return_value = [bot]
         engine = Engine(client=Mock(), tg=Mock(), clock=lambda: 1_795_600_000.0,
-                        session_factory=Mock(return_value=db), venue_name="WEEX")
+                        session_factory=Mock(return_value=db), venue_name=venue)
         db.__enter__.return_value = db
         engine.end_if_plan_expired = Mock()
         engine.manage = Mock()
@@ -21,7 +21,9 @@ class MainPauseTests(unittest.TestCase):
         engine.open_trades = Mock()
         engine.daily_summary = Mock()
         engine.retry_settlement = Mock()
-        with patch.object(settings, "bot_main_enabled", enabled), patch.object(settings, "bot_trend_enabled", False):
+        engine.trend_cycle = Mock()
+        with patch.object(settings, "bot_main_enabled", enabled), patch.object(settings, "bot_trend_enabled", trend), \
+                patch.object(settings, "bot_main_paused_exchanges", paused):
             engine.cycle()
         return engine
 
@@ -35,6 +37,15 @@ class MainPauseTests(unittest.TestCase):
         engine = self.run_cycle(True)
         engine.scan.assert_called_once()
         engine.manage.assert_called_once()
+
+    def test_pause_on_one_exchange_keeps_its_trend_and_other_exchanges(self):
+        weex = self.run_cycle(True, "WEEX", " weex, ", trend=True)
+        weex.scan.assert_not_called()
+        weex.open_trades.assert_not_called()
+        weex.manage.assert_called_once()
+        weex.trend_cycle.assert_called_once()
+        for venue in ("Bybit", "BingX"):
+            self.run_cycle(True, venue, "WEEX").scan.assert_called_once()
 
 
 if __name__ == "__main__":

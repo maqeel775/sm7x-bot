@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     bot_min_turnover_multiple: float = Field(default=0.0, ge=0)
     # false: the main strategy opens no new trades; its open positions are still managed to the end.
     bot_main_enabled: bool = True
+    # Comma-separated exchanges (Bybit, BingX, WEEX) where the main strategy opens no new trades;
+    # its open positions there are still managed to the end. The trend strategy is not affected.
+    bot_main_paused_exchanges: str = ""
 
     # Second strategy (app/bot/trend.py): 4h Supertrend + EMA200 on the top 30 coins. Runs beside
     # the main strategy with its own slots and sizing; the main strategy's limits do not apply.
@@ -128,6 +131,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def main_enabled_on(self, exchange: str) -> bool:
+        paused = {name.strip().lower() for name in self.bot_main_paused_exchanges.split(",") if name.strip()}
+        return self.bot_main_enabled and exchange.lower() not in paused
 
 
 @lru_cache
