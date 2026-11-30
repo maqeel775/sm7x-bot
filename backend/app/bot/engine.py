@@ -1526,7 +1526,7 @@ class Engine:
         record(db, bot.user_id, "trend_exit_waiting",
                f"{four_hour_label(trade)} {trade.symbol}: {what} is due on the mark price ({position.get('mark_price'):g}), "
                f"but {where}. Waiting until the order book is in profit too.",
-               trade_id=trade.id, kind=kind, mark=position.get("mark_price"), book=book, strategy=trend.strategy_of(trade))
+               trade_id=trade.id, part=kind, mark=position.get("mark_price"), book=book, strategy=trend.strategy_of(trade))
 
     def close_trend_half(self, db, bot, key, secret, trade, position, book=None) -> None:
         """Book half the position at +BOT_TREND_HALF_PROFIT_PERCENT. The rest keeps its exits."""

@@ -351,7 +351,7 @@ class BookPriceGateTests(unittest.TestCase):
             self.client.entry_quote.return_value = quote
         position = dict(symbol='BTCUSDT', side=trade.side, size=size, entry_price=100., mark_price=mark)
         db = Mock()
-        with patch('app.bot.engine.record') as record:
+        with patch('app.bot.engine.record', autospec=True) as record:  # catches calls the real record() rejects
             self.engine.manage_trend(db, self.bot, 'k', 's', trade, position)
         return record
 
