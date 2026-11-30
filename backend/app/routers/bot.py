@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import subscriptions
-from app.bot import telegram
+from app.bot import telegram, trend
 from app.bot.statistics import day_bounds, daily_stats, history_days, period_stats, report_bounds, trade_scope
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
@@ -53,9 +53,9 @@ def _trade(t: BotTrade) -> dict:
     risk = (t.signal or {}).get("risk") or {}
     return {
         "id": t.id, "exchange_name": t.exchange_name, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
-        "strategy": "trend" if (t.signal or {}).get("strategy") == "trend_supertrend_4h" else "main",
+        "strategy": {"trend_supertrend_4h": "trend", "donchian_4h": "donchian"}.get((t.signal or {}).get("strategy"), "main"),
         "entry_price": t.entry_price, "exit_price": t.exit_price,
-        "take_profit": None if (t.signal or {}).get("floating_tp") or (t.signal or {}).get("strategy") == "trend_supertrend_4h" else t.take_profit,
+        "take_profit": None if (t.signal or {}).get("floating_tp") or trend.is_trend(t) else t.take_profit,
         "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
         "trailing": {k: trailing[k] for k in ("active_price", "distance", "immediate") if k in trailing} or None,
         "risk": {"estimated_loss_usdt": risk["estimated_loss_usdt"]} if "estimated_loss_usdt" in risk else None,
@@ -92,7 +92,7 @@ def _half_rows(db: Session, user_id: int, venue, start: datetime, end: datetime)
     rows = []
     trades = db.scalars(select(BotTrade).where(
         *trade_scope(user_id, venue), BotTrade.opened_at < end,
-        BotTrade.signal["strategy"].as_string() == "trend_supertrend_4h")).all()
+        BotTrade.signal["strategy"].as_string().in_(trend.FOUR_HOUR_STRATEGIES))).all()
     for t in trades:
         state = (t.signal or {}).get("trend") or {}
         if state.get("half_pnl") is None or not state.get("half_booked_at"):

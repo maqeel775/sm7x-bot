@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from app.bot import exit_reasons, major_trend_research as research, trend
+from app.bot import donchian, exit_reasons, major_trend_research as research, trend
 from app.bot.engine import Engine
 from app.bot.strategy import Candle
 from app.config import settings
@@ -167,7 +167,7 @@ class TrendEngineTests(unittest.TestCase):
         trade = trend_trade()
         self.client.open_positions.return_value = [dict(symbol='BTCUSDT', side='Buy', size=5., mark_price=98.)]
         flip = trend.Reading(0, 97., -1, 1, 90., 2.)
-        self.engine.trend_exits(self.db([trade]), self.bot, {'BTCUSDT': flip})
+        self.engine.trend_exits(self.db([trade]), self.bot, {trend.STRATEGY: {'BTCUSDT': flip}})
         self.assertEqual((trade.status, trade.exit_reason), ('closing', 'trend_flip'))
 
     def test_scan_reads_each_listed_coin_once_per_closed_four_hour_candle(self):
@@ -179,10 +179,12 @@ class TrendEngineTests(unittest.TestCase):
         db = Mock()
         with patch.object(self.engine, 'refresh_market'), patch('app.bot.engine.time.sleep'):
             readings = self.engine.scan_trend(db, candle)
-        self.assertEqual(set(readings), {'BTCUSDT', 'ETHUSDT'})  # the other 28 are not in RULES
+        self.assertEqual(set(readings[trend.STRATEGY]), {'BTCUSDT', 'ETHUSDT'})  # the other 28 are not in RULES
+        self.assertEqual(set(readings[donchian.STRATEGY]), {'BTCUSDT', 'ETHUSDT'})  # same candles, one read
         self.assertEqual(self.client.candles.call_args.args[1:3], ('240', 500))
         with patch.object(self.engine, 'refresh_market'), patch('app.bot.engine.time.sleep'):
-            self.assertEqual(self.engine.scan_trend(db, candle + trend.CANDLE_MS), {})  # stale candle
+            stale = self.engine.scan_trend(db, candle + trend.CANDLE_MS)
+        self.assertEqual(stale, {trend.STRATEGY: {}, donchian.STRATEGY: {}})  # stale candle
 
     def test_cycle_enters_only_near_the_close_but_always_checks_exits(self):
         bot = SimpleNamespace(user_id=1, status='running')
@@ -196,7 +198,8 @@ class TrendEngineTests(unittest.TestCase):
                 self.engine.scan_trend = Mock(return_value={})
                 self.engine.trend_exits = Mock()
                 self.engine.open_trend_trades = Mock()
-                self.engine.trend_cycle(db, [bot])
+                with patch.object(settings, 'bot_trend_enabled', True), patch.object(settings, 'bot_donchian_enabled', False):
+                    self.engine.trend_cycle(db, [bot])
                 self.engine.trend_exits.assert_called_once()
                 self.assertEqual(self.engine.open_trend_trades.call_count, entries)
 

@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-30T08:22:15+00:00",
+ "generated": "2026-11-30T08:49:55+00:00",
  "test_start": "2024-06-01",
  "fee": 0.00055,
  "slippage": 0.0005,
@@ -331,6 +331,114 @@
     "2024": 42.3,
     "2025": 40.1,
     "2026": -4.6
+   }
+  },
+  "Trend 4h, 4 slots": {
+   "all": {
+    "n": 617,
+    "win": 39,
+    "avg_win": 1.91,
+    "avg_loss": -0.77,
+    "exp_r": 0.276,
+    "total_r": 170.0,
+    "max_dd_r": 29.3,
+    "full_stops": 263
+   },
+   "last_12_months": {
+    "n": 267,
+    "win": 39,
+    "avg_win": 1.52,
+    "avg_loss": -0.81,
+    "exp_r": 0.088,
+    "total_r": 23.5,
+    "max_dd_r": 29.3,
+    "full_stops": 119
+   },
+   "years": {
+    "2024": 84.5,
+    "2025": 62.5,
+    "2026": 24.2
+   }
+  },
+  "Trend 4h, 8 slots": {
+   "all": {
+    "n": 1108,
+    "win": 40,
+    "avg_win": 1.87,
+    "avg_loss": -0.8,
+    "exp_r": 0.267,
+    "total_r": 295.8,
+    "max_dd_r": 51.1,
+    "full_stops": 488
+   },
+   "last_12_months": {
+    "n": 470,
+    "win": 39,
+    "avg_win": 1.59,
+    "avg_loss": -0.84,
+    "exp_r": 0.117,
+    "total_r": 54.8,
+    "max_dd_r": 51.1,
+    "full_stops": 218
+   },
+   "years": {
+    "2024": 172.4,
+    "2025": 69.4,
+    "2026": 57.9
+   }
+  },
+  "Donchian 4h 55/20, 4 slots": {
+   "all": {
+    "n": 690,
+    "win": 36,
+    "avg_win": 2.0,
+    "avg_loss": -0.73,
+    "exp_r": 0.253,
+    "total_r": 174.8,
+    "max_dd_r": 36.4,
+    "full_stops": 293
+   },
+   "last_12_months": {
+    "n": 289,
+    "win": 35,
+    "avg_win": 1.83,
+    "avg_loss": -0.78,
+    "exp_r": 0.144,
+    "total_r": 41.5,
+    "max_dd_r": 30.8,
+    "full_stops": 132
+   },
+   "years": {
+    "2024": 123.0,
+    "2025": 12.9,
+    "2026": 42.5
+   }
+  },
+  "Trend 4h 4 slots + Donchian 4h 4 slots": {
+   "all": {
+    "n": 1307,
+    "win": 37,
+    "avg_win": 1.96,
+    "avg_loss": -0.75,
+    "exp_r": 0.264,
+    "total_r": 344.8,
+    "max_dd_r": 55.5,
+    "full_stops": 556
+   },
+   "last_12_months": {
+    "n": 556,
+    "win": 37,
+    "avg_win": 1.67,
+    "avg_loss": -0.79,
+    "exp_r": 0.117,
+    "total_r": 65.0,
+    "max_dd_r": 55.5,
+    "full_stops": 251
+   },
+   "years": {
+    "2024": 207.5,
+    "2025": 75.4,
+    "2026": 66.7
    }
   }
  }

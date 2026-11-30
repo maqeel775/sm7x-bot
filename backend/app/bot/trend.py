@@ -40,8 +40,18 @@ SYMBOLS = ('BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'XRPUSDT', 'SOLUSDT', 'TRXUSDT', 'HY
 PRIORITY = {s: i for i, s in enumerate(SYMBOLS)}  # larger market cap first when slots are short
 
 
+# Strategies run by the 4h machinery (stop, breakeven, exit on a closed 4h candle): trend and
+# app/bot/donchian.py. Each has its own slots; both use the trend risk, margin and leverage settings.
+FOUR_HOUR_STRATEGIES = (STRATEGY, "donchian_4h")
+
+
 def is_trend(trade) -> bool:
-    return ((getattr(trade, "signal", None) or {}).get("strategy") == STRATEGY)
+    """True for every 4h-managed trade (trend or Donchian)."""
+    return (getattr(trade, "signal", None) or {}).get("strategy") in FOUR_HOUR_STRATEGIES
+
+
+def strategy_of(trade) -> str | None:
+    return (getattr(trade, "signal", None) or {}).get("strategy")
 
 
 def ema(values, period):

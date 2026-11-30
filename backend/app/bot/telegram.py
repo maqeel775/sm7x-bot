@@ -85,15 +85,21 @@ def _on(trade) -> str:
     return f" on {name}" if name else ""
 
 
+def _label(signal) -> str:
+    return {"trend_supertrend_4h": "SM7X Trend", "donchian_4h": "SM7X Breakout"}.get(signal.get("strategy"), "SM7X")
+
+
 def opened_text(trade) -> str:
     signal = trade.signal or {}
     if signal.get("strategy") == "trend_supertrend_4h":
         profit = f"Trend exit (4h Supertrend) · Breakeven after {_price(signal.get('trend', {}).get('one_r'))}"
+    elif signal.get("strategy") == "donchian_4h":
+        profit = f"Trend exit (4h channel) · Breakeven after {_price(signal.get('trend', {}).get('one_r'))}"
     elif signal.get("floating_tp"):
         profit = f"Trailing profit · Milestone: {_price(trade.take_profit)}"
     else:
         profit = f"Take profit: {_price(trade.take_profit)}"
-    label = "SM7X Trend" if signal.get("strategy") == "trend_supertrend_4h" else "SM7X"
+    label = _label(signal)
     return (
         f"{label} opened {_side(trade.side)} {trade.symbol}{_on(trade)}\n"
         f"Price: {_price(trade.entry_price)}\n"
@@ -127,7 +133,7 @@ def _reason(trade) -> str:
 def closed_text(trade, minutes_held: int) -> str:
     pnl = "unknown" if trade.pnl is None else f"{trade.pnl:+,.2f} USDT"
     return (
-        f"{'SM7X Trend' if (trade.signal or {}).get('strategy') == 'trend_supertrend_4h' else 'SM7X'} closed "
+        f"{_label(trade.signal or {})} closed "
         f"{_side(trade.side)} {trade.symbol}{_on(trade)}\n"
         f"Price: {_price(trade.exit_price)} (entry {_price(trade.entry_price)})\n"
         f"PnL: {pnl}\n"

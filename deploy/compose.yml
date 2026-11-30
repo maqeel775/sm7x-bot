@@ -12,7 +12,9 @@ x-demo-env: &demo_env
   BOT_LEVERAGE: "15"
   BOT_UNIVERSE_SIZE: "300"
   # Main (perp-spot gap) strategy. "false" stops its new entries; open positions are still managed.
-  BOT_MAIN_ENABLED: "true"
+  # Off on all exchanges since 2026-11-30: -5,424 USDT over 647 Demo trades (20-30 Nov) and no
+  # directional edge in its entries (reports/main-edge-check-2026-11-26.md).
+  BOT_MAIN_ENABLED: "false"
   # Exchanges where the main strategy opens no new trades (comma-separated). WEEX paused 2026-11-30:
   # 26-29 Nov it lost -10.9R on thin coins where fees took 97% of the winning trades' gross profit.
   BOT_MAIN_PAUSED_EXCHANGES: "WEEX"
@@ -31,6 +33,11 @@ x-demo-env: &demo_env
   # (reports/trend-exit-research-2026-11-30.md). Breakeven at +1R and the trend-flip exit stay.
   BOT_TREND_HALF_PROFIT_PERCENT: "0"
   BOT_TREND_REST_CLOSE_MINUTES: "0"
+  # Third strategy, shown as "Breakout 4h": Donchian 55/20 + EMA200 on the trend coins, own 4 slots,
+  # trend risk/margin/leverage and exits (app/bot/donchian.py). Backtest Jun 2024-Nov 2026: +175R,
+  # positive every year; with trend about +345R, 58R max drawdown (reports/donchian-2026-11-30.md).
+  BOT_DONCHIAN_ENABLED: "true"
+  BOT_DONCHIAN_MAX_POSITIONS: "4"
   SHOW_UNIFIED_TRADING_BALANCE: "true"
 
 services:

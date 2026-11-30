@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import case, func, select
 
+from app.bot import trend
 from app.models import BotTrade
 
 
@@ -129,7 +130,7 @@ def half_parts(db, user_id, exchange_name, before):
     """(booked P&L, booking time, counted) for every trend half close booked before `before`."""
     trades = db.scalars(select(BotTrade).where(
         *trade_scope(user_id, exchange_name), BotTrade.opened_at < before,
-        BotTrade.signal["strategy"].as_string() == "trend_supertrend_4h")).all()
+        BotTrade.signal["strategy"].as_string().in_(trend.FOUR_HOUR_STRATEGIES))).all()
     parts = []
     for trade in trades:
         state = (trade.signal or {}).get("trend") or {}

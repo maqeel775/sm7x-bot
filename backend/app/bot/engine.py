@@ -29,7 +29,7 @@ from sqlalchemy import func, select
 
 from app import subscriptions
 from app.bot import exit_depth, exit_reasons
-from app.bot import strategy, telegram, risk_exits, trend
+from app.bot import donchian, strategy, telegram, risk_exits, trend
 from app.bot.strategy import Candle, Rules
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
@@ -47,6 +47,34 @@ CLOSE_CHECKS = 6  # cycles to wait for Bybit's closed-PnL record before giving u
 ACTIVE = ("open", "closing")
 # A resting limit entry is tracked too: it holds a slot and its symbol until it fills or expires.
 TRACKED = ("pending",) + ACTIVE
+
+
+class FourHour:
+    """A strategy run by the 4h machinery: its signal module, label and own slot setting."""
+
+    def __init__(self, module, label, enabled, max_positions):
+        self.module, self.label = module, label
+        self.strategy = module.STRATEGY
+        self._enabled, self._max = enabled, max_positions
+
+    @property
+    def enabled(self) -> bool:
+        return getattr(settings, self._enabled)
+
+    @property
+    def max_positions(self) -> int:
+        return getattr(settings, self._max)
+
+
+TREND = FourHour(trend, "Trend", "bot_trend_enabled", "bot_trend_max_positions")
+DONCHIAN = FourHour(donchian, "Breakout", "bot_donchian_enabled", "bot_donchian_max_positions")
+FOUR_HOUR = (TREND, DONCHIAN)  # entries in this order: trend first when both want a coin
+
+
+def four_hour_label(trade) -> str:
+    return next((s.label for s in FOUR_HOUR if s.strategy == trend.strategy_of(trade)), TREND.label)
+
+
 FINISHED_ORDER = ("Filled", "Cancelled", "PartiallyFilledCanceled", "Rejected", "Deactivated")
 
 
@@ -125,10 +153,10 @@ class Engine:
 
     # ---- main loop --------------------------------------------------------------
     def run_forever(self) -> None:
-        log.info("SM7X bot worker started (%s %s, %s-minute candles, checks every %ss; main strategy %s, trend strategy %s)",
+        log.info("SM7X bot worker started (%s %s, %s-minute candles, checks every %ss; main strategy %s, %s)",
                  self.venue_name, self.site(), settings.bot_candle_minutes, settings.bot_poll_seconds,
                  "on" if settings.main_enabled_on(self.venue_name) else "paused: no new entries",
-                 "on" if settings.bot_trend_enabled else "off")
+                 ", ".join(f"{s.label.lower()} {'on' if s.enabled else 'off'}" for s in FOUR_HOUR))
         while True:
             started = time.monotonic()
             try:
@@ -159,7 +187,7 @@ class Engine:
                     for bot in running:
                         if bot.status == "running":
                             self.guard(db, bot, self.open_trades, db, bot, signals)
-            if settings.bot_trend_enabled:
+            if any(s.enabled for s in FOUR_HOUR):
                 self.trend_cycle(db, bots)
             for bot in running:
                 self.guard(db, bot, self.daily_summary, db, bot)
@@ -1112,13 +1140,14 @@ class Engine:
         return (self.now_ms() - GRACE_MS) // trend.CANDLE_MS * trend.CANDLE_MS - trend.CANDLE_MS
 
     def trend_cycle(self, db, bots) -> None:
-        """Once per closed 4h candle: close trend trades whose Supertrend flipped, then open new ones."""
+        """Once per closed 4h candle: close 4h trades whose exit signal is due, then open new ones
+        for each enabled 4h strategy (trend, then Donchian)."""
         candle = self.closed_trend_candle()
         if candle == self.last_trend_candle or self.clock() < self.trend_retry_after:
             return
         open_symbols = set(db.scalars(select(BotTrade.symbol).where(
             BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(ACTIVE),
-            BotTrade.signal["strategy"].as_string() == trend.STRATEGY)).all())
+            BotTrade.signal["strategy"].as_string().in_(trend.FOUR_HOUR_STRATEGIES))).all())
         running = [bot for bot in bots if bot.status == "running"]
         if not running and not open_symbols:
             return
@@ -1134,13 +1163,18 @@ class Engine:
             # e.g. the worker restarted mid-candle: never enter hours after the signal.
             log.info("%s trend entries skipped: candle closed %d min ago", self.venue_name, late_ms // 60_000)
             return
-        for bot in running:
-            if bot.status == "running":
-                self.guard(db, bot, self.open_trend_trades, db, bot, readings)
+        for spec in FOUR_HOUR:
+            if not spec.enabled:
+                continue
+            for bot in running:
+                if bot.status == "running":
+                    self.guard(db, bot, self.open_trend_trades, db, bot, readings.get(spec.strategy, {}), spec)
 
     def scan_trend(self, db, candle: int, open_symbols=frozenset()) -> dict:
+        """Read each coin's closed 4h candles once; returns {strategy: {symbol: reading}} for trend and Donchian."""
         self.refresh_market(db)
         readings, skipped = {}, {}
+        channels = {}
         for symbol in dict.fromkeys(trend.SYMBOLS + tuple(sorted(open_symbols))):
             if symbol not in self.instrument_rules:
                 skipped[symbol] = "not listed"
@@ -1158,35 +1192,49 @@ class Engine:
                 skipped[symbol] = f"needs {trend.MIN_BARS} candles"
                 continue
             readings[symbol] = reading
+            channel = donchian.read(bars)
+            if channel is not None:
+                channels[symbol] = channel
             time.sleep(0.1)
-        entries = sorted((s for s, r in readings.items() if r.entry_side and s in trend.SYMBOLS),
-                         key=lambda s: trend.PRIORITY[s])
-        message = (f"Trend 4h scan: {len(readings)} coins read, {len(entries)} signal(s)"
-                   + (f": {', '.join(f'{s} {readings[s].entry_side}' for s in entries)}." if entries else "."))
-        record(db, None, "trend_scan", message, exchange_name=self.venue_name, strategy=trend.STRATEGY,
-               candle_start=candle, signals=[dict(symbol=s, side=readings[s].entry_side, **readings[s].to_dict())
-                                             for s in entries], skipped=skipped)
-        log.info("%s %s skipped: %s", self.venue_name, message, skipped)
-        return readings
+        found = {trend.STRATEGY: readings, donchian.STRATEGY: channels}
+        for spec in FOUR_HOUR:
+            got = found[spec.strategy]
+            entries = sorted((s for s, r in got.items() if r.entry_side and s in spec.module.SYMBOLS),
+                             key=lambda s: spec.module.PRIORITY[s])
+            message = (f"{spec.label} 4h scan: {len(got)} coins read, {len(entries)} signal(s)"
+                       + (f": {', '.join(f'{s} {got[s].entry_side}' for s in entries)}." if entries else "."))
+            if not spec.enabled:
+                message += " (strategy off: no new entries)"
+            record(db, None, "trend_scan", message, exchange_name=self.venue_name, strategy=spec.strategy,
+                   candle_start=candle, signals=[dict(symbol=s, side=got[s].entry_side, **got[s].to_dict())
+                                                 for s in entries], skipped=skipped)
+            log.info("%s %s skipped: %s", self.venue_name, message, skipped)
+        return found
 
     def trend_exits(self, db, bot: Bot, readings: dict) -> None:
+        """readings: {strategy: {symbol: reading}}; each 4h trade follows its own strategy's exit."""
         trades = [t for t in db.scalars(select(BotTrade).where(
             BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name,
             BotTrade.status == "open")).all() if trend.is_trend(t)]
-        due = [t for t in trades if t.symbol in readings and readings[t.symbol].exit_due(t.side)]
+        due = []
+        for t in trades:
+            reading = (readings.get(trend.strategy_of(t)) or {}).get(t.symbol)
+            if reading is not None and reading.exit_due(t.side):
+                due.append((t, reading))
         if not due:
             return
         _, key, secret = self.keys(db, bot.user_id)
         positions = {(p["symbol"], p["side"]): p for p in self.client.open_positions(key, secret)}
-        for trade in due:
+        for trade, reading in due:
             position = positions.get((trade.symbol, trade.side))
             if position and position["size"] > 0:
-                trade.signal = {**trade.signal, "exit_reading": readings[trade.symbol].to_dict()}
+                trade.signal = {**trade.signal, "exit_reading": reading.to_dict()}
                 self.close_trend(db, bot, key, secret, trade, position, "trend_flip")
 
-    def open_trend_trades(self, db, bot: Bot, readings: dict) -> None:
-        entries = sorted((s for s, r in readings.items() if r.entry_side and s in trend.SYMBOLS),
-                         key=lambda s: trend.PRIORITY[s])
+    def open_trend_trades(self, db, bot: Bot, readings: dict, spec: FourHour = TREND) -> None:
+        """readings: {symbol: reading} of one 4h strategy; it fills only its own slots."""
+        entries = sorted((s for s, r in readings.items() if r.entry_side and s in spec.module.SYMBOLS),
+                         key=lambda s: spec.module.PRIORITY[s])
         if not entries:
             return
         if self.site() == "main site" and not settings.bot_live_trading:
@@ -1194,7 +1242,7 @@ class Engine:
         connection, key, secret = self.keys(db, bot.user_id)
         tracked = db.scalars(select(BotTrade).where(BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name,
                                                     BotTrade.status.in_(TRACKED))).all()
-        slots = settings.bot_trend_max_positions - sum(1 for t in tracked if trend.is_trend(t))
+        slots = spec.max_positions - sum(1 for t in tracked if trend.strategy_of(t) == spec.strategy)
         held = {p["symbol"] for p in self.client.open_positions(key, secret)} | {t.symbol for t in tracked}
         if settings.bot_margin_mode == "cross":
             self.client.ensure_margin_mode(key, secret)
@@ -1204,15 +1252,15 @@ class Engine:
 
         def skip(symbol, reason, message, **details):
             snapshot = dict(symbol=symbol, side=readings[symbol].entry_side, **readings[symbol].to_dict())
-            entry_decision(db, bot.user_id, "signal_skipped", reason, f"Trend {symbol}: {message}", snapshot,
-                           strategy=trend.STRATEGY, exit_policy="trend_breakeven_flip", **details)
+            entry_decision(db, bot.user_id, "signal_skipped", reason, f"{spec.label} {symbol}: {message}", snapshot,
+                           strategy=spec.strategy, exit_policy="trend_breakeven_flip", **details)
 
         for symbol in entries:
             if self.protection_pending(tracked):
                 return
             if slots <= 0:
-                skip(symbol, "slots_full", f"all {settings.bot_trend_max_positions} trend slots are in use.",
-                     slot_limit=settings.bot_trend_max_positions)
+                skip(symbol, "slots_full", f"all {spec.max_positions} {spec.label.lower()} slots are in use.",
+                     slot_limit=spec.max_positions)
                 continue
             if symbol in held:
                 skip(symbol, "symbol_reserved", "a position or pending entry on this coin already exists.")
@@ -1226,7 +1274,7 @@ class Engine:
                 continue
             try:
                 trade = self.open_trend_one(db, bot, connection, key, secret, symbol, readings[symbol],
-                                            min(margin, available), risk_budget, equity, skip)
+                                            min(margin, available), risk_budget, equity, skip, spec=spec)
             except ExchangeError as error:
                 skip(symbol, "exchange_error", error.message, exchange_code=error.code)
                 if error.status == 400 and settings.bot_reject_cooldown_minutes > 0:
@@ -1244,7 +1292,7 @@ class Engine:
             db.commit()
 
     def open_trend_one(self, db, bot, connection, key, secret, symbol, reading, margin, risk_budget, equity,
-                       skip, leverage_limit=None) -> BotTrade | None:
+                       skip, leverage_limit=None, spec: FourHour = TREND) -> BotTrade | None:
         rules = self.instrument_rules.get(symbol)
         side = reading.entry_side
         if rules is None:
@@ -1286,13 +1334,13 @@ class Engine:
             if error.code != 110090 or leverage_limit is not None or not hint or not 1 <= float(hint.group(1)) < leverage:
                 raise
             return self.open_trend_one(db, bot, connection, key, secret, symbol, reading, margin, risk_budget,
-                                       equity, skip, float(hint.group(1)))
+                                       equity, skip, float(hint.group(1)), spec)
         trade = BotTrade(
             user_id=bot.user_id, exchange_name=connection.exchange_name, network=self.site(),
             symbol=symbol, side=side, qty=qty, leverage=leverage, margin=qty * price / leverage,
             entry_price=price, take_profit=0.0, stop_loss=stop_loss, status="open",
             order_id=order_id, order_link_id=link_id, opened_at=self.now(),
-            signal={"strategy": trend.STRATEGY, "symbol": symbol, "side": side, "price": price,
+            signal={"strategy": spec.strategy, "symbol": symbol, "side": side, "price": price,
                     "atr": reading.atr, "reading": reading.to_dict(), "taker_fee_rate": fee_rate,
                     "risk": {"budget_usdt": risk_budget, "estimated_loss_usdt": qty * unit_risk,
                              "slippage_percent": settings.bot_risk_slippage_percent},
@@ -1311,10 +1359,10 @@ class Engine:
         self.capture_entry_fees(db, key, secret, trade)
         db.flush()
         record(db, bot.user_id, "trade_opened",
-               f"Trend: opened {'long' if side == 'Buy' else 'short'} {symbol} at {trade.entry_price:g} "
+               f"{spec.label}: opened {'long' if side == 'Buy' else 'short'} {symbol} at {trade.entry_price:g} "
                f"(stop {stop_loss:g}, breakeven after {trade.signal['trend']['one_r']:g}).",
                trade_id=trade.id, order_id=order_id, qty=trade.qty, leverage=leverage, margin=trade.margin,
-               stop_loss=stop_loss, strategy=trend.STRATEGY, reading=reading.to_dict())
+               stop_loss=stop_loss, strategy=spec.strategy, reading=reading.to_dict())
         return trade
 
     def sync_trend_fill(self, trade, position) -> None:
@@ -1367,7 +1415,7 @@ class Engine:
         if updated is not state:
             trade.signal = {**trade.signal, "trend": updated}
             record(db, bot.user_id, "trend_breakeven_armed",
-                   f"Trend {trade.symbol}: +1R reached; closes if price returns to {updated['breakeven']:g}.",
+                   f"{four_hour_label(trade)} {trade.symbol}: +1R reached; closes if price returns to {updated['breakeven']:g}.",
                    trade_id=trade.id, mark=position.get("mark_price"), breakeven=updated["breakeven"])
         if close:
             self.close_trend(db, bot, key, secret, trade, position, "breakeven_stop")
@@ -1397,9 +1445,9 @@ class Engine:
         where = (f"the order book would close at {book:g}" if book is not None
                  else "the order book could not be read")
         record(db, bot.user_id, "trend_exit_waiting",
-               f"Trend {trade.symbol}: {what} is due on the mark price ({position.get('mark_price'):g}), "
+               f"{four_hour_label(trade)} {trade.symbol}: {what} is due on the mark price ({position.get('mark_price'):g}), "
                f"but {where}. Waiting until the order book is in profit too.",
-               trade_id=trade.id, kind=kind, mark=position.get("mark_price"), book=book, strategy=trend.STRATEGY)
+               trade_id=trade.id, kind=kind, mark=position.get("mark_price"), book=book, strategy=trend.strategy_of(trade))
 
     def close_trend_half(self, db, bot, key, secret, trade, position, book=None) -> None:
         """Book half the position at +BOT_TREND_HALF_PROFIT_PERCENT. The rest keeps its exits."""
@@ -1414,7 +1462,7 @@ class Engine:
         if half <= 0 or half < rules.get("min_qty", 0) or half * mark < rules.get("min_notional", 0):
             trade.signal = {**trade.signal, "trend": {**state, "half_skipped": "below_order_minimum"}}
             record(db, bot.user_id, "trend_half_skipped",
-                   f"Trend {trade.symbol}: +{percent:g}% reached but half the position is below the exchange minimum.",
+                   f"{four_hour_label(trade)} {trade.symbol}: +{percent:g}% reached but half the position is below the exchange minimum.",
                    trade_id=trade.id, qty=half, mark=mark)
             return
         order_id = self.client.close_market(key, secret, trade.symbol, trade.side, bybit.format_step(half, step),
@@ -1423,12 +1471,12 @@ class Engine:
         sign = 1 if trade.side == "Buy" else -1
         booked = sign * (mark - trade.entry_price) * half
         record(db, bot.user_id, "trend_half_closed",
-               f"Trend {trade.symbol}: +{percent:g}% reached, closed half ({half:g}) near {mark:g} "
+               f"{four_hour_label(trade)} {trade.symbol}: +{percent:g}% reached, closed half ({half:g}) near {mark:g} "
                f"(about {booked:+.2f} USDT before fees). The rest follows the trend.",
-               trade_id=trade.id, qty=half, mark=mark, order_id=order_id, strategy=trend.STRATEGY)
+               trade_id=trade.id, qty=half, mark=mark, order_id=order_id, strategy=trend.strategy_of(trade))
         db.commit()
         self.notify(db, bot.user_id,
-                    f"SM7X Trend booked half {trade.symbol} on {self.venue_name}\n"
+                    f"SM7X {four_hour_label(trade)} booked half {trade.symbol} on {self.venue_name}\n"
                     f"+{percent:g}% reached: closed {half:g} near {mark:g} (~{booked:+,.2f} USDT before fees).\n"
                     f"The rest stays open: breakeven after +1R, exit when the 4h trend turns.",
                     trade_id=trade.id)
@@ -1493,8 +1541,8 @@ class Engine:
         if self.venue_name != "Bybit":
             trade.signal = {**trade.signal, "close_order_id": close_id}
         trade.status, trade.exit_reason = "closing", reason
-        record(db, bot.user_id, "trade_closing", f"Trend: closing {trade.symbol} ({reason.replace('_', ' ')}).",
-               trade_id=trade.id, strategy=trend.STRATEGY, mark=position.get("mark_price"))
+        record(db, bot.user_id, "trade_closing", f"{four_hour_label(trade)}: closing {trade.symbol} ({reason.replace('_', ' ')}).",
+               trade_id=trade.id, strategy=trend.strategy_of(trade), mark=position.get("mark_price"))
 
     # ---- managing open trades -----------------------------------------------------
     def end_if_plan_expired(self, db, bot: Bot) -> None:

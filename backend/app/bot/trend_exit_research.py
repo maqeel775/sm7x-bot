@@ -169,6 +169,9 @@ def run(cfg):
             b4, b1 = load(s)
         except FileNotFoundError:
             continue
+        if cfg.get('donchian'):
+            trades += donchian_for(s, b4, b1, cfg)
+            continue
         if len(b4) < 300:
             continue
         trades += trades_for(s, b4, b1, cfg)
@@ -209,6 +212,35 @@ def by_year(tr):
     return out
 
 
+def donchian_for(symbol, b4, b1, cfg):
+    """4h Donchian 55/20 breakout with the EMA200 side (live: app/bot/donchian.py); exits as cfg."""
+    highs, lows, closes = [b[2] for b in b4], [b[3] for b in b4], [b[4] for b in b4]
+    e200, a = trend.ema(closes, 200), trend.atr(highs, lows, closes)
+    n = len(b4)
+    entry, exits = [0] * n, [0] * n  # exits[i] == -side: the 20-bar channel broke against that side
+    for i in range(55, n):
+        hi55, lo55 = max(highs[i - 55:i]), min(lows[i - 55:i])
+        hi20, lo20 = max(highs[i - 20:i]), min(lows[i - 20:i])
+        if e200[i] is not None:
+            entry[i] = 1 if closes[i] > hi55 and closes[i] > e200[i] else -1 if closes[i] < lo55 and closes[i] < e200[i] else 0
+        exits[i] = -1 if closes[i] < lo20 else 1 if closes[i] > hi20 else 0
+    h1_index = {b[0]: k for k, b in enumerate(b1)}
+    closes_at = {b[0] + H4: k for k, b in enumerate(b4)}
+    out, i = [], 55
+    while i < n - 1:
+        side, start = entry[i], b4[i + 1][0]
+        if b4[i][0] < TEST_START or not side or a[i] is None or start not in h1_index:
+            i += 1
+            continue
+        trade, exit_time = manage(side, b4, b1, h1_index[start], i, exits, a[i], dict(cfg, _closes=closes_at))
+        if trade:
+            out.append(dict(trade, symbol=symbol, opened=start))
+        while i < n - 1 and b4[i + 1][0] <= exit_time:
+            i += 1
+        i += 1
+    return out
+
+
 VARIANTS = {
     'A half +1%, rest after 60 min, breakeven at 1R (Demo until 2026-11-30)': dict(half_pct=1, rest_min=60, be_1r=True),
     'B stop + trend flip only': dict(),
@@ -241,6 +273,19 @@ def main():
         a = results[name]['all']
         print(f"{name:72} n={a['n']:4} win={a['win']:3}% avg_win={a['avg_win']:5} avg_loss={a['avg_loss']:5} "
               f"total_r={a['total_r']:6} max_dd_r={a['max_dd_r']:5} years={results[name]['years']}", flush=True)
+    # Follow-up: what replaces the main strategy (rule C exits, 4 slots each unless stated).
+    rule_c = dict(BASE, be_1r=True)
+    trend_trades, breakout = run(rule_c), run(dict(rule_c, donchian=True))
+    portfolios = {'Trend 4h, 4 slots': with_slots(trend_trades, 4),
+                  'Trend 4h, 8 slots': with_slots(trend_trades, 8),
+                  'Donchian 4h 55/20, 4 slots': with_slots(breakout, 4),
+                  'Trend 4h 4 slots + Donchian 4h 4 slots': with_slots(trend_trades, 4) + with_slots(breakout, 4)}
+    for name, trades in portfolios.items():
+        results[name] = dict(all=stats(trades), last_12_months=stats([t for t in trades if t['opened'] >= SPLIT]),
+                             years=by_year(trades))
+        a = results[name]['all']
+        print(f"{name:72} n={a['n']:4} win={a['win']:3}% total_r={a['total_r']:6} max_dd_r={a['max_dd_r']:5} "
+              f"years={results[name]['years']}", flush=True)
     Path('../reports/trend-exit-research.json').write_text(json.dumps(dict(
         generated=datetime.now(timezone.utc).isoformat(timespec='seconds'), test_start='2024-06-01',
         fee=FEE, slippage=SLIP, symbols=list(trend.SYMBOLS), results=results), indent=1))

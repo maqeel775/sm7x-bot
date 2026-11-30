@@ -250,7 +250,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                   <p class="font-bold text-white">{{ trade.symbol }}</p>
                   <div class="mt-2 flex items-center gap-2 text-[11px]">
                     <span class="rounded px-2 py-0.5 font-bold" :class="trade.side === 'Buy' ? 'bg-sm-teal/10 text-sm-teal' : 'bg-red-400/10 text-red-300'">{{ trade.side === 'Buy' ? 'Long' : 'Short' }} · {{ trade.leverage }}×</span>
-                    <span v-if="trade.strategy === 'trend'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/10 text-violet-300">Trend 4h</span>
+                    <span v-if="trade.strategy === 'trend'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-400/10 text-violet-300">Trend 4h</span><span v-if="trade.strategy === 'donchian'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-400/10 text-sky-300">Breakout 4h</span>
                     <span v-if="trade.status === 'closing'" class="text-amber-300">Closing</span>
                   </div>
                   <p class="mt-2 text-[11px] text-sm-muted">{{ dateTime(trade.opened_at) }}</p>
@@ -260,7 +260,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                   <p class="mt-2 text-[11px] text-sm-muted">Qty {{ price(trade.qty) }}</p>
                 </td>
                 <td class="px-4 py-5 text-right whitespace-nowrap">
-                  <p class="font-semibold text-sm-teal">{{ trade.strategy === 'trend' ? 'Trend exit' : trade.floating_tp ? 'Trailing exit' : price(trade.take_profit) }}</p>
+                  <p class="font-semibold text-sm-teal">{{ trade.strategy === 'trend' || trade.strategy === 'donchian' ? 'Trend exit' : trade.floating_tp ? 'Trailing exit' : price(trade.take_profit) }}</p>
                   <p v-if="trade.floating_tp" class="mt-2 text-[11px] text-sm-muted">Milestone {{ price(trade.profit_milestone) }}</p>
                 </td>
                 <td class="px-4 py-5 text-right whitespace-nowrap font-semibold text-red-300">{{ price(trade.stop_loss) }}</td>
@@ -282,7 +282,7 @@ const levelClass = { info: 'text-gray-300', warning: 'text-amber-300', error: 't
                 </td>
                 <td class="px-5 py-5 text-right whitespace-nowrap">
                   <p class="font-bold" :class="unrealised(trade) == null ? 'text-sm-muted' : tone(unrealised(trade))">{{ unrealised(trade) == null ? '—' : signed(unrealised(trade)) }}</p>
-                  <p class="mt-2 text-[11px] text-sm-muted">{{ trade.strategy === 'trend' || !hasTimeLimit ? `Open ${openFor(trade)}` : `${timeLeft(trade)} left` }}</p>
+                  <p class="mt-2 text-[11px] text-sm-muted">{{ trade.strategy === 'trend' || trade.strategy === 'donchian' || !hasTimeLimit ? `Open ${openFor(trade)}` : `${timeLeft(trade)} left` }}</p>
                 </td>
               </tr>
             </tbody>
