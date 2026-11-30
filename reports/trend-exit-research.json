@@ -1,0 +1,337 @@
+{
+ "generated": "2026-11-30T08:22:15+00:00",
+ "test_start": "2024-06-01",
+ "fee": 0.00055,
+ "slippage": 0.0005,
+ "symbols": [
+  "BTCUSDT",
+  "ETHUSDT",
+  "BNBUSDT",
+  "XRPUSDT",
+  "SOLUSDT",
+  "TRXUSDT",
+  "HYPEUSDT",
+  "ZECUSDT",
+  "XMRUSDT",
+  "DOGEUSDT",
+  "LINKUSDT",
+  "ADAUSDT",
+  "XLMUSDT",
+  "BCHUSDT",
+  "NEARUSDT",
+  "LTCUSDT",
+  "CCUSDT",
+  "AVAXUSDT",
+  "UNIUSDT",
+  "GRAMUSDT",
+  "SUIUSDT",
+  "HBARUSDT",
+  "SHIB1000USDT",
+  "QNTUSDT",
+  "TAOUSDT",
+  "MUSDT",
+  "1000PEPEUSDT",
+  "AAVEUSDT",
+  "ONDOUSDT",
+  "ENAUSDT"
+ ],
+ "results": {
+  "A half +1%, rest after 60 min, breakeven at 1R (Demo until 2026-11-30)": {
+   "all": {
+    "n": 1562,
+    "win": 81,
+    "avg_win": 0.2,
+    "avg_loss": -1.01,
+    "exp_r": -0.026,
+    "total_r": -41.3,
+    "max_dd_r": 44.4,
+    "full_stops": 270
+   },
+   "last_12_months": {
+    "n": 660,
+    "win": 79,
+    "avg_win": 0.22,
+    "avg_loss": -1.03,
+    "exp_r": -0.037,
+    "total_r": -24.4,
+    "max_dd_r": 33.2,
+    "full_stops": 129
+   },
+   "years": {
+    "2024": -6.4,
+    "2025": -6.8,
+    "2026": -25.8
+   }
+  },
+  "B stop + trend flip only": {
+   "all": {
+    "n": 532,
+    "win": 30,
+    "avg_win": 2.33,
+    "avg_loss": -0.89,
+    "exp_r": 0.085,
+    "total_r": 45.2,
+    "max_dd_r": 33.2,
+    "full_stops": 271
+   },
+   "last_12_months": {
+    "n": 229,
+    "win": 26,
+    "avg_win": 2.67,
+    "avg_loss": -0.88,
+    "exp_r": 0.031,
+    "total_r": 7.0,
+    "max_dd_r": 33.2,
+    "full_stops": 119
+   },
+   "years": {
+    "2024": -14.9,
+    "2025": 42.1,
+    "2026": 20.3
+   }
+  },
+  "C breakeven at 1R + trend flip (Demo from 2026-11-30)": {
+   "all": {
+    "n": 617,
+    "win": 39,
+    "avg_win": 1.91,
+    "avg_loss": -0.77,
+    "exp_r": 0.276,
+    "total_r": 170.0,
+    "max_dd_r": 29.3,
+    "full_stops": 263
+   },
+   "last_12_months": {
+    "n": 267,
+    "win": 39,
+    "avg_win": 1.52,
+    "avg_loss": -0.81,
+    "exp_r": 0.088,
+    "total_r": 23.5,
+    "max_dd_r": 29.3,
+    "full_stops": 119
+   },
+   "years": {
+    "2024": 84.5,
+    "2025": 62.5,
+    "2026": 24.2
+   }
+  },
+  "F as A, stop 1.5 ATR": {
+   "all": {
+    "n": 1597,
+    "win": 77,
+    "avg_win": 0.27,
+    "avg_loss": -1.03,
+    "exp_r": -0.037,
+    "total_r": -58.3,
+    "max_dd_r": 69.3,
+    "full_stops": 345
+   },
+   "last_12_months": {
+    "n": 682,
+    "win": 73,
+    "avg_win": 0.29,
+    "avg_loss": -1.06,
+    "exp_r": -0.065,
+    "total_r": -44.3,
+    "max_dd_r": 55.8,
+    "full_stops": 173
+   },
+   "years": {
+    "2024": -3.9,
+    "2025": -9.4,
+    "2026": -46.6
+   }
+  },
+  "G as A, stop 1 ATR": {
+   "all": {
+    "n": 1625,
+    "win": 69,
+    "avg_win": 0.38,
+    "avg_loss": -1.06,
+    "exp_r": -0.066,
+    "total_r": -108.0,
+    "max_dd_r": 110.6,
+    "full_stops": 464
+   },
+   "last_12_months": {
+    "n": 696,
+    "win": 67,
+    "avg_win": 0.4,
+    "avg_loss": -1.08,
+    "exp_r": -0.088,
+    "total_r": -61.0,
+    "max_dd_r": 71.4,
+    "full_stops": 217
+   },
+   "years": {
+    "2024": -21.4,
+    "2025": -27.4,
+    "2026": -63.0
+   }
+  },
+  "I half +2%, breakeven on half, rest to flip": {
+   "all": {
+    "n": 936,
+    "win": 72,
+    "avg_win": 0.48,
+    "avg_loss": -1.02,
+    "exp_r": 0.066,
+    "total_r": 61.8,
+    "max_dd_r": 23.3,
+    "full_stops": 248
+   },
+   "last_12_months": {
+    "n": 366,
+    "win": 69,
+    "avg_win": 0.49,
+    "avg_loss": -1.03,
+    "exp_r": 0.015,
+    "total_r": 5.7,
+    "max_dd_r": 23.3,
+    "full_stops": 109
+   },
+   "years": {
+    "2024": 35.5,
+    "2025": 23.6,
+    "2026": 3.3
+   }
+  },
+  "J as A, close if no +1% within 12 h": {
+   "all": {
+    "n": 1617,
+    "win": 68,
+    "avg_win": 0.19,
+    "avg_loss": -0.5,
+    "exp_r": -0.035,
+    "total_r": -56.7,
+    "max_dd_r": 58.0,
+    "full_stops": 97
+   },
+   "last_12_months": {
+    "n": 692,
+    "win": 63,
+    "avg_win": 0.2,
+    "avg_loss": -0.49,
+    "exp_r": -0.054,
+    "total_r": -37.7,
+    "max_dd_r": 43.1,
+    "full_stops": 47
+   },
+   "years": {
+    "2024": -12.2,
+    "2025": -4.3,
+    "2026": -39.7
+   }
+  },
+  "L half at 1R, breakeven on half, rest to flip": {
+   "all": {
+    "n": 617,
+    "win": 54,
+    "avg_win": 1.17,
+    "avg_loss": -1.02,
+    "exp_r": 0.157,
+    "total_r": 96.6,
+    "max_dd_r": 24.9,
+    "full_stops": 263
+   },
+   "last_12_months": {
+    "n": 267,
+    "win": 51,
+    "avg_win": 1.05,
+    "avg_loss": -1.02,
+    "exp_r": 0.035,
+    "total_r": 9.4,
+    "max_dd_r": 24.9,
+    "full_stops": 119
+   },
+   "years": {
+    "2024": 41.8,
+    "2025": 53.1,
+    "2026": 8.0
+   }
+  },
+  "M as C + trail 3 ATR after 1R": {
+   "all": {
+    "n": 764,
+    "win": 45,
+    "avg_win": 1.27,
+    "avg_loss": -0.86,
+    "exp_r": 0.086,
+    "total_r": 65.9,
+    "max_dd_r": 26.6,
+    "full_stops": 331
+   },
+   "last_12_months": {
+    "n": 316,
+    "win": 43,
+    "avg_win": 1.11,
+    "avg_loss": -0.88,
+    "exp_r": -0.021,
+    "total_r": -6.7,
+    "max_dd_r": 26.6,
+    "full_stops": 142
+   },
+   "years": {
+    "2024": 15.0,
+    "2025": 57.7,
+    "2026": -3.2
+   }
+  },
+  "N as C + trail 2 ATR after 1R": {
+   "all": {
+    "n": 852,
+    "win": 51,
+    "avg_win": 1.04,
+    "avg_loss": -0.99,
+    "exp_r": 0.058,
+    "total_r": 49.1,
+    "max_dd_r": 33.9,
+    "full_stops": 372
+   },
+   "last_12_months": {
+    "n": 348,
+    "win": 51,
+    "avg_win": 0.9,
+    "avg_loss": -0.99,
+    "exp_r": -0.032,
+    "total_r": -11.0,
+    "max_dd_r": 33.9,
+    "full_stops": 152
+   },
+   "years": {
+    "2024": 9.7,
+    "2025": 57.2,
+    "2026": -14.5
+   }
+  },
+  "Q half +3%, breakeven on half, rest to flip": {
+   "all": {
+    "n": 778,
+    "win": 63,
+    "avg_win": 0.76,
+    "avg_loss": -1.01,
+    "exp_r": 0.099,
+    "total_r": 76.7,
+    "max_dd_r": 32.4,
+    "full_stops": 273
+   },
+   "last_12_months": {
+    "n": 310,
+    "win": 56,
+    "avg_win": 0.77,
+    "avg_loss": -0.99,
+    "exp_r": 0.001,
+    "total_r": 0.4,
+    "max_dd_r": 32.4,
+    "full_stops": 121
+   },
+   "years": {
+    "2024": 42.3,
+    "2025": 40.1,
+    "2026": -4.6
+   }
+  }
+ }
+}

@@ -26,8 +26,11 @@ x-demo-env: &demo_env
   BOT_TREND_RISK_PERCENT: "0.25"
   BOT_TREND_MARGIN_PERCENT: "5"
   BOT_TREND_LEVERAGE: "15"
-  BOT_TREND_HALF_PROFIT_PERCENT: "1"
-  BOT_TREND_REST_CLOSE_MINUTES: "60"
+  # Early half (+1%) and rest close (60 min) turned off 2026-11-30: they cut winners to ~0.2R while a
+  # stop costs 1R. Backtest Jun 2024-Nov 2026: -41R with them, +170R without
+  # (reports/trend-exit-research-2026-11-30.md). Breakeven at +1R and the trend-flip exit stay.
+  BOT_TREND_HALF_PROFIT_PERCENT: "0"
+  BOT_TREND_REST_CLOSE_MINUTES: "0"
   SHOW_UNIFIED_TRADING_BALANCE: "true"
 
 services:
