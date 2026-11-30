@@ -24,8 +24,11 @@ x-demo-env: &demo_env
   BOT_STOP_COOLDOWN_MINUTES: "120"
   # Second strategy: 4h Supertrend + EMA200 on 60 coins (trend.SYMBOLS), own 4 slots (app/bot/trend.py).
   BOT_TREND_ENABLED: "true"
-  BOT_TREND_MAX_POSITIONS: "4"
-  BOT_TREND_RISK_PERCENT: "0.25"
+  # 12 + 12 slots with 0.12% risk per trade (2026-11-30, client wants more trades a day): backtest
+  # 60 coins about 3.9 new trades a day per exchange, +0.22R a trade, 127R max drawdown (about 15% of
+  # equity at 0.12%). 24 positions need about 4.7% of equity as margin. The risk setting covers Breakout too.
+  BOT_TREND_MAX_POSITIONS: "12"
+  BOT_TREND_RISK_PERCENT: "0.12"
   BOT_TREND_MARGIN_PERCENT: "5"
   BOT_TREND_LEVERAGE: "15"
   # Early half (+1%) and rest close (60 min) turned off 2026-11-30: they cut winners to ~0.2R while a
@@ -37,7 +40,7 @@ x-demo-env: &demo_env
   # trend risk/margin/leverage and exits (app/bot/donchian.py). Backtest Jun 2024-Nov 2026: +175R,
   # positive every year; with trend about +345R, 58R max drawdown (reports/donchian-2026-11-30.md).
   BOT_DONCHIAN_ENABLED: "true"
-  BOT_DONCHIAN_MAX_POSITIONS: "4"
+  BOT_DONCHIAN_MAX_POSITIONS: "12"
   SHOW_UNIFIED_TRADING_BALANCE: "true"
 
 services:
