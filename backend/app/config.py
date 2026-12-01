@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # trend risk, margin and leverage settings and the trend exits (stop, breakeven at +1R).
     bot_donchian_enabled: bool = False
     bot_donchian_max_positions: int = Field(default=4, ge=0)
+    # Close the whole trend/breakout position (or what is left of it) once price is this % in favour
+    # from the fill, confirmed on the order book (0 = off).
+    bot_trend_take_profit_percent: float = Field(default=0.0, ge=0)
     # Close half a trend position once price moves this % in favour (0 = off). Breakeven for the
     # rest still waits for +1R unless BOT_TREND_BREAKEVEN_ON_HALF is true.
     bot_trend_half_profit_percent: float = Field(default=0.0, ge=0)

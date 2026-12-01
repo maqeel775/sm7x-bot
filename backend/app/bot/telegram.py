@@ -115,12 +115,13 @@ REASONS = {
     "trend_flip": "automatic exit",
     "breakeven_stop": "protected exit",
     "rest_profit": "profit taken",
+    "profit_target": "profit taken",
     "closed_on_bybit": "closed on the exchange",
 }
 
 
 def _reason(trade) -> str:
-    if trade.exit_reason == "rest_profit" and trade.pnl is not None and trade.pnl < 0:
+    if trade.exit_reason in ("rest_profit", "profit_target") and trade.pnl is not None and trade.pnl < 0:
         return "closed"
     if trade.exit_reason == "closed_on_bybit" and getattr(trade, "exchange_name", None):
         return f"closed on {trade.exchange_name}"

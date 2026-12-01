@@ -1476,6 +1476,13 @@ class Engine:
             self.close_trend(db, bot, key, secret, trade, position, "stopped")
             return
         state = trade.signal["trend"]
+        target = settings.bot_trend_take_profit_percent
+        if trend.profit_target_due(state, trade.side, trade.entry_price, position.get("mark_price"), target):
+            book = self.trend_close_price(trade)
+            if book is not None and trend.profit_target_due(state, trade.side, trade.entry_price, book, target):
+                self.close_trend(db, bot, key, secret, trade, position, "profit_target")
+                return
+            self.note_book_behind(db, bot, trade, position, book, "target")
         percent = settings.bot_trend_half_profit_percent
         if trend.half_profit_due(state, trade.side, position.get("mark_price"), percent):
             book = self.trend_close_price(trade)
@@ -1540,7 +1547,7 @@ class Engine:
         if state.get(flag):
             return
         trade.signal = {**trade.signal, "trend": {**state, flag: True}}
-        what = "half profit" if kind == "half" else "closing the rest in profit"
+        what = {"half": "half profit", "rest": "closing the rest in profit", "target": "the profit target"}[kind]
         where = (f"the order book would close at {book:g}" if book is not None
                  else "the order book could not be read")
         record(db, bot.user_id, "trend_exit_waiting",

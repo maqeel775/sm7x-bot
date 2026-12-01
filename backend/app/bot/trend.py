@@ -178,6 +178,14 @@ def half_profit_due(state: dict, side: str, mark: float, percent: float) -> bool
     return sign * (mark - state["fill"] * (1 + sign * percent / 100)) >= 0
 
 
+def profit_target_due(state: dict, side: str, entry: float, price: float, percent: float) -> bool:
+    """True when price is at least +percent from the fill (the whole remaining position closes)."""
+    if percent <= 0 or not price or price <= 0:
+        return False
+    sign = 1 if side == "Buy" else -1
+    return sign * (price - (state.get("fill") or entry) * (1 + sign * percent / 100)) >= 0
+
+
 def rest_net_profit(side: str, entry: float, mark: float, size: float, qty: float, fee_rate: float,
                     entry_fee_total: float | None = None) -> float:
     """Net result of closing the remaining `size` at `mark`: its share of the entry fee, the exit

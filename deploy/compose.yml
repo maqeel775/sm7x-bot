@@ -37,7 +37,12 @@ x-demo-env: &demo_env
   # about 6.6 trades a day, 77% wins, +0.03R a trade, +163R, 105R max drawdown, every year positive
   # (2024 +81R, 2025 +83R, 2026 +16R). No booking was +767R; +2% half was +271R.
   # The old rest close after 60 minutes stays off.
-  BOT_TREND_HALF_PROFIT_PERCENT: "1.6"
+  # 1 Dec evening, owner's choice: close the whole position at +2% from the fill (order-book checked)
+  # instead of half at +1.6%. HYPE gave back 12.6 of +33 on the rest. Backtest, 60 coins, 4 + 4,
+  # 0.05% slippage: +91R, last 12 months +6.8R, every year positive, about 6.8 trades a day, 79R max
+  # drawdown (live rule before: +22.9R, last 12 months -1.3R). At 0.1% slippage both lose.
+  BOT_TREND_TAKE_PROFIT_PERCENT: "2.0"
+  BOT_TREND_HALF_PROFIT_PERCENT: "0"
   BOT_TREND_BREAKEVEN_ON_HALF: "true"
   # 1 Dec: BTW rests closed 0.5-0.8% under entry (market close past the mark). The owner wants the
   # protected rest to end in profit: it now closes at +0.5% from the fill, checked on the order book.

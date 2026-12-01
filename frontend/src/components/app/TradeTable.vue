@@ -6,10 +6,10 @@ const time = (v) => v ? new Date(v).toLocaleTimeString('en-GB', { timeZone: 'UTC
 const pnlTone = (v) => v == null ? 'text-sm-muted' : v > 0 ? 'text-sm-teal' : v < 0 ? 'text-red-300' : 'text-white'
 const signed = (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}`
 const settlementLabels = { fills: 'Matching exchange fills', fees: 'Verifying fees', funding: 'Verifying funding', exchange: 'Retrying exchange', connection: 'Checking connection' }
-const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Protected exit', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_exchange: 'Closed on exchange', closed_on_bybit: 'Closed on Bybit', trend_flip: 'Auto exit', breakeven_stop: 'Protected exit', half_profit: 'Partial profit', rest_profit: 'Profit taken' }
+const reasons = { take_profit: 'Take profit', stop_loss: 'Stop loss', trailing_stop: 'Protected exit', time_limit: 'Time limit', stopped: 'Bot stopped', closed_on_exchange: 'Closed on exchange', closed_on_bybit: 'Closed on Bybit', trend_flip: 'Auto exit', breakeven_stop: 'Protected exit', half_profit: 'Partial profit', rest_profit: 'Profit taken', profit_target: 'Profit taken' }
 // Client-facing labels stay neutral: they never name the strategy or how it decides.
 // A partial or final exit is only called profit when its result is one.
-const lossReasons = { half_profit: 'Partial close at a loss', rest_profit: 'Closed at a loss' }
+const lossReasons = { half_profit: 'Partial close at a loss', rest_profit: 'Closed at a loss', profit_target: 'Closed at a loss' }
 const reason = (t) => (t.pnl < 0 && lossReasons[t.exit_reason]) || reasons[t.exit_reason] || 'Closed'
 </script>
 

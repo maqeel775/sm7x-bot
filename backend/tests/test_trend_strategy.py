@@ -355,6 +355,72 @@ class HalfProfitTests(unittest.TestCase):
         self.client.close_market.assert_not_called()
 
 
+class ProfitTargetTests(unittest.TestCase):
+    """BOT_TREND_TAKE_PROFIT_PERCENT (1 Dec, owner's choice): close the whole position at +2% from
+    the fill instead of booking half at +1.6%, confirmed on the order book like the other profit exits."""
+
+    def setUp(self):
+        self.client = Mock()
+        self.client.close_market.return_value = 'close-1'
+        self.engine = Engine(client=self.client, tg=Mock(), clock=lambda: NOW.timestamp(), venue_name='BingX')
+        self.engine.instrument_rules = RULES
+        self.bot = SimpleNamespace(user_id=1, status='running', close_positions=False)
+        self.patches = [patch.object(settings, 'bot_trend_take_profit_percent', 2.0),
+                        patch.object(settings, 'bot_trend_half_profit_percent', 0.)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def manage(self, trade, mark, bid, ask=None, size=5.):
+        self.client.entry_quote.return_value = dict(bid=bid, ask=bid if ask is None else ask)
+        position = dict(symbol='BTCUSDT', side=trade.side, size=size, entry_price=100., mark_price=mark)
+        with patch('app.bot.engine.record', autospec=True) as record:
+            self.engine.manage_trend(Mock(), self.bot, 'k', 's', trade, position)
+        return record
+
+    def test_long_closes_everything_at_two_percent(self):
+        trade = trend_trade()
+        self.manage(trade, 101.9, 101.9)
+        self.client.close_market.assert_not_called()
+        self.manage(trade, 102., 102.)
+        self.assertEqual(self.client.close_market.call_args.args[2:5], ('BTCUSDT', 'Buy', '5.000'))
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'profit_target'))
+        self.assertFalse(trade.signal['trend'].get('half_done'))
+
+    def test_short_uses_the_ask(self):
+        trade = trend_trade(side='Sell')
+        self.manage(trade, 97.9, 97.9, ask=98.05)   # mark past -2%, ask not yet
+        self.client.close_market.assert_not_called()
+        self.manage(trade, 97.9, 97.9, ask=98.0)
+        self.assertEqual((trade.status, trade.exit_reason), ('closing', 'profit_target'))
+
+    def test_waits_for_the_book_and_says_so_once(self):
+        trade = trend_trade()
+        record = self.manage(trade, 102.5, 101.8)
+        self.client.close_market.assert_not_called()
+        self.assertEqual(record.call_args.args[2], 'trend_exit_waiting')
+        self.assertTrue(trade.signal['trend']['target_waiting_for_book'])
+        self.manage(trade, 102.5, 102.1)
+        self.assertEqual(trade.exit_reason, 'profit_target')
+
+    def test_a_rest_left_from_a_half_also_closes_at_the_target(self):
+        trade = trend_trade(half_done=True, half_qty=2.5, armed=True, armed_by='half', lock_percent=0.5,
+                            breakeven=100.5)
+        self.manage(trade, 102.2, 102.2, size=2.5)
+        self.assertEqual(self.client.close_market.call_args.args[4], '2.500')
+        self.assertEqual(trade.exit_reason, 'profit_target')
+
+    def test_off_when_zero(self):
+        with patch.object(settings, 'bot_trend_take_profit_percent', 0.):
+            trade = trend_trade()
+            self.manage(trade, 110., 110.)
+            self.client.close_market.assert_not_called()
+            self.assertFalse(trend.profit_target_due({'fill': 100.}, 'Buy', 100., 110., 0))
+
+
 class BookPriceGateTests(unittest.TestCase):
     """A demo book can sit away from the mark price: WEEX demo CCUSDT traded at 0.0723 while its
     mark fell to 0.0701, so a +1% half close on the mark filled at a loss. Profit exits now wait
