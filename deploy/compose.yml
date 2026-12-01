@@ -42,6 +42,10 @@ x-demo-env: &demo_env
   # 0.05% slippage: +91R, last 12 months +6.8R, every year positive, about 6.8 trades a day, 79R max
   # drawdown (live rule before: +22.9R, last 12 months -1.3R). At 0.1% slippage both lose.
   BOT_TREND_TAKE_PROFIT_PERCENT: "2.0"
+  # 1 Dec evening, owner's choice: stop at 3 ATR instead of 2 (size shrinks, so each stop still costs
+  # the risk %). Backtest with the +2% close, 60 coins, 4 + 4: +114R vs +91R, last 12 months +31.5R
+  # vs +6.8R, stops 729 vs 1373, drawdown 39R vs 79R; at 0.1% slippage +47R vs -26R, every year positive.
+  BOT_TREND_STOP_ATR: "3.0"
   BOT_TREND_HALF_PROFIT_PERCENT: "0"
   BOT_TREND_BREAKEVEN_ON_HALF: "true"
   # 1 Dec: BTW rests closed 0.5-0.8% under entry (market close past the mark). The owner wants the

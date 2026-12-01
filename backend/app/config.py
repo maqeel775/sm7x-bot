@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # trend risk, margin and leverage settings and the trend exits (stop, breakeven at +1R).
     bot_donchian_enabled: bool = False
     bot_donchian_max_positions: int = Field(default=4, ge=0)
+    # Stop distance for trend/breakout entries, in 4h ATRs. Position size follows it, so the USDT
+    # loss at the stop stays BOT_TREND_RISK_PERCENT of equity.
+    bot_trend_stop_atr: float = Field(default=2.0, gt=0)
     # Close the whole trend/breakout position (or what is left of it) once price is this % in favour
     # from the fill, confirmed on the order book (0 = off).
     bot_trend_take_profit_percent: float = Field(default=0.0, ge=0)

@@ -355,6 +355,16 @@ class HalfProfitTests(unittest.TestCase):
         self.client.close_market.assert_not_called()
 
 
+class StopDistanceTests(unittest.TestCase):
+    def test_stop_and_one_r_follow_the_atr_setting(self):
+        with patch.object(settings, 'bot_trend_stop_atr', 3.0):
+            long, short = trend.plan('Buy', 100., 2., .00055), trend.plan('Sell', 100., 2., .00055)
+        self.assertEqual((long['stop'], long['one_r'], long['unit_r']), (94., 106., 6.))
+        self.assertEqual((short['stop'], short['one_r']), (106., 94.))
+        with patch.object(settings, 'bot_trend_stop_atr', 2.0):
+            self.assertEqual(trend.plan('Buy', 100., 2., .00055)['stop'], 96.)
+
+
 class ProfitTargetTests(unittest.TestCase):
     """BOT_TREND_TAKE_PROFIT_PERCENT (1 Dec, owner's choice): close the whole position at +2% from
     the fill instead of booking half at +1.6%, confirmed on the order book like the other profit exits."""

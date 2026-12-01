@@ -1387,7 +1387,7 @@ class Engine:
         planned = trend.plan(side, price, reading.atr, fee_rate)
         stop_loss = bybit.away_from(price, planned["stop"], rules["tick"])
         if stop_loss <= 0:
-            skip(symbol, "invalid_exit_price", "the 2 ATR stop is not a valid price.", stop_loss=stop_loss)
+            skip(symbol, "invalid_exit_price", "the ATR stop is not a valid price.", stop_loss=stop_loss)
             return None
         unit_risk = strategy.stop_loss_cost(price, stop_loss, fee_rate, settings.bot_risk_slippage_percent)
         max_notional = margin / (1 / leverage + fee_rate)

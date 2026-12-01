@@ -27,7 +27,7 @@ MIN_BARS = 260
 ST_PERIOD, ST_MULT = 10, 3.0
 EMA_PERIOD = 200
 ATR_PERIOD = 14
-STOP_ATR = 2.0
+STOP_ATR = 2.0  # default; live uses BOT_TREND_STOP_ATR
 ENTRY_WINDOW_MS = 30 * 60_000  # only enter within 30 minutes of the 4h close
 BREAKEVEN_BUFFER = 0.0005  # added to the round-trip taker fee when placing the breakeven level
 
@@ -156,8 +156,9 @@ def read(candles) -> Reading | None:
 
 def plan(side: str, entry: float, atr_value: float, fee_rate: float) -> dict:
     """Stop, +1R trigger and breakeven level for an entry price."""
+    from app.config import settings
     sign = 1 if side == "Buy" else -1
-    risk = STOP_ATR * atr_value
+    risk = (settings.bot_trend_stop_atr or STOP_ATR) * atr_value
     return dict(stop=entry - sign * risk, unit_r=risk, one_r=entry + sign * risk,
                 breakeven=entry * (1 + sign * (2 * fee_rate + BREAKEVEN_BUFFER)))
 

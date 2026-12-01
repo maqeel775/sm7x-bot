@@ -4,7 +4,7 @@ Runs through the same 4h machinery as the trend strategy (app/bot/trend.py) and 
 - Entry: a closed 4h candle closes above the highest high of the previous 55 candles while it is
   above EMA200 (long), or below the lowest low of the previous 55 while below EMA200 (short).
   Market order right after the close.
-- Stop: 2 x ATR14 (4h) from entry, held on the exchange. Breakeven after +1R, as for trend.
+- Stop: BOT_TREND_STOP_ATR x ATR14 (4h) from entry (3 since 1 Dec 2026), held on the exchange. Breakeven after +1R, as for trend.
 - Exit: a closed 4h candle closes below the lowest low of the previous 20 candles (long) or above
   the highest high of the previous 20 (short).
 
