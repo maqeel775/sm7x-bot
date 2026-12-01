@@ -39,6 +39,9 @@ x-demo-env: &demo_env
   # The old rest close after 60 minutes stays off.
   BOT_TREND_HALF_PROFIT_PERCENT: "1.6"
   BOT_TREND_BREAKEVEN_ON_HALF: "true"
+  # 1 Dec: BTW rests closed 0.5-0.8% under entry (market close past the mark). The owner wants the
+  # protected rest to end in profit: it now closes at +0.5% from the fill, checked on the order book.
+  BOT_TREND_HALF_LOCK_PERCENT: "0.5"
   BOT_TREND_REST_CLOSE_MINUTES: "0"
   # Third strategy, shown as "Breakout 4h": Donchian 55/20 + EMA200 on the trend coins, own 4 slots,
   # trend risk/margin/leverage and exits (app/bot/donchian.py). Backtest Jun 2024-Nov 2026: +175R,

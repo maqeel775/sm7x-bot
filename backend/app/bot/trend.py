@@ -162,6 +162,14 @@ def plan(side: str, entry: float, atr_value: float, fee_rate: float) -> dict:
                 breakeven=entry * (1 + sign * (2 * fee_rate + BREAKEVEN_BUFFER)))
 
 
+def locked_breakeven(state: dict, side: str, entry: float, percent: float) -> float:
+    """The rest's protected level after a half close: `percent` in profit from the fill, never
+    below the entry-plus-fees breakeven."""
+    sign = 1 if side == "Buy" else -1
+    level = (state.get("fill") or entry) * (1 + sign * percent / 100)
+    return level if sign * (level - state["breakeven"]) > 0 else state["breakeven"]
+
+
 def half_profit_due(state: dict, side: str, mark: float, percent: float) -> bool:
     """True once, when price first reaches +percent from the fill and half is not booked yet."""
     if percent <= 0 or state.get("half_done") or not mark or mark <= 0:

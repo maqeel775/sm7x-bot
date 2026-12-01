@@ -305,6 +305,38 @@ class HalfProfitTests(unittest.TestCase):
             self.assertEqual(self.client.close_market.call_args.args[4], '2.500')
             self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
 
+    def test_half_lock_keeps_the_rest_in_profit(self):
+        """BOT_TREND_HALF_LOCK_PERCENT: the rest closes at +0.5% from the fill, not at entry plus fees."""
+        with patch.object(settings, 'bot_trend_half_profit_percent', 1.6), \
+                patch.object(settings, 'bot_trend_breakeven_on_half', True), \
+                patch.object(settings, 'bot_trend_half_lock_percent', 0.5):
+            trade = trend_trade()
+            self.manage(trade, 101.7)                     # long +1.7%: half booked
+            state = trade.signal['trend']
+            self.assertAlmostEqual(state['breakeven'], 100.5)
+            self.assertEqual(state['lock_percent'], 0.5)
+            self.client.close_market.reset_mock()
+            self.manage(trade, 100.6, size=2.5)           # still above +0.5%: keeps running
+            self.client.close_market.assert_not_called()
+            self.manage(trade, 100.49, size=2.5)          # back to +0.5%: the rest closes in profit
+            self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
+
+    def test_book_below_the_level_closes_before_the_mark_gets_there(self):
+        """BTWUSDT 1 Dec: the mark sat at the level while the bid was 0.5-0.8% lower."""
+        with patch.object(settings, 'bot_trend_breakeven_on_half', True), \
+                patch.object(settings, 'bot_trend_half_lock_percent', 0.5):
+            trade = trend_trade(half_done=True, half_qty=2.5, armed=True, armed_by='half')
+            self.manage(trade, 101.0, size=2.5, book=101.0)   # moves the old rest to +0.5%
+            self.assertAlmostEqual(trade.signal['trend']['breakeven'], 100.5)
+            self.client.close_market.assert_not_called()
+            self.manage(trade, 100.8, size=2.5, book=100.45)  # mark above, bid already below
+            self.assertEqual((trade.status, trade.exit_reason), ('closing', 'breakeven_stop'))
+
+    def test_short_lock_sits_below_entry(self):
+        state = trend.plan('Sell', 100., 2., .00055)
+        self.assertAlmostEqual(trend.locked_breakeven({**state, 'fill': 100.}, 'Sell', 100., 0.5), 99.5)
+        self.assertAlmostEqual(trend.locked_breakeven({**state, 'fill': 100.}, 'Sell', 100., 0.), state['breakeven'])
+
     def test_without_the_setting_breakeven_still_waits_for_one_r(self):
         with patch.object(settings, 'bot_trend_half_profit_percent', 1.6), \
                 patch.object(settings, 'bot_trend_breakeven_on_half', False):

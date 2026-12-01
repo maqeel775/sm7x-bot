@@ -1489,6 +1489,7 @@ class Engine:
                 self.close_trend(db, bot, key, secret, trade, position, "rest_profit")
                 return
             self.note_book_behind(db, bot, trade, position, book, "rest")
+        self.lock_half_rest(db, bot, trade)
         state = trade.signal["trend"]
         updated, close = trend.breakeven_step(state, trade.side, position.get("mark_price"))
         if updated is not state:
@@ -1496,8 +1497,27 @@ class Engine:
             record(db, bot.user_id, "trend_breakeven_armed",
                    f"{four_hour_label(trade)} {trade.symbol}: +1R reached; closes if price returns to {updated['breakeven']:g}.",
                    trade_id=trade.id, mark=position.get("mark_price"), breakeven=updated["breakeven"])
+        if not close and updated.get("armed"):
+            # A market close fills at the order book, which can sit past the mark when price drops fast
+            # (BTWUSDT 1 Dec: mark hit the level, the bid was 0.5-0.8% lower). Watch the book too.
+            book = self.trend_close_price(trade)
+            if book is not None:
+                _, close = trend.breakeven_step(updated, trade.side, book)
         if close:
             self.close_trend(db, bot, key, secret, trade, position, "breakeven_stop")
+
+    def lock_half_rest(self, db, bot, trade) -> None:
+        """Move an already-protected rest to BOT_TREND_HALF_LOCK_PERCENT in profit (trades whose half
+        was booked before the setting, or before it changed)."""
+        state = trade.signal["trend"]
+        lock = settings.bot_trend_half_lock_percent
+        if lock <= 0 or state.get("armed_by") != "half" or state.get("lock_percent") == lock:
+            return
+        level = trend.locked_breakeven(state, trade.side, trade.entry_price, lock)
+        trade.signal = {**trade.signal, "trend": {**state, "breakeven": level, "lock_percent": lock}}
+        record(db, bot.user_id, "trend_breakeven_armed",
+               f"{four_hour_label(trade)} {trade.symbol}: rest locked at +{lock:g}%; it closes if price returns to {level:g}.",
+               trade_id=trade.id, breakeven=level, reason="half_lock")
 
     def trend_close_price(self, trade) -> float | None:
         """The order-book price a market close would get now: the bid for a long, the ask for a short.
@@ -1547,6 +1567,10 @@ class Engine:
         order_id = self.client.close_market(key, secret, trade.symbol, trade.side, bybit.format_step(half, step),
                                             f"sm7x-h-{secrets.token_hex(8)}")
         protect = settings.bot_trend_breakeven_on_half
+        lock = settings.bot_trend_half_lock_percent
+        if protect and lock > 0:
+            state = {**state, "breakeven": trend.locked_breakeven(state, trade.side, trade.entry_price, lock),
+                     "lock_percent": lock}
         trade.signal = {**trade.signal, "trend": {**state, "half_qty": half, "half_order_id": order_id,
                                                   **({"armed": True, "armed_by": "half"} if protect else {})}}
         if protect:
