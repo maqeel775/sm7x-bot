@@ -17,6 +17,7 @@ Runs beside the main strategy on every exchange, with its own slots, sizing and 
 Pure functions only; the engine does the exchange calls. Research basis:
 app/bot/major_trend_research.py and reports/major-trend-*.json.
 """
+import math
 from dataclasses import dataclass
 
 STRATEGY = "trend_supertrend_4h"
@@ -185,6 +186,27 @@ def profit_target_due(state: dict, side: str, entry: float, price: float, percen
         return False
     sign = 1 if side == "Buy" else -1
     return sign * (price - (state.get("fill") or entry) * (1 + sign * percent / 100)) >= 0
+
+
+def book_vwap(levels, qty: float) -> float | None:
+    """Average price for closing `qty` against order-book levels [(price, size in coins), ...],
+    best first. None when the visible book is too thin for the whole quantity or is invalid."""
+    if not qty or qty <= 0:
+        return None
+    left, cost = qty, 0.
+    try:
+        for level in levels or []:
+            price, size = float(level[0]), float(level[1])
+            if not (math.isfinite(price) and math.isfinite(size) and price > 0 and size >= 0):
+                return None
+            take = min(left, size)
+            cost += take * price
+            left -= take
+            if left <= qty * 1e-9:
+                return cost / qty
+    except (TypeError, ValueError, IndexError):
+        return None
+    return None
 
 
 def rest_net_profit(side: str, entry: float, mark: float, size: float, qty: float, fee_rate: float,

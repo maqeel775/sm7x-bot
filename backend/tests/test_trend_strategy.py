@@ -9,7 +9,7 @@ from app.bot import donchian, exit_reasons, major_trend_research as research, tr
 from app.bot.engine import Engine
 from app.bot.strategy import Candle
 from app.config import settings
-from app.exchanges import ExchangeError
+from app.exchanges import ExchangeError, bybit as bybit_module
 
 NOW = datetime(2026, 11, 25, 8, 0, 5, tzinfo=timezone.utc)
 RULES = {'BTCUSDT': dict(max_leverage=10, max_market_qty=1000, qty_step=.001, min_qty=.001, min_notional=5, tick=.01),
@@ -365,6 +365,18 @@ class StopDistanceTests(unittest.TestCase):
             self.assertEqual(trend.plan('Buy', 100., 2., .00055)['stop'], 96.)
 
 
+class BybitDepthQuoteTests(unittest.TestCase):
+    def test_depth_adds_levels_and_asks_for_200(self):
+        book = {'s': 'BTCUSDT', 'ts': 1, 'b': [['100', '2'], ['99', '5']], 'a': [['101', '1']]}
+        with patch.object(bybit_module, '_public', return_value=book) as public:
+            quote = bybit_module.entry_quote('BTCUSDT', with_depth=True)
+        self.assertEqual(public.call_args.args[1]['limit'], 200)
+        self.assertEqual((quote['bid'], quote['depth']['bids'][1]), (100., ['99', '5']))
+        with patch.object(bybit_module, '_public', return_value=book) as public:
+            self.assertNotIn('depth', bybit_module.entry_quote('BTCUSDT'))
+        self.assertEqual(public.call_args.args[1]['limit'], 1)
+
+
 class ProfitTargetTests(unittest.TestCase):
     """BOT_TREND_TAKE_PROFIT_PERCENT (1 Dec, owner's choice): close the whole position at +2% from
     the fill instead of booking half at +1.6%, confirmed on the order book like the other profit exits."""
@@ -384,8 +396,10 @@ class ProfitTargetTests(unittest.TestCase):
         for p in reversed(self.patches):
             p.stop()
 
-    def manage(self, trade, mark, bid, ask=None, size=5.):
-        self.client.entry_quote.return_value = dict(bid=bid, ask=bid if ask is None else ask)
+    def manage(self, trade, mark, bid, ask=None, size=5., bids=None, asks=None):
+        ask = bid if ask is None else ask
+        self.client.entry_quote.return_value = dict(
+            bid=bid, ask=ask, depth=dict(bids=bids or [[bid, 1000.]], asks=asks or [[ask, 1000.]], mark=None))
         position = dict(symbol='BTCUSDT', side=trade.side, size=size, entry_price=100., mark_price=mark)
         with patch('app.bot.engine.record', autospec=True) as record:
             self.engine.manage_trend(Mock(), self.bot, 'k', 's', trade, position)
@@ -422,6 +436,30 @@ class ProfitTargetTests(unittest.TestCase):
         self.manage(trade, 102.2, 102.2, size=2.5)
         self.assertEqual(self.client.close_market.call_args.args[4], '2.500')
         self.assertEqual(trade.exit_reason, 'profit_target')
+
+    def test_thin_book_waits_until_the_whole_quantity_clears_the_target(self):
+        """The best bid alone is past +2%, but closing 5 would walk the book to 101.74 on average."""
+        trade = trend_trade()
+        record = self.manage(trade, 102.3, 102.1, bids=[[102.1, 2.], [101.5, 10.]])
+        self.client.close_market.assert_not_called()
+        self.assertEqual(record.call_args.args[2], 'trend_exit_waiting')
+        self.assertIn('101.74', record.call_args.args[3])
+        self.manage(trade, 102.3, 102.1, bids=[[102.1, 2.], [102.0, 3.], [101., 50.]])  # averages 102.04
+        self.assertEqual(trade.exit_reason, 'profit_target')
+        self.assertAlmostEqual(trade.signal['trend']['target_vwap'], 102.04)
+        self.assertEqual(self.client.entry_quote.call_args.kwargs, {'with_depth': True})
+
+    def test_book_too_thin_for_the_quantity_waits(self):
+        trade = trend_trade(side='Sell')
+        record = self.manage(trade, 97.5, 97.9, asks=[[97.9, 1.], [97.95, 1.]])
+        self.client.close_market.assert_not_called()
+        self.assertIn('too thin', record.call_args.args[3])
+
+    def test_book_vwap(self):
+        self.assertAlmostEqual(trend.book_vwap([['10', '1'], ['9', '3']], 2), 9.5)
+        self.assertIsNone(trend.book_vwap([['10', '1']], 2))
+        self.assertIsNone(trend.book_vwap([['x', '1']], 1))
+        self.assertIsNone(trend.book_vwap([['10', '1']], 0))
 
     def test_off_when_zero(self):
         with patch.object(settings, 'bot_trend_take_profit_percent', 0.):

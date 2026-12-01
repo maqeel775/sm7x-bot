@@ -1478,11 +1478,15 @@ class Engine:
         state = trade.signal["trend"]
         target = settings.bot_trend_take_profit_percent
         if trend.profit_target_due(state, trade.side, trade.entry_price, position.get("mark_price"), target):
-            book = self.trend_close_price(trade)
-            if book is not None and trend.profit_target_due(state, trade.side, trade.entry_price, book, target):
+            # The whole remaining quantity must clear the target on average, not just the best level:
+            # a thin book can fill a market close well past the top (INIT, OP: 0.5-0.8% at 5k USDT).
+            size = position["size"] if self.venue_name == "Bybit" else min(trade.qty, position["size"])
+            vwap = self.trend_close_vwap(trade, size)
+            if vwap is not None and trend.profit_target_due(state, trade.side, trade.entry_price, vwap, target):
+                trade.signal = {**trade.signal, "trend": {**state, "target_vwap": vwap}}
                 self.close_trend(db, bot, key, secret, trade, position, "profit_target")
                 return
-            self.note_book_behind(db, bot, trade, position, book, "target")
+            self.note_book_behind(db, bot, trade, position, vwap, "target")
         percent = settings.bot_trend_half_profit_percent
         if trend.half_profit_due(state, trade.side, position.get("mark_price"), percent):
             book = self.trend_close_price(trade)
@@ -1540,6 +1544,19 @@ class Engine:
             return None
         return price if math.isfinite(price) and price > 0 else None
 
+    def trend_close_vwap(self, trade, qty) -> float | None:
+        """Average price a market close of `qty` would get from the visible book (bids for a long,
+        asks for a short). None when the book cannot be read or is too thin for the whole qty."""
+        try:
+            quote = self.client.entry_quote(trade.symbol, with_depth=True)
+            levels = quote["depth"]["bids" if trade.side == "Buy" else "asks"]
+        except ExchangeError as error:
+            log.warning("Order book depth for %s trend exit unavailable: %s", trade.symbol, error.message)
+            return None
+        except (KeyError, TypeError):
+            return None
+        return trend.book_vwap(levels, qty)
+
     def note_book_behind(self, db, bot, trade, position, book, kind) -> None:
         """Say once per trade and exit why a profit exit due on the mark price was held back."""
         state = trade.signal["trend"]
@@ -1548,8 +1565,12 @@ class Engine:
             return
         trade.signal = {**trade.signal, "trend": {**state, flag: True}}
         what = {"half": "half profit", "rest": "closing the rest in profit", "target": "the profit target"}[kind]
-        where = (f"the order book would close at {book:g}" if book is not None
-                 else "the order book could not be read")
+        if kind == "target":
+            where = (f"the full quantity would fill at about {book:g} on average" if book is not None
+                     else "the order book could not be read or is too thin for the full quantity")
+        else:
+            where = (f"the order book would close at {book:g}" if book is not None
+                     else "the order book could not be read")
         record(db, bot.user_id, "trend_exit_waiting",
                f"{four_hour_label(trade)} {trade.symbol}: {what} is due on the mark price ({position.get('mark_price'):g}), "
                f"but {where}. Waiting until the order book is in profit too.",

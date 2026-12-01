@@ -612,9 +612,11 @@ def set_trailing_stop(api_key: str, api_secret: str, symbol: str, distance: str,
     return "immediate"
 
 
-def entry_quote(symbol: str) -> dict:
-    """Capture the top of the testnet order book immediately before submission."""
-    book = _public("/v5/market/orderbook", {"category": "linear", "symbol": symbol, "limit": 1}, timeout=1)
+def entry_quote(symbol: str, *, with_depth: bool = False) -> dict:
+    """Capture the top of the testnet order book immediately before submission. with_depth adds
+    200 levels per side (price, size in coins) for exits that must clear their full quantity."""
+    book = _public("/v5/market/orderbook", {"category": "linear", "symbol": symbol, "limit": 200 if with_depth else 1},
+                   timeout=2 if with_depth else 1)
     try:
         bid, ask = float(book["b"][0][0]), float(book["a"][0][0])
         ts = int(book["ts"])
@@ -622,7 +624,10 @@ def entry_quote(symbol: str) -> dict:
             raise ValueError
     except (ValueError, TypeError, IndexError, KeyError, OverflowError):
         raise ExchangeError("Invalid top-of-book snapshot.") from None
-    return {"bid": bid, "ask": ask, "exchange_ms": ts, "received_ms": time.time_ns() // 1_000_000}
+    quote = {"bid": bid, "ask": ask, "exchange_ms": ts, "received_ms": time.time_ns() // 1_000_000}
+    if with_depth:
+        quote["depth"] = {"bids": book["b"], "asks": book["a"], "mark": None}
+    return quote
 
 
 def open_limit(api_key: str, api_secret: str, symbol: str, side: str, qty: str, price: str,
