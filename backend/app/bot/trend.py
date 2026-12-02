@@ -1,4 +1,4 @@
-"""Second strategy: 4h Supertrend(10, 3) + EMA200 trend following on 60 coins (SYMBOLS).
+"""Second strategy: 4h Supertrend(10, 3) + EMA200 trend following on 80 coins (SYMBOLS).
 
 Runs beside the main strategy on every exchange, with its own slots, sizing and exits:
 - Entry: on a closed 4h candle where Supertrend flips up and the close is above EMA200 (long),
@@ -44,8 +44,14 @@ MORE30 = ('WLFIUSDT', 'EULUSDT', 'TRUMPUSDT', 'AKEUSDT', 'PIEVERSEUSDT', 'BTWUSD
           'MMTUSDT', 'LITUSDT', 'ROBOUSDT', 'WLDUSDT', 'PUMPFUNUSDT', 'VVVUSDT', 'PORTALUSDT', 'INITUSDT',
           'BLURUSDT', 'ARBUSDT', 'PONSUSDT', 'OPUSDT', 'ZROUSDT', 'SEIUSDT', 'MNTUSDT', 'ACEUSDT',
           'APTUSDT', 'STRKUSDT', 'THEUSDT', 'DOTUSDT', 'FARTCOINUSDT', 'WIFUSDT')
+# Added 2 Dec 2026: the next 20 by Bybit 24h turnover (same list as the backtest). Backtest Jun 2024 -
+# Nov 2026, +2% close, 3 ATR stop, 4 + 4 slots: 80 coins +150R / 37R max drawdown against 60 coins
+# +114R / 39R; at 0.1% slippage +77R against +47R, every year positive. More slots were worse.
+NEXT20 = ('HYPERUSDT', 'VIRTUALUSDT', 'MONUSDT', 'LDOUSDT', 'ICPUSDT', 'USELESSUSDT', 'BERAUSDT', 'PENGUUSDT',
+          'NIGHTUSDT', 'ATOMUSDT', 'XPLUSDT', 'TIAUSDT', 'AEROUSDT', 'PARTIUSDT', 'CRVUSDT', '1000BONKUSDT',
+          'JUPUSDT', 'BIGTIMEUSDT', 'SSVUSDT', 'ETCUSDT')
 # Symbols an exchange does not list are skipped on that exchange.
-SYMBOLS = TOP30 + MORE30
+SYMBOLS = TOP30 + MORE30 + NEXT20
 PRIORITY = {s: i for i, s in enumerate(SYMBOLS)}  # top 30 by market cap first, then by turnover
 
 

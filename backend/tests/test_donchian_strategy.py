@@ -180,14 +180,15 @@ class EngineTests(unittest.TestCase):
 
 
 class CoinListTests(unittest.TestCase):
-    def test_sixty_unique_crypto_coins_with_the_top_30_first(self):
-        self.assertEqual(len(trend.SYMBOLS), 60)
-        self.assertEqual(len(set(trend.SYMBOLS)), 60)
+    def test_eighty_unique_crypto_coins_with_the_top_30_first(self):
+        self.assertEqual(len(trend.SYMBOLS), 80)
+        self.assertEqual(len(set(trend.SYMBOLS)), 80)
         self.assertEqual(trend.SYMBOLS[:30], trend.TOP30)
         self.assertTrue(all(s.endswith('USDT') for s in trend.SYMBOLS))
         for excluded in ('XAUTUSDT', 'PAXGUSDT', 'NVDAUSDT', 'TSLAUSDT', 'XAUUSDT', 'USDCUSDT'):
             self.assertNotIn(excluded, trend.SYMBOLS)
         self.assertLess(trend.PRIORITY['ENAUSDT'], trend.PRIORITY['WLFIUSDT'])
+        self.assertLess(trend.PRIORITY['WIFUSDT'], trend.PRIORITY['HYPERUSDT'])
         self.assertEqual(donchian.SYMBOLS, trend.SYMBOLS)
 
 
