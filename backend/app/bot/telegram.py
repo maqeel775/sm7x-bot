@@ -140,10 +140,14 @@ def closed_text(trade, minutes_held: int) -> str:
     )
 
 
-def summary_text(day: str, trades: int, target: int, pnl: float, exchange: str | None = None) -> str:
-    counted = f"{trades} (target {target})" if target > 0 else f"{trades}"
+def summary_text(day: str, closed: int, wins: int, losses: int, pnl: float, exchange: str | None = None,
+                 entries: int | None = None, target: int = 0) -> str:
+    """Closed trades and P&L cover the same trades: those that closed on `day`."""
     venue = f" ({exchange})" if exchange else ""
-    text = f"SM7X daily summary for {day}{venue}\nTrades: {counted}\nPnL: {pnl:+,.2f} USDT"
-    if 0 < target and trades < target:
-        text += f"\nBelow the target of {target} trades: few setups matched the rules."
+    text = (f"SM7X daily summary for {day}{venue}\nClosed trades: {closed} ({wins} won, {losses} lost)"
+            f"\nPnL: {pnl:+,.2f} USDT")
+    if entries is not None:
+        text += f"\nNew entries: {entries} (target {target})" if target > 0 else f"\nNew entries: {entries}"
+        if 0 < target and entries < target:
+            text += f"\nBelow the target of {target} entries: few setups matched the rules."
     return text

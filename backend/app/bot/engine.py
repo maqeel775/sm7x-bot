@@ -29,7 +29,7 @@ from sqlalchemy import func, select
 
 from app import subscriptions
 from app.bot import exit_depth, exit_reasons
-from app.bot import donchian, strategy, telegram, risk_exits, trend
+from app.bot import donchian, statistics, strategy, telegram, risk_exits, trend
 from app.bot.strategy import Candle, Rules
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
@@ -1973,15 +1973,16 @@ class Engine:
         day = today - timedelta(days=1)
         start = datetime.combine(day, datetime.min.time(), zone).astimezone(timezone.utc)
         end = start + timedelta(days=1)
-        count = db.scalar(select(func.count()).select_from(BotTrade).where(
-            BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.opened_at >= start, BotTrade.opened_at < end)) or 0
-        pnl = db.scalar(select(func.coalesce(func.sum(BotTrade.pnl), 0.0)).where(
-            BotTrade.user_id == bot.user_id, BotTrade.exchange_name == self.venue_name, BotTrade.closed_at >= start, BotTrade.closed_at < end)) or 0.0
+        stats = statistics.period_stats(db, bot.user_id, start, end, self.venue_name)
+        closed, entries, pnl = stats["closed"], stats["trades"], stats["pnl"]
         bot.last_summary_date = today.isoformat()
         target = settings.bot_min_trades_per_day
-        record(db, bot.user_id, "daily_summary", f"{day.isoformat()}: {count} trade(s), {pnl:+.2f} USDT.",
-               "warning" if 0 < target and count < target else "info", day=day.isoformat(), trades=count, pnl=pnl, target=target)
-        self.notify(db, bot.user_id, self.tg.summary_text(day.isoformat(), count, target, float(pnl), self.venue_name))
+        record(db, bot.user_id, "daily_summary",
+               f"{day.isoformat()}: {closed} closed trade(s), {pnl:+.2f} USDT, {entries} new entr{'y' if entries == 1 else 'ies'}.",
+               "warning" if 0 < target and entries < target else "info", day=day.isoformat(), trades=entries,
+               closed=closed, wins=stats["wins"], losses=stats["losses"], pnl=pnl, target=target)
+        self.notify(db, bot.user_id, self.tg.summary_text(day.isoformat(), closed, stats["wins"], stats["losses"], float(pnl),
+                                                          self.venue_name, entries, target))
 
     # ---- Telegram -------------------------------------------------------------------
     def notify(self, db, user_id: int, text: str, **data) -> None:

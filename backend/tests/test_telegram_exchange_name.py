@@ -26,10 +26,16 @@ class TelegramExchangeNameTests(unittest.TestCase):
         self.assertNotIn("Bybit", text)
 
     def test_summary_names_the_exchange(self):
-        self.assertEqual(telegram.summary_text("2026-11-24", 39, 0, -12.5, "Bybit").splitlines()[0],
+        self.assertEqual(telegram.summary_text("2026-11-24", 39, 20, 19, -12.5, "Bybit").splitlines()[0],
                          "SM7X daily summary for 2026-11-24 (Bybit)")
-        self.assertEqual(telegram.summary_text("2026-11-24", 3, 0, 1.0).splitlines()[0],
+        self.assertEqual(telegram.summary_text("2026-11-24", 3, 3, 0, 1.0).splitlines()[0],
                          "SM7X daily summary for 2026-11-24")
+
+    def test_summary_counts_the_closed_trades_behind_the_pnl(self):
+        self.assertEqual(telegram.summary_text("2026-12-04", 8, 8, 0, 307.74, "Bybit", 5),
+                         "SM7X daily summary for 2026-12-04 (Bybit)\nClosed trades: 8 (8 won, 0 lost)\n"
+                         "PnL: +307.74 USDT\nNew entries: 5")
+        self.assertIn("Below the target of 4 entries", telegram.summary_text("2026-12-04", 1, 0, 1, -5, None, 2, 4))
 
     def test_trade_without_exchange_keeps_old_text(self):
         self.assertEqual(telegram.opened_text(trade(None)).splitlines()[0], "SM7X opened LONG BTCUSDT")
