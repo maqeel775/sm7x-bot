@@ -5,7 +5,7 @@ import json
 import math
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 from app.config import settings
@@ -13,10 +13,23 @@ from app.exchanges.base import ExchangeError, KeyInfo
 from app.exchanges.demo import DemoPerpetual, accepted, flag, permission, interval_name, order_state, quotes, request_json, safe_reason
 
 PERMISSIONS_PATH = "v1/account/apiPermissions"
+OPEN_ORDERS_PATH = "swap/v2/trade/openOrders"
+OPEN_ORDERS_REUSE = 10  # seconds one account-wide open-orders list serves every coin's stop check
+RATE_LIMIT_PAUSE = 60  # seconds to wait after a rate limit that names no unblock time
 
 
 def contract(symbol):
     return symbol.removesuffix("USDT") + "-USDT"
+
+
+def account(key):
+    return hashlib.sha256(key.encode()).digest()
+
+
+def rate_limit_message(until):
+    """Same text for the whole block, so each trade records one warning per block."""
+    return (f"BingX rate limit: stop checks paused until {datetime.fromtimestamp(until, timezone.utc):%H:%M:%S} UTC "
+            "(stops already on the exchange stay in place).")
 
 
 class BingX(DemoPerpetual):
@@ -25,6 +38,8 @@ class BingX(DemoPerpetual):
 
     def __init__(self):
         self.order_retry = {}
+        self.open_orders_cache = {}  # account -> (fetched_at, rows), one list for all coins
+        self.open_orders_pause = {}  # account -> time BingX unblocks its open-orders endpoint
 
     def order_request(self, key, secret, pair, order_id, method="GET"):
         """Respect BingX cooldowns separately for order queries and cancellations."""
@@ -72,6 +87,8 @@ class BingX(DemoPerpetual):
         url = self.host + "/openApi/" + path
         if p:
             url += "?" + urlencode(p)
+        if auth and method != "GET":
+            self.open_orders_cache.pop(account(auth[0]), None)  # the order list is about to change
         result = request_json(self.NAME, url, method, headers, timeout=timeout)
         if not isinstance(result, dict):
             raise ExchangeError("BingX returned an unexpected response.", 502)
@@ -235,10 +252,31 @@ class BingX(DemoPerpetual):
         return accepted(self.NAME, r.get("order", r))
 
     def open_orders(self, key, secret, symbol):
-        data = self.call("swap/v2/trade/openOrders", {"symbol": contract(symbol)}, auth=(key, secret))
-        if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
-            raise ExchangeError("BingX could not confirm open orders.", 502)
-        return data["orders"]
+        """This coin's open orders, taken from one list of the whole account.
+
+        BingX blocks its open-orders endpoint for 5 minutes when it is asked too often, and asking once
+        per coin every check tripped it. One list now serves every coin for a few seconds, and while
+        BingX has the endpoint blocked nothing is sent until the time it gives."""
+        scope, now = account(key), time.time()
+        until = self.open_orders_pause.get(scope, 0)
+        if now < until:
+            raise ExchangeError(rate_limit_message(until), 502, 100410)
+        fetched_at, rows = self.open_orders_cache.get(scope, (0, None))
+        if rows is None or now - fetched_at >= OPEN_ORDERS_REUSE:
+            try:
+                data = self.call(OPEN_ORDERS_PATH, {}, auth=(key, secret))
+            except ExchangeError as error:
+                if error.code == 100410:
+                    match = re.search(r"unblocked after\s*(\d{13})", error.message)
+                    until = max(now + 1, int(match[1]) / 1000) if match else now + RATE_LIMIT_PAUSE
+                    self.open_orders_pause[scope] = until
+                    raise ExchangeError(rate_limit_message(until), 502, 100410) from None
+                raise
+            if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
+                raise ExchangeError("BingX could not confirm open orders.", 502)
+            rows = data["orders"]
+            self.open_orders_cache[scope] = (now, rows)
+        return [r for r in rows if r.get("symbol") == contract(symbol)]
 
     @staticmethod
     def matching_stop(rows, symbol, side, stop, qty, source):
