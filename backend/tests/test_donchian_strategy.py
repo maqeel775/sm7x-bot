@@ -156,6 +156,49 @@ class EngineTests(unittest.TestCase):
             self.engine.trend_cycle(db, [bot])
         self.assertEqual(self.engine.open_trend_trades.call_count, 1)
 
+    def test_market_filter_skips_entries_against_btc_without_using_a_slot(self):
+        """3-4 Dec: longs opened while BTC was far below its EMA50. Both ways: only BTC's side is taken."""
+        down = {'side': 'Sell', 'close': 50587.5, 'ema': 58384., 'period': 50, 'candle_start': 0}
+        db = self.db()
+        readings = {'ETHUSDT': channel('Buy'), 'BTCUSDT': channel('Sell')}
+        with patch.object(settings, 'bot_donchian_max_positions', 1):
+            self.engine.open_trend_trades(db, self.bot, readings, DONCHIAN, False, down)
+        reasons = [c.args[0].data.get('reason') for c in db.add.call_args_list if getattr(c.args[0], 'kind', '') == 'signal_skipped']
+        self.assertEqual(reasons, ['against_market'])  # ETH long skipped; the BTC short still got the one slot
+        opened = [c.args[0] for c in db.add.call_args_list if getattr(c.args[0], 'symbol', None) and getattr(c.args[0], 'kind', None) is None]
+        self.assertEqual([t.symbol for t in opened], ['BTCUSDT'])
+        self.assertEqual([t.side for t in opened], ['Sell'])
+
+    def test_market_filter_off_or_unknown_keeps_both_sides(self):
+        for market in (None, {}):
+            db = self.db()
+            self.engine.open_trend_trades(db, self.bot, {'ETHUSDT': channel('Buy'), 'BTCUSDT': channel('Sell')},
+                                          DONCHIAN, False, market)
+            opened = sorted(c.args[0].symbol for c in db.add.call_args_list if getattr(c.args[0], 'kind', None) is None
+                            and getattr(c.args[0], 'symbol', None))
+            self.assertEqual(opened, ['BTCUSDT', 'ETHUSDT'])
+
+    def test_market_direction_from_btc_closes(self):
+        bars = [SimpleNamespace(start=i, close=c) for i, c in enumerate([100.] * 49 + [90.])]
+        self.assertEqual(trend.market_direction(bars, 50)['side'], 'Sell')
+        bars[-1].close = 110.
+        got = trend.market_direction(bars, 50)
+        self.assertEqual((got['side'], got['period'], got['candle_start']), ('Buy', 50, 49))
+        self.assertIsNone(trend.market_direction(bars, 0))
+        self.assertIsNone(trend.market_direction(bars[:10], 50))
+
+    def test_cycle_passes_the_market_direction_to_entries(self):
+        bot = SimpleNamespace(user_id=1, status='running')
+        at = datetime(2026, 11, 25, 8, 5, tzinfo=timezone.utc)
+        self.engine.clock = lambda: at.timestamp()
+        up = {'side': 'Buy', 'close': 1, 'ema': 0.5, 'period': 50, 'candle_start': 0}
+        self.engine.scan_trend = Mock(return_value={trend.STRATEGY: {}, donchian.STRATEGY: {'B': 2}, trend.MARKET_KEY: up})
+        self.engine.trend_exits = Mock()
+        self.engine.open_trend_trades = Mock(return_value=None)
+        with patch.object(settings, 'bot_trend_enabled', False), patch.object(settings, 'bot_donchian_enabled', True):
+            self.engine.trend_cycle(self.db(), [bot])
+        self.assertEqual(self.engine.open_trend_trades.call_args.args[4:], (False, up))
+
     def test_labels(self):
         trade = self.breakout_trade()
         trade.exchange_name, trade.network, trade.margin = 'Bybit', 'demo trading', 50.

@@ -182,9 +182,17 @@ class TrendEngineTests(unittest.TestCase):
         self.assertEqual(set(readings[trend.STRATEGY]), {'BTCUSDT', 'ETHUSDT'})  # the other 28 are not in RULES
         self.assertEqual(set(readings[donchian.STRATEGY]), {'BTCUSDT', 'ETHUSDT'})  # same candles, one read
         self.assertEqual(self.client.candles.call_args.args[1:3], ('240', 500))
+        self.assertIsNone(readings[trend.MARKET_KEY])  # market filter off by default
+        with patch.object(self.engine, 'refresh_market'), patch('app.bot.engine.time.sleep'), \
+                patch.object(settings, 'bot_market_filter_ema', 50):
+            filtered = self.engine.scan_trend(db, candle)
+        closes = [r[4] for r in rows]
+        self.assertEqual(filtered[trend.MARKET_KEY]['side'], 'Buy' if closes[-1] > trend.ema(closes, 50)[-1] else 'Sell')
+        self.assertEqual(filtered[trend.MARKET_KEY]['candle_start'], candle)
+        self.assertIn('only.', db.add.call_args.args[0].message)  # internal scan note; clients see only counts
         with patch.object(self.engine, 'refresh_market'), patch('app.bot.engine.time.sleep'):
             stale = self.engine.scan_trend(db, candle + trend.CANDLE_MS)
-        self.assertEqual(stale, {trend.STRATEGY: {}, donchian.STRATEGY: {}})  # stale candle
+        self.assertEqual(stale, {trend.STRATEGY: {}, donchian.STRATEGY: {}, trend.MARKET_KEY: None})  # stale candle
 
     def test_cycle_enters_only_near_the_close_but_always_checks_exits(self):
         bot = SimpleNamespace(user_id=1, status='running')

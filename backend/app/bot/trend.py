@@ -60,6 +60,21 @@ PRIORITY = {s: i for i, s in enumerate(SYMBOLS)}  # top 30 by market cap first, 
 FOUR_HOUR_STRATEGIES = (STRATEGY, "donchian_4h")
 
 
+MARKET_SYMBOL = "BTCUSDT"
+MARKET_KEY = "market"  # scan_trend's entry holding the market direction next to each strategy's readings
+
+
+def market_direction(bars, period) -> dict | None:
+    """Which side 4h entries may take: "Buy" while BTC's last closed 4h candle closes above its EMA
+    of `period` candles, "Sell" otherwise. None when the filter is off or there are too few candles."""
+    closes = [b.close for b in bars]
+    if period <= 0 or len(closes) < period:
+        return None
+    level = ema(closes, period)[-1]
+    return {"side": "Buy" if closes[-1] > level else "Sell", "close": closes[-1], "ema": level,
+            "period": period, "candle_start": bars[-1].start}
+
+
 def is_trend(trade) -> bool:
     """True for every 4h-managed trade (trend or Donchian)."""
     return (getattr(trade, "signal", None) or {}).get("strategy") in FOUR_HOUR_STRATEGIES

@@ -1197,7 +1197,8 @@ class Engine:
                 continue
             for bot in running:
                 if bot.status == "running":
-                    waiting = self.guard(db, bot, self.open_trend_trades, db, bot, readings.get(spec.strategy, {}), spec)
+                    waiting = self.guard(db, bot, self.open_trend_trades, db, bot, readings.get(spec.strategy, {}), spec,
+                                         False, readings.get(trend.MARKET_KEY))
                     if isinstance(waiting, list) and waiting:
                         deferred.append((spec.strategy, bot.id, waiting))
         self.deferred_entries = (candle, readings, deferred) if deferred else None
@@ -1236,7 +1237,7 @@ class Engine:
             if bot is None or bot.status != "running" or not spec.enabled:
                 continue
             subset = {s: r for s, r in readings.get(strategy, {}).items() if s in waiting}
-            left = self.guard(db, bot, self.open_trend_trades, db, bot, subset, spec, final)
+            left = self.guard(db, bot, self.open_trend_trades, db, bot, subset, spec, final, readings.get(trend.MARKET_KEY))
             if isinstance(left, list) and left:
                 still.append((strategy, bot_id, left))
         self.deferred_entries = (candle, readings, still) if still and not final else None
@@ -1245,7 +1246,7 @@ class Engine:
         """Read each coin's closed 4h candles once; returns {strategy: {symbol: reading}} for trend and Donchian."""
         self.refresh_market(db)
         readings, skipped = {}, {}
-        channels = {}
+        channels, market = {}, None
         for symbol in dict.fromkeys(trend.SYMBOLS + tuple(sorted(open_symbols))):
             if symbol not in self.instrument_rules:
                 skipped[symbol] = "not listed"
@@ -1263,11 +1264,19 @@ class Engine:
                 skipped[symbol] = f"needs {trend.MIN_BARS} candles"
                 continue
             readings[symbol] = reading
+            if symbol == trend.MARKET_SYMBOL:
+                market = trend.market_direction(bars, settings.bot_market_filter_ema)
             channel = donchian.read(bars)
             if channel is not None:
                 channels[symbol] = channel
             time.sleep(0.1)
-        found = {trend.STRATEGY: readings, donchian.STRATEGY: channels}
+        found = {trend.STRATEGY: readings, donchian.STRATEGY: channels, trend.MARKET_KEY: market}
+        if settings.bot_market_filter_ema > 0:
+            note = (f" BTC {'above' if market['side'] == 'Buy' else 'below'} its EMA{market['period']} "
+                    f"({market['close']:g} vs {market['ema']:.6g}): {'longs' if market['side'] == 'Buy' else 'shorts'} only."
+                    if market else " BTC direction unknown: no market filter this candle.")
+        else:
+            note = ""
         for spec in FOUR_HOUR:
             got = found[spec.strategy]
             entries = sorted((s for s, r in got.items() if r.entry_side and s in spec.module.SYMBOLS),
@@ -1276,8 +1285,9 @@ class Engine:
                        + (f": {', '.join(f'{s} {got[s].entry_side}' for s in entries)}." if entries else "."))
             if not spec.enabled:
                 message += " (strategy off: no new entries)"
+            message += note
             record(db, None, "trend_scan", message, exchange_name=self.venue_name, strategy=spec.strategy,
-                   candle_start=candle, markets=len(got), signals=[dict(symbol=s, side=got[s].entry_side, **got[s].to_dict())
+                   candle_start=candle, markets=len(got), market=market, signals=[dict(symbol=s, side=got[s].entry_side, **got[s].to_dict())
                                                  for s in entries], skipped=skipped)
             log.info("%s %s skipped: %s", self.venue_name, message, skipped)
         return found
@@ -1302,8 +1312,10 @@ class Engine:
                 trade.signal = {**trade.signal, "exit_reading": reading.to_dict()}
                 self.close_trend(db, bot, key, secret, trade, position, "trend_flip")
 
-    def open_trend_trades(self, db, bot: Bot, readings: dict, spec: FourHour = TREND, final: bool = False):
-        """readings: {symbol: reading} of one 4h strategy; it fills only its own slots.
+    def open_trend_trades(self, db, bot: Bot, readings: dict, spec: FourHour = TREND, final: bool = False,
+                          market: dict | None = None):
+        """readings: {symbol: reading} of one 4h strategy; it fills only its own slots. market (from
+        trend.market_direction) limits entries to its side; a skipped coin does not take a slot.
         Returns the symbols still waiting when a BingX stop is not confirmed yet (trend_cycle retries
         them inside the entry window); with final=True they are recorded as skipped instead."""
         entries = sorted((s for s, r in readings.items() if r.entry_side and s in spec.module.SYMBOLS),
@@ -1328,6 +1340,13 @@ class Engine:
             entry_decision(db, bot.user_id, "signal_skipped", reason, f"{spec.label} {symbol}: {message}", snapshot,
                            strategy=spec.strategy, exit_policy="trend_breakeven_flip", **details)
 
+        if market:  # against the market: skipped up front, so they take no slot and are never retried
+            for symbol in [s for s in entries if readings[s].entry_side != market["side"]]:
+                skip(symbol, "against_market", f"BTC closed {'above' if market['side'] == 'Buy' else 'below'} its "
+                     f"EMA{market['period']} ({market['close']:g} vs {market['ema']:.6g}), so only "
+                     f"{'long' if market['side'] == 'Buy' else 'short'} entries are taken.", market=market)
+            entries = [s for s in entries if readings[s].entry_side == market["side"]]
+            db.commit()
         for n, symbol in enumerate(entries):
             if self.protection_pending(tracked):
                 waiting = entries[n:]
