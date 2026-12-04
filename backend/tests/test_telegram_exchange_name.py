@@ -37,6 +37,14 @@ class TelegramExchangeNameTests(unittest.TestCase):
                          "PnL: +307.74 USDT\nNew entries: 5")
         self.assertIn("Below the target of 4 entries", telegram.summary_text("2026-12-04", 1, 0, 1, -5, None, 2, 4))
 
+    def test_account_name_follows_the_brand(self):
+        self.assertEqual(telegram.with_account("SM7X closed SHORT BTCUSDT on Bybit\nPnL: +1 USDT", "Ai"),
+                         "SM7X · Ai closed SHORT BTCUSDT on Bybit\nPnL: +1 USDT")
+        self.assertEqual(telegram.with_account("SM7X daily summary for 2026-12-04 (WEEX)", "  Weex   bot "),
+                         "SM7X · Weex bot daily summary for 2026-12-04 (WEEX)")
+        self.assertEqual(telegram.with_account("SM7X opened LONG X", ""), "SM7X opened LONG X")
+        self.assertEqual(telegram.with_account("SM7X opened LONG X", None), "SM7X opened LONG X")
+
     def test_trade_without_exchange_keeps_old_text(self):
         self.assertEqual(telegram.opened_text(trade(None)).splitlines()[0], "SM7X opened LONG BTCUSDT")
 

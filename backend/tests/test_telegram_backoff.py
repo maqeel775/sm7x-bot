@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 from app.bot.engine import Engine
 from app.bot import telegram
 from app.database import Base
-from app.models import TelegramLink
+from app.models import User, TelegramLink
 from datetime import timedelta
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -51,6 +51,9 @@ class PollTests(unittest.TestCase):
             tg.updates.assert_called_once_with(0)
             worker.notify(db, 2, "test trade alert")
             tg.send.assert_called_with('5', "test trade alert")
+            db.add(User(id=2, account_id="SM7X-TEST0002", name="Ai", email="ai@example.com", password_hash="x"))
+            worker.notify(db, 2, "SM7X closed SHORT BTCUSDT on Bybit")
+            tg.send.assert_called_with('5', "SM7X · Ai closed SHORT BTCUSDT on Bybit")
 
     def test_poll_uses_short_timeout(self):
         with patch.object(telegram, '_call', return_value=[]) as call:

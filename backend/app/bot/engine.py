@@ -35,7 +35,7 @@ from app.config import settings
 from app.crypto import KeyStoreError, decrypt
 from app.database import SessionLocal
 from app.exchanges import ExchangeError, bybit
-from app.models import Bot, BotEvent, BotTrade, ExchangeConnection, TelegramLink
+from app.models import Bot, BotEvent, BotTrade, ExchangeConnection, TelegramLink, User
 
 log = logging.getLogger("sm7x.bot")
 
@@ -1994,6 +1994,7 @@ class Engine:
         link = db.scalar(select(TelegramLink).where(TelegramLink.user_id == user_id, TelegramLink.chat_id.is_not(None)))
         if link is None:
             return
+        text = telegram.with_account(text, db.scalar(select(User.name).where(User.id == user_id)))
         try:
             self.tg.send(link.chat_id, text)
             record(db, user_id, "telegram_sent", text.splitlines()[0], text=text, **data)

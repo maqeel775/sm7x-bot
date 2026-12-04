@@ -85,6 +85,14 @@ def _on(trade) -> str:
     return f" on {name}" if name else ""
 
 
+def with_account(text: str, name: str | None) -> str:
+    """'SM7X · <account name> ...' so alerts from several accounts in one chat are told apart."""
+    name = " ".join(name.split())[:40] if isinstance(name, str) else ""
+    if not name or not text.startswith("SM7X "):
+        return text
+    return f"SM7X · {name} {text[5:]}"
+
+
 def _label(signal) -> str:
     """Client messages never name the strategy."""
     return "SM7X"
