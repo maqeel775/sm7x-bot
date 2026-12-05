@@ -1700,6 +1700,35 @@ class Engine:
         record(db, bot.user_id, "trade_closing", f"{four_hour_label(trade)}: closing {trade.symbol} ({reason.replace('_', ' ')}).",
                trade_id=trade.id, strategy=trend.strategy_of(trade), mark=position.get("mark_price"))
 
+    def close_if_isolated(self, db, bot, key, secret, trade, position) -> bool:
+        """Close a BingX position that sits on isolated margin when the bot trades cross.
+
+        DOGE (6 Dec) opened isolated at 15x and BingX liquidated it at about 6.6% against it,
+        before the 3 ATR stop. On isolated margin the stop no longer bounds the loss, so the
+        position is closed at once. True when a close was sent.
+        """
+        if settings.bot_margin_mode != "cross" or not position.get("isolated"):
+            return False
+        rules = self.instrument_rules.get(trade.symbol) or (trade.signal or {}).get("instrument") or {}
+        try:
+            close_id = self.client.close_market(key, secret, trade.symbol, trade.side,
+                                                bybit.format_step(min(trade.qty, position["size"]),
+                                                                  rules.get("qty_step") or 0.001),
+                                                f"sm7x-c-{secrets.token_hex(8)}")
+        except ExchangeError as error:
+            if (trade.signal or {}).get("isolated_error") != error.message:
+                trade.signal = {**trade.signal, "isolated_error": error.message}
+                record(db, bot.user_id, "isolated_close_failed",
+                       f"{trade.symbol}: on isolated margin, close failed: {error.message}", "warning",
+                       trade_id=trade.id)
+            return False
+        trade.signal = {**trade.signal, "close_order_id": close_id}
+        trade.status, trade.exit_reason = "closing", "isolated_margin"
+        record(db, bot.user_id, "trade_closing",
+               f"{trade.symbol}: BingX holds it on isolated margin instead of cross, where it can be liquidated "
+               f"before its stop; closing it.", "warning", trade_id=trade.id, mark=position.get("mark_price"))
+        return True
+
     # ---- managing open trades -----------------------------------------------------
     def end_if_plan_expired(self, db, bot: Bot) -> None:
         """When the user's plan has ended: no new trades, and close open positions now."""
@@ -1729,6 +1758,8 @@ class Engine:
             self.capture_entry_fees(db, key, secret, trade)
             position = positions.get((trade.symbol, trade.side))
             if position and self.venue_name == "BingX" and trade.status == "open":
+                if self.close_if_isolated(db, bot, key, secret, trade, position):
+                    continue
                 self.verify_stop(db, trade, position, key, secret)
                 if trade.status == "closing":
                     continue

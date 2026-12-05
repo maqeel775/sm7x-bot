@@ -121,6 +121,7 @@ REASONS = {
     "trailing_stop": "protected exit",
     "stopped": "bot stopped",
     "trend_flip": "automatic exit",
+    "isolated_margin": "safety close",
     "breakeven_stop": "protected exit",
     "rest_profit": "profit taken",
     "profit_target": "profit taken",

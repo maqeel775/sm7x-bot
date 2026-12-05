@@ -221,7 +221,8 @@ class BingX(DemoPerpetual):
             entry, pnl = float(r["avgPrice"]), float(r["unrealizedProfit"])
             result.append(dict(symbol=r["symbol"].replace("-", ""), side="Buy" if long else "Sell", size=qty,
                                entry_price=entry, mark_price=float(r.get("markPrice") or entry+(pnl if long else -pnl)/qty),
-                               unrealised_pnl=pnl, leverage=float(r["leverage"])))
+                               unrealised_pnl=pnl, leverage=float(r["leverage"]),
+                               isolated=r.get("isolated") in (True, "true")))
         return result
 
     def taker_fee_rate(self, key, secret, symbol):
@@ -234,6 +235,11 @@ class BingX(DemoPerpetual):
         mode = "CROSSED" if settings.bot_margin_mode == "cross" else "ISOLATED"
         if self.call("swap/v2/trade/marginType", p, auth=auth)["marginType"] != mode:
             self.call("swap/v2/trade/marginType", dict(p, marginType=mode), auth=auth, method="POST")
+            # DOGE (6 Dec) opened isolated while the bot asked for cross and was liquidated before its
+            # stop. Read the mode back after a switch; no entry unless BingX now reports it.
+            now = self.call("swap/v2/trade/marginType", p, auth=auth)["marginType"]
+            if now != mode:
+                raise ExchangeError(f"BingX kept {contract(symbol)} on {now} margin instead of {mode}, so no entry.")
         direction = ("LONG" if side == "Buy" else "SHORT") if self.hedge(key, secret) else "BOTH"
         self.call("swap/v2/trade/leverage", dict(p, side=direction, leverage=int(leverage)), auth=auth, method="POST")
 
