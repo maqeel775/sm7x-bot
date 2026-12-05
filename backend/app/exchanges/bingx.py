@@ -22,6 +22,12 @@ def contract(symbol):
     return symbol.removesuffix("USDT") + "-USDT"
 
 
+def lot_step(row):
+    """Quantity step: the coarser of quantityPrecision and the contract size. BingX demo lists INJ
+    with 3 decimals but size 1, and fills only whole INJ."""
+    return max(10**-int(row["quantityPrecision"]), float(row.get("size") or 0))
+
+
 def account(key):
     return hashlib.sha256(key.encode()).digest()
 
@@ -131,7 +137,7 @@ class BingX(DemoPerpetual):
     def instruments(self):
         rows = self.call("swap/v2/quote/contracts")
         return {r["symbol"].replace("-", ""): dict(tick=10**-int(r["pricePrecision"]),
-                qty_step=10**-int(r["quantityPrecision"]), min_qty=float(r["tradeMinQuantity"]),
+                qty_step=lot_step(r), min_qty=float(r["tradeMinQuantity"]),
                 max_market_qty=float(r.get("maxMarketQty") or "inf"), min_notional=float(r["tradeMinUSDT"]))
                 for r in rows if r["symbol"].endswith("-USDT") and str(r["status"]) == "1"
                 and flag(r["apiStateOpen"]) and flag(r["apiStateClose"])}

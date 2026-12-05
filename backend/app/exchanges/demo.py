@@ -107,8 +107,14 @@ class DemoPerpetual:
 
     def trade_settlement(self, key, secret, symbol, side, qty, order_id, end_ms, *, opened_ms):
         entry = self.entry_executions(key, secret, symbol, order_id)
-        if not entry or any(f["side"] != side or f["order_id"] != str(order_id) for f in entry) or not math.isclose(sum(f["qty"] for f in entry), qty):
+        if not entry or any(f["side"] != side or f["order_id"] != str(order_id) for f in entry):
             return None
+        # The exchange may fill less than was asked, e.g. BingX demo INJ trades in whole lots while
+        # its contract list allows 3 decimals. Settle the quantity that actually filled.
+        filled = sum(f["qty"] for f in entry)
+        if not 0 < filled <= qty * (1 + 1e-9):
+            return None
+        qty = filled
         start = min(f["time"] for f in entry)
         history = self.fills(key, secret, symbol, start=start, end=end_ms)
         exits = []
@@ -136,7 +142,7 @@ class DemoPerpetual:
             gross = direction * (sum(f["qty"] * f["price"] for f in exits)
                                  - sum(f["qty"] * f["price"] for f in entry))
         net = gross - sum(f["fee"] for f in entry+exits)
-        return dict(exit_price=sum(f["price"]*f["qty"] for f in exits)/qty, closed_ms=closed,
+        return dict(exit_price=sum(f["price"]*f["qty"] for f in exits)/qty, closed_ms=closed, qty=qty,
                     reason=None, pnl=net+funding, funding=funding, before_funding=net,
                     exit_order_ids=sorted({f["order_id"] for f in exits}), source=self.NAME)
 

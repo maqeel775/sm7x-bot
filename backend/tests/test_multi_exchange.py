@@ -161,6 +161,44 @@ class SignedDemoTests(unittest.TestCase):
         self.assertAlmostEqual(result["pnl"], 1.81)
         self.assertEqual(result["exit_price"], 99)
 
+    def test_settlement_uses_the_quantity_the_exchange_filled(self):
+        # BingX demo INJ: the bot asked for 110.58, the exchange filled 110 whole lots.
+        client = BingX()
+        entry = dict(symbol="INJ-USDT", orderId="1", tradeId="10", filledTime="2026-12-05T08:00:56+08:00",
+                     qty="110", price="5.101", commission="-0.280531", commissionAsset="VST", side="SELL", positionSide="SHORT")
+        exit_fill = dict(entry, orderId="2", tradeId="11", side="BUY", price="4.973",
+                         filledTime="2026-12-05T08:06:50+08:00", commission="-0.273515", realisedPNL="14.032")
+        responses = [{"order": {"time": 1, "updateTime": 2}}, {"fill_history_orders": [entry]},
+                     {"fill_history_orders": [entry, exit_fill]}, None, [{"time": 0, "incomeType": "TRANSFER"}]]
+        with patch.object(client, "call", side_effect=responses):
+            result = client.trade_settlement("key", "secret", "INJUSDT", "Sell", 110.58, "1", 1796429300000, opened_ms=1)
+        self.assertEqual(result["qty"], 110)
+        self.assertAlmostEqual(result["pnl"], 13.477954)
+        self.assertEqual(result["exit_price"], 4.973)
+
+    def test_settlement_refuses_entry_fills_above_the_order(self):
+        client = BingX()
+        entry = dict(symbol="INJ-USDT", orderId="1", tradeId="10", filledTime="2026-12-05T08:00:56+08:00",
+                     qty="111", price="5.1", commission="-0.1", commissionAsset="VST", side="SELL", positionSide="SHORT")
+        with patch.object(client, "call", side_effect=[{"order": {"time": 1, "updateTime": 2}}, {"fill_history_orders": [entry]}]):
+            self.assertIsNone(client.trade_settlement("key", "secret", "INJUSDT", "Sell", 110.58, "1", 1796429300000, opened_ms=1))
+
+    def test_bingx_lot_step_uses_the_contract_size(self):
+        from app.exchanges.bingx import lot_step
+        self.assertEqual(lot_step(dict(quantityPrecision=3, size="1")), 1)
+        self.assertEqual(lot_step(dict(quantityPrecision=1, size="0.1")), 0.1)
+        self.assertEqual(lot_step(dict(quantityPrecision=2)), 0.01)
+
+    def test_engine_keeps_the_filled_quantity_after_settlement(self):
+        engine = Engine(client=SimpleNamespace(trade_settlement=lambda *a, **k: dict(
+            qty=110, exit_price=4.973, closed_ms=1796429210000, reason=None, pnl=13.48, source="BingX")), venue_name="BingX")
+        trade = SimpleNamespace(qty=110.58, side="Sell", symbol="INJUSDT", exit_reason="profit_target", signal={},
+                                closed_at=datetime(2026, 12, 5, 0, 7, tzinfo=timezone.utc),
+                                opened_at=datetime(2026, 12, 5, 0, 0, tzinfo=timezone.utc), order_id="1", order_link_id="x")
+        with patch.object(engine, "order_ref", return_value="1"):
+            self.assertTrue(engine.settle(trade, "key", "secret"))
+        self.assertEqual((trade.qty, trade.pnl), (110, 13.48))
+
     def test_trailing_on_both_sides(self):
         for side, sign in (("Buy", 1), ("Sell", -1)):
             trade = SimpleNamespace(side=side, signal={"trailing": {"managed_by": "worker", "distance": 2, "active_price": 100}})

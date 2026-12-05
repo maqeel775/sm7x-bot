@@ -1917,6 +1917,8 @@ class Engine:
             previous = (trade.signal or {}).get("settlement") or {}
             self.defer_settlement(trade, previous.get("waiting_for", "fills") if trade.exit_price else "fills")
             return False
+        if result.get("qty") and not math.isclose(result["qty"], trade.qty):
+            trade.qty = result["qty"]  # the exchange filled less than the bot asked for
         trade.exit_price = result["exit_price"]
         trade.closed_at = datetime.fromtimestamp(result["closed_ms"] / 1000, timezone.utc)
         if trade.exit_reason in (None, "closed_on_bybit", "closed_on_exchange"):
