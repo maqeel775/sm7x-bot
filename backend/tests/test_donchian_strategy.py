@@ -169,6 +169,34 @@ class EngineTests(unittest.TestCase):
         self.assertEqual([t.symbol for t in opened], ['BTCUSDT'])
         self.assertEqual([t.side for t in opened], ['Sell'])
 
+    def test_one_entry_against_btc_is_allowed_when_configured(self):
+        """7 Dec, owner's choice: with BOT_MARKET_FILTER_AGAINST_MAX=1 one long opens while BTC is below
+        its EMA50; the second waits, and the open one is marked so later scans count it."""
+        down = {'side': 'Sell', 'close': 47570., 'ema': 51731., 'period': 50, 'candle_start': 0}
+        db = self.db()
+        readings = {'ETHUSDT': channel('Buy'), 'SOLUSDT': channel('Buy'), 'BTCUSDT': channel('Sell')}
+        with patch.object(settings, 'bot_market_filter_against_max', 1), \
+                patch.dict(donchian.PRIORITY, {'ETHUSDT': 0, 'SOLUSDT': 1, 'BTCUSDT': 2}), \
+                patch.object(donchian, 'SYMBOLS', ('ETHUSDT', 'SOLUSDT', 'BTCUSDT')):
+            self.engine.open_trend_trades(db, self.bot, readings, DONCHIAN, False, down)
+        opened = [c.args[0] for c in db.add.call_args_list if getattr(c.args[0], 'symbol', None) and getattr(c.args[0], 'kind', None) is None]
+        self.assertEqual([(t.symbol, t.side) for t in opened], [('ETHUSDT', 'Buy'), ('BTCUSDT', 'Sell')])
+        self.assertEqual(opened[0].signal['against_market'], down)
+        self.assertNotIn('against_market', opened[1].signal)
+        skipped = [c.args[0].data for c in db.add.call_args_list if getattr(c.args[0], 'kind', '') == 'signal_skipped']
+        self.assertEqual([(d['symbol'], d['reason']) for d in skipped], [('SOLUSDT', 'against_market')])
+
+    def test_an_open_position_against_btc_uses_the_allowance(self):
+        down = {'side': 'Sell', 'close': 47570., 'ema': 51731., 'period': 50, 'candle_start': 0}
+        held = SimpleNamespace(symbol='XRPUSDT', side='Buy', status='open',
+                               signal={'strategy': trend.STRATEGY, 'against_market': down})
+        db = self.db([held])
+        with patch.object(settings, 'bot_market_filter_against_max', 1):
+            self.engine.open_trend_trades(db, self.bot, {'ETHUSDT': channel('Buy')}, DONCHIAN, False, down)
+        self.client.open_market.assert_not_called()
+        reasons = [c.args[0].data.get('reason') for c in db.add.call_args_list if getattr(c.args[0], 'kind', '') == 'signal_skipped']
+        self.assertEqual(reasons, ['against_market'])
+
     def test_market_filter_off_or_unknown_keeps_both_sides(self):
         for market in (None, {}):
             db = self.db()

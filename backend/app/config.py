@@ -125,6 +125,9 @@ class Settings(BaseSettings):
     # Trade with the market (trend and breakout entries): a long only while BTC's last closed 4h candle
     # closes above its EMA of this many 4h candles, a short only while it closes below (0 = off).
     bot_market_filter_ema: int = Field(default=0, ge=0)
+    # With the filter on, still allow this many open trend/breakout positions taken against BTC's side
+    # (both strategies together, counted per account). 0 = none.
+    bot_market_filter_against_max: int = Field(default=0, ge=0)
     # Stop distance for trend/breakout entries, in 4h ATRs. Position size follows it, so the USDT
     # loss at the stop stays BOT_TREND_RISK_PERCENT of equity.
     bot_trend_stop_atr: float = Field(default=2.0, gt=0)

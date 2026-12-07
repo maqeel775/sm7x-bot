@@ -260,7 +260,7 @@ const nextIn = computed(() => {
             <p class="text-xs font-semibold text-sm-muted">Last market review</p>
             <p class="mt-2 text-lg font-bold">{{ lastReview ? time(lastReview.at) : 'Waiting' }}</p>
             <p class="mt-1 text-xs text-sm-muted">
-              <template v-if="lastReview">{{ lastReview.markets }} markets reviewed · {{ reviewResult(lastReview) }}</template>
+              <template v-if="lastReview">{{ lastReview.markets }} markets reviewed · {{ lastReview.new_trades ? reviewResult(lastReview) : 'No market passed the entry checks' }}</template>
               <template v-else>The first review runs shortly.</template>
             </p>
           </div>
@@ -344,7 +344,11 @@ const nextIn = computed(() => {
         </div>
         <div v-else class="px-5 py-10 text-center">
           <p class="text-sm font-semibold">No open positions</p>
-          <p class="mt-1 text-xs text-sm-muted">New bot positions will appear here.</p>
+          <p v-if="bot.status === 'running' && bot.activity" class="mt-1 text-xs text-sm-muted">
+            The bot opens a position only when a market passes its entry and risk checks.
+            Next market review at {{ time(bot.activity.next_review_at) }}.
+          </p>
+          <p v-else class="mt-1 text-xs text-sm-muted">New bot positions will appear here.</p>
         </div>
       </section>
 

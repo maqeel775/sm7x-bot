@@ -61,6 +61,10 @@ x-demo-env: &demo_env
   # its 4h EMA50, shorts only while it is below. Backtest Jun 2024-Dec 2026 (80 coins, 4+4): drawdown
   # 37R -> 20R, total 160R -> 174R, but Jun 2024-Jun 2025 alone was weaker (59R vs 76R). 0 = off.
   BOT_MARKET_FILTER_EMA: "50"
+  # 7 Dec, owner's choice: still allow 1 open trend/breakout position against BTC's side (both together),
+  # so a flat market below the EMA does not leave whole days without an entry. Backtest: days with no
+  # entry 116 -> 61 of 919, drawdown 22.7R -> 22.6R, total 172R -> 164R (last 12 months 81R -> 69R).
+  BOT_MARKET_FILTER_AGAINST_MAX: "1"
   # The daily Telegram summary showed "(target 6)", a leftover from the paused main strategy.
   # Trend and breakout have no daily trade target, so the summary shows none. Overrides .env.backend.
   BOT_MIN_TRADES_PER_DAY: "0"

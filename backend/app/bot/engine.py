@@ -1273,7 +1273,8 @@ class Engine:
         found = {trend.STRATEGY: readings, donchian.STRATEGY: channels, trend.MARKET_KEY: market}
         if settings.bot_market_filter_ema > 0:
             note = (f" BTC {'above' if market['side'] == 'Buy' else 'below'} its EMA{market['period']} "
-                    f"({market['close']:g} vs {market['ema']:.6g}): {'longs' if market['side'] == 'Buy' else 'shorts'} only."
+                    f"({market['close']:g} vs {market['ema']:.6g}): {'longs' if market['side'] == 'Buy' else 'shorts'} only"
+                    + (f", up to {settings.bot_market_filter_against_max} open against it." if settings.bot_market_filter_against_max else ".")
                     if market else " BTC direction unknown: no market filter this candle.")
         else:
             note = ""
@@ -1315,7 +1316,8 @@ class Engine:
     def open_trend_trades(self, db, bot: Bot, readings: dict, spec: FourHour = TREND, final: bool = False,
                           market: dict | None = None):
         """readings: {symbol: reading} of one 4h strategy; it fills only its own slots. market (from
-        trend.market_direction) limits entries to its side; a skipped coin does not take a slot.
+        trend.market_direction) limits entries to its side, except for BOT_MARKET_FILTER_AGAINST_MAX open
+        positions against it (both 4h strategies together); a skipped coin does not take a slot.
         Returns the symbols still waiting when a BingX stop is not confirmed yet (trend_cycle retries
         them inside the entry window); with final=True they are recorded as skipped instead."""
         entries = sorted((s for s, r in readings.items() if r.entry_side and s in spec.module.SYMBOLS),
@@ -1340,12 +1342,26 @@ class Engine:
             entry_decision(db, bot.user_id, "signal_skipped", reason, f"{spec.label} {symbol}: {message}", snapshot,
                            strategy=spec.strategy, exit_policy="trend_breakeven_flip", **details)
 
-        if market:  # against the market: skipped up front, so they take no slot and are never retried
-            for symbol in [s for s in entries if readings[s].entry_side != market["side"]]:
-                skip(symbol, "against_market", f"BTC closed {'above' if market['side'] == 'Buy' else 'below'} its "
-                     f"EMA{market['period']} ({market['close']:g} vs {market['ema']:.6g}), so only "
-                     f"{'long' if market['side'] == 'Buy' else 'short'} entries are taken.", market=market)
-            entries = [s for s in entries if readings[s].entry_side == market["side"]]
+        # 7 Dec, owner's choice: whole days passed with no entry while BTC stayed under its EMA50. Backtest
+        # (80 coins, Jun 2024-Dec 2026): one position against BTC allowed cut days without an entry from
+        # 116 to 61 of 919, same drawdown (22.6R vs 22.7R), total 164R vs 172R.
+        against_room = (settings.bot_market_filter_against_max - sum(
+            1 for t in tracked if trend.is_trend(t) and (t.signal or {}).get("against_market"))) if market else 0
+
+        def against(symbol):
+            return bool(market) and readings[symbol].entry_side != market["side"]
+
+        def skip_against(symbol):
+            skip(symbol, "against_market", f"BTC closed {'above' if market['side'] == 'Buy' else 'below'} its "
+                 f"EMA{market['period']} ({market['close']:g} vs {market['ema']:.6g}), so only "
+                 f"{'long' if market['side'] == 'Buy' else 'short'} entries are taken"
+                 + (f" beyond the {settings.bot_market_filter_against_max} allowed against it." if
+                    settings.bot_market_filter_against_max else "."), market=market)
+
+        if market and against_room <= 0:  # skipped up front, so they take no slot and are never retried
+            for symbol in [s for s in entries if against(s)]:
+                skip_against(symbol)
+            entries = [s for s in entries if not against(s)]
             db.commit()
         for n, symbol in enumerate(entries):
             if self.protection_pending(tracked):
@@ -1356,6 +1372,9 @@ class Engine:
                     skip(left, "protection_pending", "the stop of a position opened just before was not "
                          "confirmed on the exchange before the entry window closed.")
                 return None
+            if against(symbol) and against_room <= 0:
+                skip_against(symbol)
+                continue
             if slots <= 0:
                 skip(symbol, "slots_full", f"all {spec.max_positions} {spec.label.lower()} slots are in use.",
                      slot_limit=spec.max_positions)
@@ -1381,6 +1400,9 @@ class Engine:
                 continue
             if trade is None:
                 continue
+            if against(symbol):
+                trade.signal = {**trade.signal, "against_market": market}
+                against_room -= 1
             tracked.append(trade)
             slots -= 1
             available -= trade.margin + trade.qty * trade.entry_price * trade.signal["taker_fee_rate"]
