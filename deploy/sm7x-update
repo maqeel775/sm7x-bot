@@ -9,6 +9,12 @@ if [[ -n "$(git status --porcelain)" ]]; then
     git status --short
     exit 1
 fi
-git pull --ff-only origin main
+# The server deploys the aqeel branch; main changes only through pull requests (GitHub ruleset).
+branch=aqeel
+if [[ "$(git rev-parse --abbrev-ref HEAD)" != "$branch" ]]; then
+    echo "Server checkout is not on the $branch branch." >&2
+    exit 1
+fi
+git pull --ff-only origin "$branch"
 # A separate process reads the newly pulled script, avoiding a self-modifying script.
 bash deploy/release.sh

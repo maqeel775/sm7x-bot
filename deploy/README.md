@@ -59,7 +59,7 @@ ignored deployment environment files; never commit them or migration dumps.
 ## Update from Termius
 
 Open the saved host `SM7X Bot · Oracle Frankfurt` (ubuntu, 92.5.3.130, port 22).
-After changes are committed and pushed to GitHub `main`, run:
+After changes are committed and pushed to GitHub `aqeel` (the branch the server deploys), run:
 
     sm7x-update
 
