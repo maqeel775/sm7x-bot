@@ -29,7 +29,10 @@ x-demo-env: &demo_env
   # 60 coins: about 3.3 trades a day, 76% wins, about breakeven (-0.01R a trade, -28R over Jun 2024 -
   # Nov 2026). With 4 + 4, a +2% half booking was +112R and positive every year.
   BOT_TREND_MAX_POSITIONS: "4"
-  BOT_TREND_RISK_PERCENT: "0.12"
+  # 8 Dec, owner's choice (small accounts must earn back their subscription): 0.25% risk per trade.
+  # 0.12% was set for 12 + 12 slots (127R drawdown, about 15% of equity). With 4 + 4 and the 1h pool
+  # the backtest drawdown is 35-46R, so 0.25% keeps it near 9-12% of equity; profit scales the same way.
+  BOT_TREND_RISK_PERCENT: "0.25"
   BOT_TREND_MARGIN_PERCENT: "5"
   BOT_TREND_LEVERAGE: "15"
   # 2026-11-30 evening, owner's choice: book half at +1.6% and move the rest's stop to entry (the
