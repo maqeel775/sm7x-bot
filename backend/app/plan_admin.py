@@ -4,7 +4,7 @@ On the server:
     sudo docker compose -f deploy/compose.yml exec api python -m app.plan_admin show USER_ID
     sudo docker compose -f deploy/compose.yml exec api python -m app.plan_admin grant USER_ID PLAN_ID [DAYS]
 
-PLAN_ID is one of app.subscriptions.PLANS (e.g. t25_month). DAYS defaults to the plan's length.
+PLAN_ID is one of app.subscriptions.PLANS (e.g. t25_week, t25_2weeks, t25_month). DAYS defaults to the plan's length.
 A plan that is still active is extended from its current end; otherwise it starts now.
 """
 

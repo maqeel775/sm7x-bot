@@ -16,16 +16,18 @@ from app.models import BotTrade, Subscription
 
 MIN_BALANCE = 1_000  # USDT of futures balance needed for any plan (owner, 8 Dec: $1,000)
 
-# Paid tiers: (id, balance limit in USDT or None for no limit, price per week, price per month).
+# Paid tiers: (id, balance limit in USDT or None for no limit, price for 1 week, 2 weeks, 1 month).
+# Owner, 8 Dec 2026: the cheapest plan is $20; every other plan and length costs more.
 TIERS = [
-    ("t2", 2_000, 15, 40),
-    ("t5", 5_000, 20, 55),
-    ("t10", 10_000, 29, 79),
-    ("t25", 25_000, 49, 135),
-    ("t50", 50_000, 89, 245),
-    ("t100", 100_000, 159, 439),
-    ("vip", None, 259, 719),
+    ("t2", 2_000, 20, 35, 55),
+    ("t5", 5_000, 25, 45, 69),
+    ("t10", 10_000, 29, 55, 79),
+    ("t25", 25_000, 49, 89, 135),
+    ("t50", 50_000, 89, 159, 245),
+    ("t100", 100_000, 159, 279, 439),
+    ("vip", None, 259, 459, 719),
 ]
+PERIODS = (("week", "1 week", 7), ("2weeks", "2 weeks", 14), ("month", "1 month", 30))
 
 
 def tier_label(limit: int | None) -> str:
@@ -34,10 +36,10 @@ def tier_label(limit: int | None) -> str:
 
 PLANS = [{"id": "week", "name": "Free week", "days": 7, "price": "Free", "usd": 0, "max_balance": None,
           "trial": True, "available": True}]
-for _id, _limit, _week, _month in TIERS:
-    for _period, _days, _usd in (("week", 7, _week), ("month", 30, _month)):
+for _id, _limit, *_prices in TIERS:
+    for (_period, _label, _days), _usd in zip(PERIODS, _prices):
         PLANS.append({"id": f"{_id}_{_period}", "tier": _id, "period": _period,
-                      "name": f"{tier_label(_limit)} · 1 {_period}", "days": _days, "price": f"${_usd}",
+                      "name": f"{tier_label(_limit)} · {_label}", "days": _days, "price": f"${_usd}",
                       "usd": _usd, "max_balance": _limit, "trial": False, "available": False})
 PLANS_BY_ID = {plan["id"]: plan for plan in PLANS}
 
@@ -57,7 +59,7 @@ def tier_for(equity: float | None) -> str | None:
     """The smallest paid tier whose limit covers this balance (None below the minimum or unknown)."""
     if equity is None or equity < MIN_BALANCE:
         return None
-    for tier, limit, _, _ in TIERS:
+    for tier, limit, *_ in TIERS:
         if limit is None or equity <= limit:
             return tier
     return None

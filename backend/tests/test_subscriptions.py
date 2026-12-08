@@ -48,9 +48,14 @@ class SubscriptionTests(unittest.TestCase):
         plans = {p["id"]: p for p in data["plans"]}
         self.assertEqual(plans["week"]["price"], "Free")
         self.assertTrue(plans["week"]["eligible"])
-        self.assertEqual((plans["t25_week"]["price"], plans["t25_month"]["price"]), ("$49", "$135"))
-        self.assertEqual((plans["t5_week"]["price"], plans["t5_month"]["price"]), ("$20", "$55"))
-        self.assertEqual((plans["t2_week"]["price"], plans["t2_month"]["price"]), ("$15", "$40"))
+        price = lambda tier: tuple(plans[f"{tier}_{p}"]["price"] for p in ("week", "2weeks", "month"))
+        self.assertEqual(price("t2"), ("$20", "$35", "$55"))  # the cheapest plan is $20
+        self.assertEqual(price("t5"), ("$25", "$45", "$69"))
+        self.assertEqual(price("t25"), ("$49", "$89", "$135"))
+        self.assertEqual(plans["t2_2weeks"]["days"], 14)
+        paid = [p["usd"] for p in plans.values() if not p["trial"]]
+        self.assertEqual(min(paid), 20)
+        self.assertEqual(sorted(paid).count(20), 1)  # every other plan costs more than $20
         self.assertTrue(plans["t25_month"]["recommended"] and plans["t25_month"]["eligible"])
         self.assertFalse(plans["t10_month"]["eligible"])  # $10k limit is below this balance
         self.assertTrue(plans["vip_month"]["eligible"])  # a bigger plan is allowed

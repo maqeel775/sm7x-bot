@@ -18,7 +18,7 @@ const plan = computed(() => trading.subscription)
 const account = computed(() => trading.account)
 const belowMinimum = computed(() => account.value?.equity != null && account.value.equity < account.value.minimum)
 const freeWeek = computed(() => trading.plans.find((item) => item.trial) || null)
-// Paid plans, one row per balance tier: { tier, limit, week, month, eligible, recommended }
+// Paid plans, one row per balance tier: { tier, limit, week, 2weeks, month, eligible, recommended }
 const tiers = computed(() => {
   const rows = new Map()
   for (const item of trading.plans.filter((p) => !p.trial)) {
@@ -501,10 +501,11 @@ const checklist = [
           <table class="w-full text-sm">
             <thead class="bg-white/[0.02] text-xs text-sm-muted">
               <tr>
-                <th scope="col" class="px-4 py-3 text-left font-semibold">Balance</th>
-                <th scope="col" class="px-4 py-3 text-right font-semibold">1 week</th>
-                <th scope="col" class="px-4 py-3 text-right font-semibold">1 month</th>
-                <th scope="col" class="px-4 py-3 text-right font-semibold"><span class="sr-only">Status</span></th>
+                <th scope="col" class="px-3 sm:px-4 py-3 text-left font-semibold">Balance</th>
+                <th scope="col" class="px-2 sm:px-4 py-3 text-right font-semibold whitespace-nowrap">1 week</th>
+                <th scope="col" class="px-2 sm:px-4 py-3 text-right font-semibold whitespace-nowrap">2 weeks</th>
+                <th scope="col" class="px-3 sm:px-4 py-3 text-right font-semibold whitespace-nowrap">1 month</th>
+                <th scope="col" class="hidden sm:table-cell px-4 py-3 text-right font-semibold"><span class="sr-only">Status</span></th>
               </tr>
             </thead>
             <tbody>
@@ -514,10 +515,16 @@ const checklist = [
                 class="border-t border-sm-line"
                 :class="row.recommended ? 'bg-sm-teal/[0.07]' : row.eligible ? '' : 'opacity-50'"
               >
-                <td class="px-4 py-3 font-bold">{{ tierLabel(row.limit) }}</td>
-                <td class="px-4 py-3 text-right font-extrabold">{{ row.week?.price }}</td>
-                <td class="px-4 py-3 text-right font-extrabold" :class="row.recommended ? 'text-sm-teal' : ''">{{ row.month?.price }}</td>
-                <td class="px-4 py-3 text-right text-xs">
+                <td class="px-3 sm:px-4 py-3 font-bold">
+                  {{ tierLabel(row.limit) }}
+                  <!-- on phones the status sits under the balance instead of in its own column -->
+                  <span v-if="row.recommended" class="sm:hidden mt-1 block w-fit whitespace-nowrap px-2 py-0.5 rounded-full bg-sm-teal text-black text-xs">Your plan</span>
+                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="sm:hidden mt-0.5 block text-xs font-normal text-sm-muted">Too small for your balance</span>
+                </td>
+                <td class="px-2 sm:px-4 py-3 text-right font-extrabold">{{ row.week?.price }}</td>
+                <td class="px-2 sm:px-4 py-3 text-right font-extrabold">{{ row['2weeks']?.price }}</td>
+                <td class="px-3 sm:px-4 py-3 text-right font-extrabold" :class="row.recommended ? 'text-sm-teal' : ''">{{ row.month?.price }}</td>
+                <td class="hidden sm:table-cell px-4 py-3 text-right text-xs">
                   <span v-if="row.recommended" class="px-2 py-0.5 rounded-full bg-sm-teal text-black font-bold">Your plan</span>
                   <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="text-sm-muted">Too small for your balance</span>
                 </td>
