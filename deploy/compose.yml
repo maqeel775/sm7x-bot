@@ -29,13 +29,12 @@ x-demo-env: &demo_env
   # 60 coins: about 3.3 trades a day, 76% wins, about breakeven (-0.01R a trade, -28R over Jun 2024 -
   # Nov 2026). With 4 + 4, a +2% half booking was +112R and positive every year.
   BOT_TREND_MAX_POSITIONS: "4"
-  # 2026-12-08, owner's choice after a dollar backtest (Jun 2024-Dec 2026, 0.10% slippage, compounding):
-  # 0.25% -> +164%, max drawdown 8.2%, at most 9.3% margin used; 0.12% was +60%, drawdown 4.0%.
-  BOT_TREND_RISK_PERCENT: "0.25"
-  # 2026-12-08, owner's choice: at most 1% margin per position (was 5%). Backtest Jun 2024-Dec 2026,
-  # 0.25% risk, 0.10% slippage: it shrinks only stops tighter than 1.7% (1.6% of trades, -20.6R);
-  # +168% vs +164%, max drawdown 7.9% vs 8.2%, at most 5.4% margin used in total.
-  BOT_TREND_MARGIN_PERCENT: "1"
+  # 2026-12-08, owner's choice after a dollar backtest (Jun 2024-Dec 2026, 0.10% slippage, compounding,
+  # 20% total margin limit): 0.5% risk + at most 2% margin per position -> +596%, max drawdown 15.3%,
+  # worst month -5.8%, every year positive, at most 10.8% margin used. Live before: 0.25% risk + 1%
+  # per position -> +168%, drawdown 7.9%. (0.5% with a 1% limit: +550%, same drawdown.)
+  BOT_TREND_RISK_PERCENT: "0.5"
+  BOT_TREND_MARGIN_PERCENT: "2"
   # 2026-12-08, owner's choice: all open bot positions together use at most 20% of equity as margin;
   # a new entry gets only the room left. Backtest Jun 2024-Dec 2026: at most 9.5% used at 0.25% risk.
   BOT_TREND_TOTAL_MARGIN_PERCENT: "20"
