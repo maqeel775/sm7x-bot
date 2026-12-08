@@ -447,7 +447,7 @@ const checklist = [
           <p class="mt-4 text-sm font-semibold">Connect your exchange first</p>
           <p class="mt-1 text-xs text-sm-muted max-w-sm leading-relaxed">
             The bot reads your futures balance and shows the plan for it. Every plan needs at least
-            {{ usd(account?.minimum || 2000) }}.
+            {{ usd(account?.minimum || 1000) }}.
           </p>
         </div>
       </div>
