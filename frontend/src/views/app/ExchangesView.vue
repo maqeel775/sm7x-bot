@@ -13,8 +13,29 @@ const auth = useAuthStore()
 // One exchange at a time: while one is connected the form is replaced by its details.
 const current = computed(() => trading.exchanges[0] || null)
 
-// ---- Plan: step 1, before an exchange can be connected ----
+// ---- Plan: step 2, chosen for the balance the bot reads from the connected exchange ----
 const plan = computed(() => trading.subscription)
+const account = computed(() => trading.account)
+const belowMinimum = computed(() => account.value?.equity != null && account.value.equity < account.value.minimum)
+const freeWeek = computed(() => trading.plans.find((item) => item.trial) || null)
+// Paid plans, one row per balance tier: { tier, limit, week, month, eligible, recommended }
+const tiers = computed(() => {
+  const rows = new Map()
+  for (const item of trading.plans.filter((p) => !p.trial)) {
+    const row = rows.get(item.tier) || { tier: item.tier, limit: item.max_balance, eligible: item.eligible, recommended: item.recommended }
+    row[item.period] = item
+    rows.set(item.tier, row)
+  }
+  return [...rows.values()]
+})
+
+function usd(value) {
+  return `$${Math.round(value).toLocaleString('en-US')}`
+}
+
+function tierLabel(limit) {
+  return limit ? `Up to ${usd(limit)}` : 'Above $100,000'
+}
 const planEnded = computed(() => Boolean(plan.value && !plan.value.active))
 const subscribing = ref('')
 const planMessage = reactive({ text: '', ok: false })
@@ -31,7 +52,7 @@ async function choosePlan(item) {
   planMessage.text = ''
   try {
     const active = await trading.subscribe(item.id)
-    planMessage.text = `${active.name} plan active until ${formatUtc(active.expires_at)}. Now connect your exchange.`
+    planMessage.text = `${active.name} active until ${formatUtc(active.expires_at)}. Start the bot on the Bot page.`
     planMessage.ok = true
   } catch (error) {
     planMessage.text = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
@@ -152,10 +173,9 @@ function formatDate(value) {
 const GUIDE_SEEN = `sm7x_api_key_guide_seen_${auth.accountId}`
 const showGuide = ref(false)
 
-// Opens only when no exchange is connected yet and a plan is active (the form is
-// usable), once both have loaded.
+// Opens only when no exchange is connected yet (step 1), once that has loaded.
 watch(
-  () => trading.loaded && trading.planActive,
+  () => trading.loaded,
   (ready) => {
     if (!ready || current.value) return
     let seen = false
@@ -187,97 +207,11 @@ const checklist = [
 
 <template>
   <div class="grid lg:grid-cols-3 gap-5 items-start">
-    <!-- Plan: chosen before an exchange can be connected -->
-    <section class="panel lg:col-span-3" aria-labelledby="plan-heading">
-      <header class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
-        <h2 id="plan-heading" class="text-sm font-bold">{{ trading.planActive ? 'Your plan' : 'Choose a plan' }}</h2>
-        <p v-if="!trading.planActive && !current" class="text-xs text-sm-muted">Step 1 of 2 · then connect your exchange</p>
-      </header>
-
-      <p v-if="!trading.planLoaded" role="status" class="p-6 text-sm text-sm-muted">Checking your plan</p>
-
-      <!-- Active plan -->
-      <div v-else-if="trading.planActive" class="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-6 p-6">
-        <div class="flex items-center gap-4 min-w-0 flex-1">
-        <span class="grid place-items-center w-10 h-10 shrink-0 rounded-full bg-sm-teal text-black">
-          <NavIcon name="check" class="w-5 h-5" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <p class="text-base font-extrabold">{{ plan.name }} plan · active</p>
-          <p class="mt-1 text-sm text-gray-300">
-            Ends <span class="font-bold text-white">{{ formatUtc(plan.expires_at) }}</span>
-            <span class="text-sm-muted"> · {{ formatLocal(plan.expires_at) }} your time · {{ daysLeft(plan.expires_at) }}</span>
-          </p>
-          <p class="mt-1 text-xs text-sm-muted">At that moment the bot stops and closes all open positions.</p>
-        </div>
-        </div>
-        <p class="text-xs text-sm-muted pl-14 lg:pl-0 lg:text-right">2-week and 1-month plans are coming soon.</p>
-      </div>
-
-      <!-- No plan yet, or the plan ended -->
-      <div v-else class="p-6 space-y-5">
-        <p v-if="planEnded" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-amber-900/20 text-amber-200 border-amber-800/50">
-          Your {{ plan.name }} plan ended on {{ formatUtc(plan.expires_at) }}. The bot was stopped and its positions closed. Choose a plan to trade again.
-        </p>
-        <div class="grid sm:grid-cols-3 gap-3">
-          <div
-            v-for="item in trading.plans"
-            :key="item.id"
-            class="flex flex-col rounded-xl border p-5"
-            :class="item.available ? 'border-sm-teal/50 bg-sm-teal/[0.05]' : 'border-sm-line opacity-70'"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <p class="text-base font-extrabold">{{ item.name }}</p>
-              <span
-                v-if="!item.available"
-                class="px-2 py-0.5 rounded-full border border-[#35423c] text-[11px] font-semibold text-sm-muted"
-              >
-                Coming soon
-              </span>
-            </div>
-            <p class="mt-1 text-2xl font-extrabold" :class="item.available ? 'text-sm-teal' : 'text-[#56615c]'">
-              {{ item.available ? item.price : '—' }}
-            </p>
-            <p class="mt-1 text-xs text-sm-muted">{{ item.days }} days of automated trading</p>
-            <div v-if="item.available && item.ends_at" class="mt-3 pt-3 border-t border-sm-teal/20">
-              <p class="text-xs text-sm-muted">If you subscribe now, it ends</p>
-              <p class="mt-0.5 text-sm font-bold text-white">{{ formatUtc(item.ends_at) }}</p>
-              <p class="mt-0.5 text-xs text-sm-muted">{{ formatLocal(item.ends_at) }} your time</p>
-              <p class="mt-2 text-xs text-sm-muted leading-relaxed">
-                Plans end at 00:00 UTC. The bot then stops and closes all open positions.
-              </p>
-            </div>
-            <button
-              type="button"
-              :disabled="!item.available || Boolean(subscribing)"
-              class="mt-4 h-10 rounded-lg text-sm font-extrabold transition-colors"
-              :class="
-                item.available
-                  ? 'bg-sm-teal hover:bg-teal-300 text-black cursor-pointer disabled:opacity-60 disabled:cursor-progress'
-                  : 'border border-sm-line text-[#56615c] cursor-not-allowed'
-              "
-              @click="choosePlan(item)"
-            >
-              {{ !item.available ? 'Coming soon' : subscribing === item.id ? 'Subscribing' : `Subscribe for ${item.name}` }}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <p
-        v-if="planMessage.text"
-        :role="planMessage.ok ? 'status' : 'alert'"
-        class="mx-6 mb-6 p-3 rounded-lg text-xs font-semibold leading-relaxed border"
-        :class="planMessage.ok ? 'bg-sm-teal/10 text-sm-teal border-sm-teal/30' : 'bg-red-900/25 text-red-200 border-red-900/60'"
-      >
-        {{ planMessage.text }}
-      </p>
-    </section>
-
     <!-- Connect form -->
     <section class="panel lg:col-span-2">
-      <header class="px-6 py-4 border-b border-sm-line">
+      <header class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
         <h2 class="text-sm font-bold">{{ current ? 'Your exchange' : 'Connect an exchange' }}</h2>
+        <p v-if="trading.loaded && !current" class="text-xs text-sm-muted">Step 1 of 2 · then choose your plan</p>
       </header>
 
       <p v-if="!trading.loaded" role="status" class="p-6 text-sm text-sm-muted">Checking your exchange connection</p>
@@ -355,19 +289,6 @@ const checklist = [
           </button>
         </div>
         <p v-if="removeError" role="alert" class="text-xs font-semibold text-red-200">{{ removeError }}</p>
-      </div>
-
-      <!-- No active plan: connecting is locked until one is chosen above -->
-      <div v-else-if="!trading.planActive" class="p-6">
-        <div class="flex flex-col items-center text-center py-8 rounded-xl border border-dashed border-sm-line">
-          <span class="grid place-items-center w-11 h-11 rounded-full border border-[#35423c] text-[#56615c]">
-            <NavIcon name="lock" class="w-5 h-5" />
-          </span>
-          <p class="mt-4 text-sm font-semibold">{{ trading.planLoaded ? 'Choose a plan first' : 'Checking your plan' }}</p>
-          <p v-if="trading.planLoaded" class="mt-1 text-xs text-sm-muted max-w-xs leading-relaxed">
-            Subscribe to a plan above, then connect Bybit, WEEX or BingX here.
-          </p>
-        </div>
       </div>
 
       <form v-else class="p-6 space-y-6" novalidate @submit.prevent="submit">
@@ -483,6 +404,142 @@ const checklist = [
         </p>
       </div>
     </aside>
+
+    <!-- Plan: step 2, after the exchange is connected (the plan follows its balance) -->
+    <section class="panel lg:col-span-3" aria-labelledby="plan-heading">
+      <header class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-sm-line">
+        <h2 id="plan-heading" class="text-sm font-bold">{{ trading.planActive ? 'Your plan' : 'Choose a plan' }}</h2>
+        <p v-if="!trading.planActive" class="text-xs text-sm-muted">Step 2 of 2 · then start the bot</p>
+      </header>
+
+      <p v-if="!trading.planLoaded" role="status" class="p-6 text-sm text-sm-muted">Checking your plan</p>
+
+      <!-- Active plan -->
+      <div v-else-if="trading.planActive" class="p-6 space-y-4">
+        <div class="flex items-center gap-4 min-w-0">
+          <span class="grid place-items-center w-10 h-10 shrink-0 rounded-full bg-sm-teal text-black">
+            <NavIcon name="check" class="w-5 h-5" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-base font-extrabold">{{ plan.name }} · active</p>
+            <p class="mt-1 text-sm text-gray-300">
+              Ends <span class="font-bold text-white">{{ formatUtc(plan.expires_at) }}</span>
+              <span class="text-sm-muted"> · {{ formatLocal(plan.expires_at) }} your time · {{ daysLeft(plan.expires_at) }}</span>
+            </p>
+            <p class="mt-1 text-xs text-sm-muted">
+              {{ plan.max_balance ? `The bot trades with up to ${usd(plan.max_balance)} of your balance.` : 'No balance limit.' }}
+              When the plan ends the bot stops and closes all open positions.
+            </p>
+          </div>
+        </div>
+        <p v-if="account?.over_limit" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-amber-900/20 text-amber-200 border-amber-800/50">
+          Your balance is {{ usd(account.equity) }}, and this plan trades with up to {{ usd(plan.max_balance) }} of it.
+          Contact SM7X support to upgrade and trade with your full balance.
+        </p>
+      </div>
+
+      <!-- No exchange yet: the plan comes after it -->
+      <div v-else-if="!account?.connected" class="p-6">
+        <div class="flex flex-col items-center text-center py-8 rounded-xl border border-dashed border-sm-line">
+          <span class="grid place-items-center w-11 h-11 rounded-full border border-[#35423c] text-[#56615c]">
+            <NavIcon name="lock" class="w-5 h-5" />
+          </span>
+          <p class="mt-4 text-sm font-semibold">Connect your exchange first</p>
+          <p class="mt-1 text-xs text-sm-muted max-w-sm leading-relaxed">
+            The bot reads your futures balance and shows the plan for it. Every plan needs at least
+            {{ usd(account?.minimum || 5000) }}.
+          </p>
+        </div>
+      </div>
+
+      <!-- Connected, no active plan -->
+      <div v-else class="p-6 space-y-5">
+        <p v-if="planEnded" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-amber-900/20 text-amber-200 border-amber-800/50">
+          Your {{ plan.name }} plan ended on {{ formatUtc(plan.expires_at) }}. The bot was stopped and its positions closed. Choose a plan to trade again.
+        </p>
+
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <p class="text-sm text-gray-300">
+            Futures balance on {{ account.exchange }}:
+            <span v-if="account.equity != null" class="font-extrabold text-white">{{ usd(account.equity) }}</span>
+            <span v-else class="text-sm-muted">not available</span>
+          </p>
+          <p class="text-xs text-sm-muted">Minimum for every plan: {{ usd(account.minimum) }}</p>
+        </div>
+        <p v-if="account.error" role="alert" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-red-900/25 text-red-200 border-red-900/60">
+          {{ account.error }}
+        </p>
+        <p v-else-if="belowMinimum" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-amber-900/20 text-amber-200 border-amber-800/50">
+          The bot needs at least {{ usd(account.minimum) }} in your futures account to trade. Add funds, then refresh this page.
+        </p>
+
+        <!-- Free first week -->
+        <div
+          v-if="freeWeek && trading.trialAvailable"
+          class="flex flex-col sm:flex-row sm:items-center gap-4 rounded-xl border p-5"
+          :class="freeWeek.eligible ? 'border-sm-teal/50 bg-sm-teal/[0.05]' : 'border-sm-line opacity-70'"
+        >
+          <div class="flex-1 min-w-0">
+            <p class="text-base font-extrabold">Free week <span class="ml-1 text-sm-teal">Free</span></p>
+            <p class="mt-1 text-xs text-sm-muted leading-relaxed">
+              7 days of automated trading on your full balance, once per account.
+              <template v-if="freeWeek.eligible"> If you start now it ends {{ formatUtc(freeWeek.ends_at) }}.</template>
+            </p>
+          </div>
+          <button
+            type="button"
+            :disabled="!freeWeek.eligible || Boolean(subscribing)"
+            class="h-10 px-5 rounded-lg text-sm font-extrabold transition-colors bg-sm-teal hover:bg-teal-300 text-black cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            @click="choosePlan(freeWeek)"
+          >
+            {{ subscribing === freeWeek.id ? 'Starting' : 'Start free week' }}
+          </button>
+        </div>
+
+        <!-- Paid plans by balance -->
+        <div class="rounded-xl border border-sm-line overflow-hidden">
+          <table class="w-full text-sm">
+            <thead class="bg-white/[0.02] text-xs text-sm-muted">
+              <tr>
+                <th scope="col" class="px-4 py-3 text-left font-semibold">Balance</th>
+                <th scope="col" class="px-4 py-3 text-right font-semibold">1 week</th>
+                <th scope="col" class="px-4 py-3 text-right font-semibold">1 month</th>
+                <th scope="col" class="px-4 py-3 text-right font-semibold"><span class="sr-only">Status</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in tiers"
+                :key="row.tier"
+                class="border-t border-sm-line"
+                :class="row.recommended ? 'bg-sm-teal/[0.07]' : row.eligible ? '' : 'opacity-50'"
+              >
+                <td class="px-4 py-3 font-bold">{{ tierLabel(row.limit) }}</td>
+                <td class="px-4 py-3 text-right font-extrabold">{{ row.week?.price }}</td>
+                <td class="px-4 py-3 text-right font-extrabold" :class="row.recommended ? 'text-sm-teal' : ''">{{ row.month?.price }}</td>
+                <td class="px-4 py-3 text-right text-xs">
+                  <span v-if="row.recommended" class="px-2 py-0.5 rounded-full bg-sm-teal text-black font-bold">Your plan</span>
+                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="text-sm-muted">Below your balance</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="px-4 py-3 border-t border-sm-line text-xs text-sm-muted leading-relaxed">
+            Paid plans are activated by SM7X support: contact support to pay and activate yours.
+            Each plan trades with up to its balance limit.
+          </p>
+        </div>
+      </div>
+
+      <p
+        v-if="planMessage.text"
+        :role="planMessage.ok ? 'status' : 'alert'"
+        class="mx-6 mb-6 p-3 rounded-lg text-xs font-semibold leading-relaxed border"
+        :class="planMessage.ok ? 'bg-sm-teal/10 text-sm-teal border-sm-teal/30' : 'bg-red-900/25 text-red-200 border-red-900/60'"
+      >
+        {{ planMessage.text }}
+      </p>
+    </section>
 
 
     <Teleport to="body">

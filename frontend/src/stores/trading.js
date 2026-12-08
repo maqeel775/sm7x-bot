@@ -14,10 +14,14 @@ export const useTradingStore = defineStore('trading', {
     summaries: {},
     // From /api/bot: { status, rules, today, open_trades, events, telegram, network, last_error, ... }
     bot: null,
-    // From /api/subscription. plans: [{ id, name, days, price, available }]
-    // subscription: { plan, name, started_at, expires_at, active } or null
+    // From /api/subscription. plans: [{ id, name, days, price, usd, max_balance, trial, tier, period,
+    //   available, eligible, recommended, ends_at }]
+    // subscription: { plan, name, max_balance, started_at, expires_at, active } or null
+    // account: { connected, exchange, equity, error, minimum, recommended_tier, over_limit }
     plans: [],
     subscription: null,
+    account: null,
+    trialAvailable: false,
     planLoaded: false,
   }),
   getters: {
@@ -46,6 +50,7 @@ export const useTradingStore = defineStore('trading', {
       })
       if (saved) {
         this.exchanges = [...this.exchanges.filter((item) => item.id !== saved.id), saved]
+        this.loadSubscription().catch(() => {}) // the plans follow the balance just connected
       }
       return saved
     },
@@ -60,22 +65,25 @@ export const useTradingStore = defineStore('trading', {
       this.exchanges = this.exchanges.filter((item) => item.id !== id)
       const { [id]: _removed, ...rest } = this.summaries
       this.summaries = rest
+      this.loadSubscription().catch(() => {})
     },
     async loadSubscription() {
       try {
-        const data = await api.get('/subscription')
-        this.plans = data.plans || []
-        this.subscription = data.subscription
+        this.applySubscription(await api.get('/subscription'))
       } finally {
         this.planLoaded = true
       }
     },
-    // Free for now: subscribing activates the plan straight away.
-    async subscribe(plan) {
-      const data = await api.post('/subscription', { plan })
-      this.plans = data.plans || this.plans
+    applySubscription(data) {
+      this.plans = data.plans || []
       this.subscription = data.subscription
-      return data.subscription
+      this.account = data.account || null
+      this.trialAvailable = Boolean(data.trial_available)
+    },
+    // Only the free week is taken online; paid plans are activated by SM7X support.
+    async subscribe(plan) {
+      this.applySubscription(await api.post('/subscription', { plan }))
+      return this.subscription
     },
     async loadBot() {
       this.bot = await api.get('/bot')
@@ -120,6 +128,8 @@ export const useTradingStore = defineStore('trading', {
       this.bot = null
       this.plans = []
       this.subscription = null
+      this.account = null
+      this.trialAvailable = false
       this.planLoaded = false
     },
   },

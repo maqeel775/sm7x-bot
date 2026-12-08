@@ -129,6 +129,16 @@ export const faqs = [
   },
   {
     category: 'account',
+    question: 'How do I choose a plan?',
+    answer: 'Connect your exchange first. The bot reads your futures balance and shows the plan for it. Every plan needs at least $5,000. Your first week is free; paid plans are activated by SM7X support.',
+  },
+  {
+    category: 'account',
+    question: 'What if my balance grows above my plan?',
+    answer: 'The bot keeps trading, but only with up to your plan\'s balance limit. Contact SM7X support to upgrade and trade with your full balance.',
+  },
+  {
+    category: 'account',
     question: 'What happens when my plan ends?',
     answer: 'The bot stops and closes its open trades. Choose a plan on the Exchanges page to start again.',
   },

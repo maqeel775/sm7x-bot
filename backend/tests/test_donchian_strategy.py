@@ -45,6 +45,7 @@ class SignalTests(unittest.TestCase):
 
 class EngineTests(unittest.TestCase):
     def setUp(self):
+        cap = patch('app.bot.engine.subscriptions.balance_cap', return_value=None); cap.start(); self.addCleanup(cap.stop)  # no plan limit
         self.client = Mock()
         self.client.taker_fee_rate.return_value = .00055
         self.client.trading_balance.return_value = (10_000., 10_000.)
@@ -305,6 +306,7 @@ class BingXDeferredEntryTests(unittest.TestCase):
     they are retried inside the 30-minute window instead of being dropped silently."""
 
     def setUp(self):
+        cap = patch('app.bot.engine.subscriptions.balance_cap', return_value=None); cap.start(); self.addCleanup(cap.stop)  # no plan limit
         self.client = Mock()
         self.client.taker_fee_rate.return_value = .00055
         self.client.trading_balance.return_value = (10_000., 10_000.)

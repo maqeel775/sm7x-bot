@@ -1414,6 +1414,9 @@ class Engine:
         if settings.bot_margin_mode == "cross":
             self.client.ensure_margin_mode(key, secret)
         equity, available = self.client.trading_balance(key, secret)
+        cap = subscriptions.balance_cap(db, bot.user_id, self.now())
+        if cap is not None and equity > cap:
+            equity = cap  # a paid plan trades with at most its balance limit (8 Dec 2026)
         margin = equity * settings.bot_trend_margin_percent / 100
         risk_budget = equity * settings.bot_trend_risk_percent / 100
 

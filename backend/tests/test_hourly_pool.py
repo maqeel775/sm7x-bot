@@ -18,6 +18,7 @@ DOWN = {'side': 'Sell', 'close': 47585., 'ema': 50954., 'period': 50, 'candle_st
 
 class HourlyPoolTests(unittest.TestCase):
     def setUp(self):
+        cap = patch('app.bot.engine.subscriptions.balance_cap', return_value=None); cap.start(); self.addCleanup(cap.stop)  # no plan limit
         self.client = Mock()
         self.client.taker_fee_rate.return_value = .00055
         self.client.trading_balance.return_value = (10_000., 10_000.)

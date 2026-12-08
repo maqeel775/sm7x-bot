@@ -54,14 +54,14 @@ const steps = computed(() => [
     state: 'done',
   },
   {
-    title: 'Choose a plan',
-    detail: plan.value?.active ? plan.value.name : 'Select a trading plan',
-    state: plan.value?.active ? 'done' : 'current',
-  },
-  {
     title: 'Connect an exchange',
     detail: trading.hasExchange ? 'Connected' : 'Paste a trade-only API key',
-    state: trading.hasExchange ? 'done' : plan.value?.active ? 'current' : 'locked',
+    state: trading.hasExchange ? 'done' : 'current',
+  },
+  {
+    title: 'Choose a plan',
+    detail: plan.value?.active ? plan.value.name : 'The plan follows your balance',
+    state: plan.value?.active ? 'done' : trading.hasExchange ? 'current' : 'locked',
   },
   {
     title: 'Start the bot',
@@ -88,10 +88,17 @@ const status = computed(() => {
       action: planError.value ? { label: 'View plans', to: { name: 'exchanges' } } : null,
     }
   }
+  if (!trading.hasExchange) {
+    return {
+      headline: 'Your bot is not running yet',
+      text: 'Connect an exchange first. It needs a key that can trade, never one that can withdraw. Then choose the plan for your balance.',
+      action: { label: 'Connect an exchange', to: { name: 'exchanges' } },
+    }
+  }
   if (!plan.value?.active) {
     return {
       headline: plan.value ? 'Your trading plan has ended' : 'Choose your trading plan',
-      text: trading.hasExchange ? 'Choose a plan to start trading again.' : 'Choose a plan, then connect your exchange.',
+      text: plan.value ? 'Choose a plan to start trading again.' : 'Your exchange is connected. Choose the plan for your balance.',
       action: { label: 'Choose a plan', to: { name: 'exchanges' } },
     }
   }
@@ -592,7 +599,7 @@ const figures = computed(() => {
             Your exchange balance will appear here after connection.
           </p>
           <RouterLink v-if="setupKnown" :to="{ name: 'exchanges' }" class="mt-4 text-xs font-bold text-sm-teal hover:underline">
-            {{ plan?.active ? 'Connect an exchange' : 'Choose a plan' }}
+            Connect an exchange
           </RouterLink>
         </div>
         <p class="flex items-start gap-2 px-6 py-4 border-t border-sm-line text-xs text-sm-muted leading-relaxed">

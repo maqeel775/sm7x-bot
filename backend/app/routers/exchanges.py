@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app import subscriptions
 from app.crypto import KeyStoreError, decrypt, encrypt
 from app.database import get_db
 from app.deps import get_current_user
@@ -36,14 +35,13 @@ def connect_exchange(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Check the key with the exchange, then save it encrypted.
+    """Check the key with the exchange, then save it encrypted. Comes before the plan (since
+    8 Dec 2026): the plan is chosen for the balance the bot reads from this account.
 
     A user has one exchange connection at a time. To use a different key or
     exchange, they disconnect the current one first.
     """
     db.scalar(select(User.id).where(User.id == user.id).with_for_update())
-    if subscriptions.active(db, user.id) is None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, subscriptions.NO_PLAN)
     existing = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
     if existing is not None:
         raise HTTPException(

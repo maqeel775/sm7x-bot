@@ -1,25 +1,85 @@
 """Subscription plans and the checks that use them.
 
-A user subscribes before connecting an exchange. While a plan is active the bot
-can be started; when it ends the worker stops the bot and closes its positions.
-The 1-week plan is free for now; longer plans are listed as coming soon.
+Order since 8 Dec 2026: connect an exchange first, then choose a plan, then start the bot.
+The bot reads the futures balance of the connected account, so the plan always matches it:
+- a free first week for users who have not traded with the bot yet,
+- paid plans by balance, each trading at most up to its balance limit (activated by SM7X
+  support until online payment exists: python -m app.plan_admin).
+Every plan needs at least MIN_BALANCE USDT. When a plan ends the worker stops the bot.
 """
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import exists, insert, select
+from sqlalchemy import exists, select
 
-from app.models import ExchangeConnection, Subscription
+from app.models import BotTrade, Subscription
 
-PLANS = [
-    {"id": "week", "name": "1 week", "days": 7, "price": "Free", "available": True},
-    {"id": "two_weeks", "name": "2 weeks", "days": 14, "price": None, "available": False},
-    {"id": "month", "name": "1 month", "days": 30, "price": None, "available": False},
+MIN_BALANCE = 5_000  # USDT of futures balance needed for any plan
+
+# Paid tiers: (id, balance limit in USDT or None for no limit, price per week, price per month).
+TIERS = [
+    ("t10", 10_000, 19, 49),
+    ("t25", 25_000, 39, 99),
+    ("t50", 50_000, 79, 199),
+    ("t100", 100_000, 149, 399),
+    ("vip", None, 249, 699),
 ]
+
+
+def tier_label(limit: int | None) -> str:
+    return f"Up to ${limit:,}" if limit else "Above $100,000"
+
+
+PLANS = [{"id": "week", "name": "Free week", "days": 7, "price": "Free", "usd": 0, "max_balance": None,
+          "trial": True, "available": True}]
+for _id, _limit, _week, _month in TIERS:
+    for _period, _days, _usd in (("week", 7, _week), ("month", 30, _month)):
+        PLANS.append({"id": f"{_id}_{_period}", "tier": _id, "period": _period,
+                      "name": f"{tier_label(_limit)} · 1 {_period}", "days": _days, "price": f"${_usd}",
+                      "usd": _usd, "max_balance": _limit, "trial": False, "available": False})
 PLANS_BY_ID = {plan["id"]: plan for plan in PLANS}
 
-NO_PLAN = "Choose a plan on the Exchanges page before connecting an exchange."
+NO_EXCHANGE = "Connect your exchange first. The bot reads your futures balance to show the plan for it."
+NO_PLAN = "Choose a plan on the Exchanges page to start the bot."
 PLAN_ENDED = "Your plan has ended. Choose a plan on the Exchanges page to start the bot again."
+TRIAL_USED = "The free week is for accounts that have not traded with the bot yet. Choose a paid plan."
+PAID_BY_SUPPORT = "Paid plans are activated by SM7X support. Contact support to pay and activate this plan."
+
+
+def below_minimum(equity: float) -> str:
+    return (f"Your futures balance is ${equity:,.0f}. The bot needs at least ${MIN_BALANCE:,} "
+            f"to trade. Add funds, then choose a plan.")
+
+
+def tier_for(equity: float | None) -> str | None:
+    """The smallest paid tier whose limit covers this balance (None below the minimum or unknown)."""
+    if equity is None or equity < MIN_BALANCE:
+        return None
+    for tier, limit, _, _ in TIERS:
+        if limit is None or equity <= limit:
+            return tier
+    return None
+
+
+def trial_open(db, user_id: int) -> bool:
+    """The free week is for users the bot has not traded for yet."""
+    return not db.scalar(select(exists().where(BotTrade.user_id == user_id)))
+
+
+def eligible(plan: dict, equity: float | None, trial: bool) -> bool:
+    if equity is None or equity < MIN_BALANCE:
+        return False
+    if plan["trial"]:
+        return trial
+    return plan["max_balance"] is None or equity <= plan["max_balance"]
+
+
+def balance_cap(db, user_id: int, now: datetime | None = None) -> float | None:
+    """The balance the bot trades with at most under the user's active plan (None = no limit)."""
+    subscription = active(db, user_id, now)
+    if subscription is None:
+        return None
+    return PLANS_BY_ID.get(subscription.plan, {}).get("max_balance")
 
 
 def plan_end(start: datetime, days: int) -> datetime:
@@ -34,10 +94,12 @@ def plan_end(start: datetime, days: int) -> datetime:
     return midnight if midnight == end else midnight + timedelta(days=1)
 
 
-def plan_list(now: datetime | None = None) -> list[dict]:
-    """The plans, each with the exact end it would have if bought now."""
+def plan_list(now: datetime | None = None, equity: float | None = None, trial: bool = True) -> list[dict]:
+    """The plans, each with the exact end it would have if bought now and whether this balance fits it."""
     now = now or datetime.now(timezone.utc)
-    return [{**plan, "ends_at": plan_end(now, plan["days"])} for plan in PLANS]
+    recommended = tier_for(equity)
+    return [{**plan, "ends_at": plan_end(now, plan["days"]), "eligible": eligible(plan, equity, trial),
+             "recommended": plan.get("tier") == recommended} for plan in PLANS]
 
 
 def aware(moment: datetime) -> datetime:
@@ -66,26 +128,8 @@ def describe(subscription: Subscription | None, now: datetime | None = None) -> 
     return {
         "plan": subscription.plan,
         "name": plan["name"],
+        "max_balance": plan.get("max_balance"),
         "started_at": aware(subscription.started_at),
         "expires_at": aware(subscription.expires_at),
         "active": is_active(subscription, now),
     }
-
-
-def grant_existing(db, days: int = 7, now: datetime | None = None) -> int:
-    """Give a plan to users who connected an exchange before plans existed.
-
-    Only users with a connection and no subscription row at all are covered, so
-    it runs safely on every start: everyone who connects later subscribed first.
-    Works with a Session or a Connection. Returns how many users were covered.
-    """
-    now = now or datetime.now(timezone.utc)
-    user_ids = db.execute(
-        select(ExchangeConnection.user_id).distinct().where(
-            ~exists().where(Subscription.user_id == ExchangeConnection.user_id))
-    ).scalars().all()
-    if user_ids:
-        db.execute(insert(Subscription), [
-            {"user_id": uid, "plan": "week", "started_at": now, "expires_at": plan_end(now, days)}
-            for uid in user_ids])
-    return len(user_ids)

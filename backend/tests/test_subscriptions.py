@@ -7,11 +7,11 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app import subscriptions
+from app import plan_admin, subscriptions
 from app.bot.engine import Engine
 from app.database import Base
 from app.exchanges.registry import CLIENTS
-from app.models import Bot, BotEvent, ExchangeConnection, Subscription, User
+from app.models import Bot, BotEvent, BotTrade, ExchangeConnection, Subscription, User
 from app.routers.bot import start_bot
 from app.routers.exchanges import connect_exchange
 from app.routers.subscription import SubscribeRequest, get_subscription, subscribe
@@ -38,16 +38,42 @@ class SubscriptionTests(unittest.TestCase):
         self.db.commit()
 
     # ---- plans and subscribing ---------------------------------------------------
-    def test_lists_plans_with_only_one_week_available(self):
-        data = get_subscription(self.user, self.db)
-        self.assertEqual([(p["id"], p["available"]) for p in data["plans"]],
-                         [("week", True), ("two_weeks", False), ("month", False)])
+    def balance(self, equity, connected=True):
+        connection = SimpleNamespace(exchange_name="Bybit") if connected else None
+        return patch("app.routers.subscription.account_balance", return_value=(connection, equity, None))
+
+    def test_plans_are_offered_for_the_connected_balance(self):
+        with self.balance(18_000):
+            data = get_subscription(self.user, self.db)
+        plans = {p["id"]: p for p in data["plans"]}
+        self.assertEqual(plans["week"]["price"], "Free")
+        self.assertTrue(plans["week"]["eligible"])
+        self.assertEqual((plans["t25_week"]["price"], plans["t25_month"]["price"]), ("$39", "$99"))
+        self.assertTrue(plans["t25_month"]["recommended"] and plans["t25_month"]["eligible"])
+        self.assertFalse(plans["t10_month"]["eligible"])  # $10k limit is below this balance
+        self.assertTrue(plans["vip_month"]["eligible"])  # a bigger plan is allowed
+        self.assertEqual(data["account"]["recommended_tier"], "t25")
         self.assertIsNone(data["subscription"])
 
-    def test_subscribing_to_a_week_ends_at_utc_midnight_after_seven_days(self):
-        data = subscribe(SubscribeRequest(plan="week"), self.user, self.db)["subscription"]
+    def test_tiers_follow_the_balance(self):
+        self.assertIsNone(subscriptions.tier_for(4_999))
+        self.assertEqual([subscriptions.tier_for(x) for x in (5_000, 10_000, 10_001, 50_000, 100_001)],
+                         ["t10", "t10", "t25", "t50", "vip"])
+
+    def test_free_week_needs_an_exchange_and_the_minimum_balance(self):
+        with self.balance(None, connected=False), self.assertRaises(HTTPException) as refused:
+            subscribe(SubscribeRequest(plan="week"), self.user, self.db)
+        self.assertEqual(refused.exception.detail, subscriptions.NO_EXCHANGE)
+        with self.balance(3_200), self.assertRaises(HTTPException) as refused:
+            subscribe(SubscribeRequest(plan="week"), self.user, self.db)
+        self.assertIn("at least $5,000", refused.exception.detail)
+        self.assertIsNone(subscriptions.current(self.db, 1))
+
+    def test_subscribing_to_the_free_week_ends_at_utc_midnight_after_seven_days(self):
+        with self.balance(8_000):
+            data = subscribe(SubscribeRequest(plan="week"), self.user, self.db)["subscription"]
         self.assertTrue(data["active"])
-        self.assertEqual(data["name"], "1 week")
+        self.assertEqual((data["name"], data["max_balance"]), ("Free week", None))
         end = data["expires_at"].astimezone(timezone.utc)
         self.assertEqual((end.hour, end.minute, end.second, end.microsecond), (0, 0, 0, 0))
         length = end - data["started_at"]
@@ -69,38 +95,47 @@ class SubscriptionTests(unittest.TestCase):
         now = datetime(2026, 11, 24, 16, 57, tzinfo=timezone.utc)
         ends = {p["id"]: p["ends_at"] for p in subscriptions.plan_list(now)}
         self.assertEqual(ends["week"], datetime(2026, 12, 2, tzinfo=timezone.utc))
+        self.assertEqual(ends["t10_month"], datetime(2026, 12, 25, tzinfo=timezone.utc))
 
-    def test_coming_soon_and_unknown_plans_are_refused(self):
-        for plan, text in (("two_weeks", "2 weeks plan is coming soon"), ("month", "1 month plan is coming soon"),
-                           ("year", "Unknown plan")):
-            with self.subTest(plan=plan), self.assertRaises(HTTPException) as refused:
+    def test_paid_and_unknown_plans_are_refused_online(self):
+        for plan, text in (("t25_month", "activated by SM7X support"), ("year", "Unknown plan")):
+            with self.subTest(plan=plan), self.balance(18_000), self.assertRaises(HTTPException) as refused:
                 subscribe(SubscribeRequest(plan=plan), self.user, self.db)
             self.assertEqual(refused.exception.status_code, 400)
             self.assertIn(text, refused.exception.detail)
         self.assertIsNone(subscriptions.current(self.db, 1))
 
-    def test_cannot_subscribe_again_while_active_but_can_renew_after_expiry(self):
-        subscribe(SubscribeRequest(plan="week"), self.user, self.db)
-        with self.assertRaises(HTTPException) as again:
+    def test_free_week_only_before_the_bot_has_traded(self):
+        with self.balance(8_000):
             subscribe(SubscribeRequest(plan="week"), self.user, self.db)
-        self.assertEqual(again.exception.status_code, 409)
-        row = subscriptions.current(self.db, 1)
-        row.expires_at = self.now - timedelta(minutes=1)
-        self.db.commit()
-        renewed = subscribe(SubscribeRequest(plan="week"), self.user, self.db)["subscription"]
-        self.assertTrue(renewed["active"])
-        self.assertEqual(len(self.db.scalars(select(Subscription)).all()), 1)
+            with self.assertRaises(HTTPException) as again:
+                subscribe(SubscribeRequest(plan="week"), self.user, self.db)
+            self.assertEqual(again.exception.status_code, 409)
+            row = subscriptions.current(self.db, 1)
+            row.expires_at = self.now - timedelta(minutes=1)
+            self.db.add(BotTrade(user_id=1, exchange_name="Bybit", network="demo trading", symbol="ETHUSDT", side="Buy",
+                                 qty=1.0, leverage=15, margin=1.0, entry_price=1.0, take_profit=1.1, stop_loss=0.9,
+                                 status="closed", order_link_id="t-1", opened_at=self.now, signal={}))
+            self.db.commit()
+            with self.assertRaises(HTTPException) as used:
+                subscribe(SubscribeRequest(plan="week"), self.user, self.db)
+        self.assertEqual(used.exception.detail, subscriptions.TRIAL_USED)
 
     # ---- gates -------------------------------------------------------------------
-    def test_connecting_an_exchange_needs_an_active_plan(self):
+    def test_connecting_an_exchange_no_longer_needs_a_plan(self):
         request = ExchangeConnectRequest(exchange_name="Bybit", api_key="key", api_secret="secret")
-        with self.assertRaises(HTTPException) as refused:
-            connect_exchange(request, self.user, self.db)
-        self.assertEqual(refused.exception.status_code, 403)
-        self.assertEqual(refused.exception.detail, subscriptions.NO_PLAN)
+        info = SimpleNamespace(can_withdraw=False, can_transfer=False, can_trade=True, expires_at=None)
+        with patch.object(CLIENTS["Bybit"], "check_key", return_value=info), \
+                patch("app.routers.exchanges.encrypt", side_effect=lambda x: "enc"):
+            saved = connect_exchange(request, self.user, self.db)
+        self.assertEqual(saved.exchange_name, "Bybit")
+        self.assertIsNone(subscriptions.current(self.db, 1))
 
     def test_starting_the_bot_needs_an_active_plan(self):
         self.connect_row(1)
+        with self.assertRaises(HTTPException) as refused:
+            start_bot(self.user, self.db)
+        self.assertEqual((refused.exception.status_code, refused.exception.detail), (403, subscriptions.NO_PLAN))
         self.db.add(Subscription(user_id=1, plan="week", started_at=self.now - timedelta(days=8),
                                  expires_at=self.now - timedelta(days=1)))
         self.db.commit()
@@ -109,22 +144,26 @@ class SubscriptionTests(unittest.TestCase):
         self.assertEqual(refused.exception.status_code, 403)
         self.assertEqual(refused.exception.detail, subscriptions.PLAN_ENDED)
 
-    # ---- existing users ------------------------------------------------------------
-    def test_users_connected_before_plans_get_one_week_once(self):
-        self.connect_row(1)
-        self.connect_row(2, "BingX")
-        self.db.add(Subscription(user_id=2, plan="week", started_at=self.now - timedelta(days=9),
-                                 expires_at=self.now - timedelta(days=2)))
+    # ---- balance limit -----------------------------------------------------------
+    def test_paid_plan_caps_the_balance_and_flags_it(self):
+        self.db.add(Subscription(user_id=1, plan="t10_month", started_at=self.now, expires_at=self.now + timedelta(days=30)))
         self.db.commit()
-        self.assertEqual(subscriptions.grant_existing(self.db, now=self.now), 1)
+        self.assertEqual(subscriptions.balance_cap(self.db, 1), 10_000)
+        with self.balance(40_000):
+            self.assertTrue(get_subscription(self.user, self.db)["account"]["over_limit"])
+        row = subscriptions.current(self.db, 1)
+        row.plan = "week"
         self.db.commit()
-        granted = subscriptions.current(self.db, 1)
-        self.assertTrue(subscriptions.is_active(granted))
-        self.assertEqual(subscriptions.aware(granted.expires_at), subscriptions.plan_end(self.now, 7))
-        # An expired user keeps the expired plan; user 3 has no exchange and gets nothing.
-        self.assertFalse(subscriptions.is_active(subscriptions.current(self.db, 2)))
-        self.assertIsNone(subscriptions.current(self.db, 3))
-        self.assertEqual(subscriptions.grant_existing(self.db, now=self.now), 0)
+        self.assertIsNone(subscriptions.balance_cap(self.db, 1))  # the free week has no limit
+        self.assertIsNone(subscriptions.balance_cap(self.db, 2))  # no plan
+
+    def test_admin_grant_starts_now_or_extends_an_active_plan(self):
+        utc = timezone.utc
+        now = datetime(2026, 12, 8, 15, 0, tzinfo=utc)
+        row = plan_admin.grant(self.db, 1, "t25_month", now=now)
+        self.assertEqual((row.plan, subscriptions.aware(row.expires_at)), ("t25_month", datetime(2027, 1, 8, tzinfo=utc)))
+        row = plan_admin.grant(self.db, 1, "t25_month", 7, now=now)
+        self.assertEqual(subscriptions.aware(row.expires_at), datetime(2027, 1, 15, tzinfo=utc))
 
     # ---- expiry in the worker ---------------------------------------------------------
     def worker(self, venue="Bybit"):

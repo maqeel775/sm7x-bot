@@ -82,6 +82,7 @@ class IndicatorTests(unittest.TestCase):
 
 class TrendEngineTests(unittest.TestCase):
     def setUp(self):
+        cap = patch('app.bot.engine.subscriptions.balance_cap', return_value=None); cap.start(); self.addCleanup(cap.stop)  # no plan limit
         self.client = Mock()
         self.client.taker_fee_rate.return_value = .00055
         self.client.trading_balance.return_value = (10_000., 10_000.)
@@ -113,6 +114,16 @@ class TrendEngineTests(unittest.TestCase):
         # stop 2 ATR = 96; cost per coin 4 + fees + 0.15% = 4.2578; 0.25% of 10k = 25 USDT
         self.assertEqual(args[2:7], ('BTCUSDT', 'Buy', '5.871', '', '96.00'))
         self.client.set_leverage.assert_called_once_with('k', 's', 'BTCUSDT', 10)  # pair max 10 < 15
+
+    def test_paid_plan_sizes_on_its_balance_limit(self):
+        """8 Dec: a $5k-limit plan on a $10k account sizes as if the balance were $5k (half the size)."""
+        with patch('app.bot.engine.subscriptions.balance_cap', return_value=5_000):
+            self.engine.open_trend_trades(self.db(), self.bot, {'BTCUSDT': reading()})
+        self.assertEqual(self.client.open_market.call_args.args[4], '2.935')  # half of 5.871, floored to step
+        self.client.open_market.reset_mock()
+        with patch('app.bot.engine.subscriptions.balance_cap', return_value=50_000):  # limit above the balance
+            self.engine.open_trend_trades(self.db(), self.bot, {'BTCUSDT': reading()})
+        self.assertEqual(self.client.open_market.call_args.args[4], '5.871')
 
     def test_leverage_is_fifteen_when_the_pair_allows_more(self):
         self.engine.open_trend_trades(self.db(), self.bot, {'ETHUSDT': reading()})
