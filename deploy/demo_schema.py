@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 from app.bot.exit_reasons import relabel_unknown_closes
 from app.database import engine
 from app.models import Bot, BotEvent, BotTrade, ExchangeConnection, Subscription
-from app.subscriptions import grant_existing
 
 with engine.begin() as connection:
     connection.execute(text("CREATE SCHEMA IF NOT EXISTS sm7x_demo"))
@@ -20,8 +19,6 @@ with engine.begin() as connection:
         WHERE table_schema='sm7x_demo' AND table_name='bot_trades' AND column_name='leverage'
     """)):
         connection.execute(text("ALTER TABLE sm7x_demo.bot_trades ALTER COLUMN leverage TYPE double precision"))
-    # Users connected before plans existed get one week from this deployment.
-    grant_existing(connection)
     # BingX/WEEX closes were once all labelled "closed on exchange"; infer stop loss / take profit.
     with Session(bind=connection) as session:
         relabel_unknown_closes(session)
