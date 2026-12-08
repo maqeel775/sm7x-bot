@@ -34,6 +34,8 @@ function usd(value) {
 }
 
 function tierLabel(limit) {
+  // the smallest plan starts at the minimum balance, not at $0
+  if (limit && limit === tiers.value[0]?.limit && account.value?.minimum) return `${usd(account.value.minimum)} – ${usd(limit)}`
   return limit ? `Up to ${usd(limit)}` : 'Above $100,000'
 }
 const planEnded = computed(() => Boolean(plan.value && !plan.value.active))

@@ -53,6 +53,8 @@ class SubscriptionTests(unittest.TestCase):
         self.assertEqual(price("t5"), ("$25", "$45", "$69"))
         self.assertEqual(price("t25"), ("$49", "$89", "$135"))
         self.assertEqual(plans["t2_2weeks"]["days"], 14)
+        self.assertEqual(plans["t2_week"]["name"], "$1,000 – $2,000 · 1 week")  # starts at the minimum
+        self.assertEqual(plans["t5_month"]["name"], "Up to $5,000 · 1 month")
         paid = [p["usd"] for p in plans.values() if not p["trial"]]
         self.assertEqual(min(paid), 20)
         self.assertEqual(sorted(paid).count(20), 1)  # every other plan costs more than $20

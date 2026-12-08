@@ -31,6 +31,8 @@ PERIODS = (("week", "1 week", 7), ("2weeks", "2 weeks", 14), ("month", "1 month"
 
 
 def tier_label(limit: int | None) -> str:
+    if limit == TIERS[0][1]:  # the smallest plan starts at the minimum balance, not at $0
+        return f"${MIN_BALANCE:,} – ${limit:,}"
     return f"Up to ${limit:,}" if limit else "Above $100,000"
 
 
