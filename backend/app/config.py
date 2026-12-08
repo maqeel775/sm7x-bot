@@ -128,6 +128,11 @@ class Settings(BaseSettings):
     # With the filter on, still allow this many open trend/breakout positions taken against BTC's side
     # (both strategies together, counted per account). 0 = none.
     bot_market_filter_against_max: int = Field(default=0, ge=0)
+    # 1h pool: trend and breakout on closed 1h candles, each with its own slots, the trend risk/margin/
+    # leverage, stop (BOT_TREND_STOP_ATR x 1h ATR) and exits. Its against-BTC allowance is its own.
+    bot_hourly_enabled: bool = False
+    bot_hourly_trend_max_positions: int = Field(default=1, ge=0)
+    bot_hourly_donchian_max_positions: int = Field(default=1, ge=0)
     # Stop distance for trend/breakout entries, in 4h ATRs. Position size follows it, so the USDT
     # loss at the stop stays BOT_TREND_RISK_PERCENT of equity.
     bot_trend_stop_atr: float = Field(default=2.0, gt=0)

@@ -7,6 +7,7 @@ the stop counts as the stop, and at or beyond the target counts as the target.
 """
 from sqlalchemy import select
 
+from app.bot import trend
 from app.models import BotTrade
 
 UNKNOWN = ("closed_on_bybit", "closed_on_exchange")
@@ -23,7 +24,7 @@ def infer(trade) -> str:
         return unknown
     signal = trade.signal or {}
     direction = 1 if trade.side == "Buy" else -1
-    if signal.get("strategy") in ("trend_supertrend_4h", "donchian_4h"):
+    if signal.get("strategy") in trend.FOUR_HOUR_STRATEGIES:
         # No take profit: only the exchange stop closes it without the worker.
         tolerance = abs(entry - trade.stop_loss) * 0.25
         return "stop_loss" if direction * (exit_price - trade.stop_loss) <= tolerance else unknown

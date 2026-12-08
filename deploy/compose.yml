@@ -65,6 +65,13 @@ x-demo-env: &demo_env
   # so a flat market below the EMA does not leave whole days without an entry. Backtest: days with no
   # entry 116 -> 61 of 919, drawdown 22.7R -> 22.6R, total 172R -> 164R (last 12 months 81R -> 69R).
   BOT_MARKET_FILTER_AGAINST_MAX: "1"
+  # 8 Dec, owner's choice (client: too few positions): a 1h pool runs the same trend and breakout rules on
+  # closed 1h candles with 1 + 1 slots of its own, the trend risk, +2% close and a 3 x 1h-ATR stop, BTC's
+  # 4h side with 1 against allowed. Backtest with the 4h pool: about 12 entries a day, days without an entry
+  # 61 -> 6 of 920, total 164R -> 541R, drawdown 22.6R -> 36.5R (0.10% slippage: 347R, 56R drawdown).
+  BOT_HOURLY_ENABLED: "true"
+  BOT_HOURLY_TREND_MAX_POSITIONS: "1"
+  BOT_HOURLY_DONCHIAN_MAX_POSITIONS: "1"
   # The daily Telegram summary showed "(target 6)", a leftover from the paused main strategy.
   # Trend and breakout have no daily trade target, so the summary shows none. Overrides .env.backend.
   BOT_MIN_TRADES_PER_DAY: "0"

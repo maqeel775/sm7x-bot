@@ -54,9 +54,10 @@ TRACKED = ("pending",) + ACTIVE
 class FourHour:
     """A strategy run by the 4h machinery: its signal module, label and own slot setting."""
 
-    def __init__(self, module, label, enabled, max_positions):
+    def __init__(self, module, label, enabled, max_positions, strategy=None, pool="4h"):
         self.module, self.label = module, label
-        self.strategy = module.STRATEGY
+        self.strategy = strategy or module.STRATEGY
+        self.pool = pool  # specs of one pool share a scan and an against-BTC allowance
         self._enabled, self._max = enabled, max_positions
 
     @property
@@ -71,10 +72,51 @@ class FourHour:
 TREND = FourHour(trend, "Trend", "bot_trend_enabled", "bot_trend_max_positions")
 DONCHIAN = FourHour(donchian, "Breakout", "bot_donchian_enabled", "bot_donchian_max_positions")
 FOUR_HOUR = (TREND, DONCHIAN)  # entries in this order: trend first when both want a coin
+# 8 Dec 2026, owner's choice: the same two rules on closed 1h candles, 1 + 1 slots of their own.
+# Backtest (80 coins, Jun 2024-Dec 2026, 0.05% slippage): with the 4h pool, days without an entry
+# 61 -> 6 of 920, about 12 entries a day, total 164R -> 541R, drawdown 22.6R -> 36.5R; at 0.10%
+# slippage 347R with a 56R drawdown.
+TREND_1H = FourHour(trend, "Trend 1h", "bot_hourly_enabled", "bot_hourly_trend_max_positions",
+                    strategy=trend.STRATEGY_1H, pool="1h")
+DONCHIAN_1H = FourHour(donchian, "Breakout 1h", "bot_hourly_enabled", "bot_hourly_donchian_max_positions",
+                       strategy=donchian.STRATEGY_1H, pool="1h")
+HOURLY = (TREND_1H, DONCHIAN_1H)
+ALL_SPECS = FOUR_HOUR + HOURLY
+
+
+class Timeframe:
+    """One pool's candles: interval, candle length, entry window and its strategies."""
+
+    def __init__(self, name, interval, candle_ms, entry_window_ms, specs):
+        self.name, self.interval, self.candle_ms = name, interval, candle_ms
+        self.entry_window_ms, self.specs = entry_window_ms, specs
+
+    @property
+    def strategies(self) -> tuple:
+        return tuple(s.strategy for s in self.specs)
+
+
+FOUR_HOUR_TF = Timeframe("4h", trend.INTERVAL, trend.CANDLE_MS, trend.ENTRY_WINDOW_MS, FOUR_HOUR)
+HOURLY_TF = Timeframe("1h", trend.HOUR_INTERVAL, trend.HOUR_MS, trend.HOURLY_ENTRY_WINDOW_MS, HOURLY)
 
 
 def four_hour_label(trade) -> str:
-    return next((s.label for s in FOUR_HOUR if s.strategy == trend.strategy_of(trade)), TREND.label)
+    return next((s.label for s in ALL_SPECS if s.strategy == trend.strategy_of(trade)), TREND.label)
+
+
+class CycleState:
+    """Per pool: last candle handled, when to retry a failed scan, and entries waiting on a BingX stop."""
+
+    def __init__(self):
+        self.last_candle: int | None = None
+        self.retry_after = 0.0
+        self.deferred = None  # (candle, readings, [(strategy, bot id, symbols)])
+        self.deferred_retry_after = 0.0
+
+
+def _state_property(field):
+    return property(lambda self: getattr(self.cycles["4h"], field),
+                    lambda self, value: setattr(self.cycles["4h"], field, value))
 
 
 FINISHED_ORDER = ("Filled", "Cancelled", "PartiallyFilledCanceled", "Rejected", "Deactivated")
@@ -106,6 +148,12 @@ def to_candles(rows: list[list[float]]) -> list[Candle]:
 
 
 class Engine:
+    # The 4h pool's state under its original names (tests and logs use them).
+    last_trend_candle = _state_property("last_candle")
+    trend_retry_after = _state_property("retry_after")
+    deferred_entries = _state_property("deferred")
+    deferred_retry_after = _state_property("deferred_retry_after")
+
     def __init__(self, client=bybit, tg=telegram, clock=time.time, session_factory=SessionLocal, venue_name="Bybit"):
         self.venue_name = venue_name
         self.client, self.tg, self.clock, self.session_factory = client, tg, clock, session_factory
@@ -128,11 +176,8 @@ class Engine:
         self.rejected_until: dict[tuple[int, str], int] = {}
         # 1-hour candles change once an hour, so they are kept per pair until a new hour closes.
         self.hourly: dict[str, tuple[int, list[Candle]]] = {}
-        # Trend strategy: last 4h candle handled, and when to retry a failed 4h scan.
-        self.last_trend_candle: int | None = None
-        self.trend_retry_after = 0.0
-        self.deferred_entries = None  # (candle, readings, [(strategy, bot id, symbols)]) waiting on a BingX stop
-        self.deferred_retry_after = 0.0
+        # Trend machinery, per pool ("4h", "1h"): see CycleState.
+        self.cycles = {"4h": CycleState(), "1h": CycleState()}
 
     # ---- time -------------------------------------------------------------------
     def site(self):
@@ -161,7 +206,7 @@ class Engine:
         log.info("SM7X bot worker started (%s %s, %s-minute candles, checks every %ss; main strategy %s, %s)",
                  self.venue_name, self.site(), settings.bot_candle_minutes, settings.bot_poll_seconds,
                  "on" if settings.main_enabled_on(self.venue_name) else "paused: no new entries",
-                 ", ".join(f"{s.label.lower()} {'on' if s.enabled else 'off'}" for s in FOUR_HOUR))
+                 ", ".join(f"{s.label.lower()} {'on' if s.enabled else 'off'}" for s in ALL_SPECS))
         while True:
             started = time.monotonic()
             try:
@@ -201,6 +246,8 @@ class Engine:
                             self.guard(db, bot, self.open_trades, db, bot, signals)
             if any(s.enabled for s in FOUR_HOUR):
                 self.trend_cycle(db, bots)
+            if any(s.enabled for s in HOURLY):
+                self.trend_cycle(db, bots, HOURLY_TF)
             for bot in running:
                 self.guard(db, bot, self.daily_summary, db, bot)
 
@@ -1163,36 +1210,38 @@ class Engine:
         return config
 
     # ---- trend strategy (app/bot/trend.py) -------------------------------------------
-    def closed_trend_candle(self) -> int:
-        return (self.now_ms() - GRACE_MS) // trend.CANDLE_MS * trend.CANDLE_MS - trend.CANDLE_MS
+    def closed_trend_candle(self, tf: Timeframe = FOUR_HOUR_TF) -> int:
+        return (self.now_ms() - GRACE_MS) // tf.candle_ms * tf.candle_ms - tf.candle_ms
 
-    def trend_cycle(self, db, bots) -> None:
-        """Once per closed 4h candle: close 4h trades whose exit signal is due, then open new ones
-        for each enabled 4h strategy (trend, then Donchian)."""
-        self.retry_deferred_entries(db)
-        candle = self.closed_trend_candle()
-        if candle == self.last_trend_candle or self.clock() < self.trend_retry_after:
+    def trend_cycle(self, db, bots, tf: Timeframe = FOUR_HOUR_TF) -> None:
+        """Once per closed candle of the pool (4h or 1h): close its trades whose exit signal is due,
+        then open new ones for each enabled strategy of the pool (trend, then Donchian)."""
+        state = self.cycles[tf.name]
+        self.retry_deferred_entries(db, tf)
+        candle = self.closed_trend_candle(tf)
+        if candle == state.last_candle or self.clock() < state.retry_after:
             return
         open_symbols = set(db.scalars(select(BotTrade.symbol).where(
             BotTrade.exchange_name == self.venue_name, BotTrade.status.in_(ACTIVE),
-            BotTrade.signal["strategy"].as_string().in_(trend.FOUR_HOUR_STRATEGIES))).all())
+            BotTrade.signal["strategy"].as_string().in_(tf.strategies))).all())
         running = [bot for bot in bots if bot.status == "running"]
         if not running and not open_symbols:
             return
-        readings = self.guard(db, None, self.scan_trend, db, candle, open_symbols)
+        args = (db, candle, open_symbols) if tf is FOUR_HOUR_TF else (db, candle, open_symbols, tf)
+        readings = self.guard(db, None, self.scan_trend, *args)
         if readings is None:
-            self.trend_retry_after = self.clock() + 60
+            state.retry_after = self.clock() + 60
             return
-        self.last_trend_candle = candle
+        state.last_candle = candle
         for bot in bots:
             self.guard(db, bot, self.trend_exits, db, bot, readings)
-        late_ms = self.now_ms() - (candle + trend.CANDLE_MS)
-        if late_ms > trend.ENTRY_WINDOW_MS:
-            # e.g. the worker restarted mid-candle: never enter hours after the signal.
-            log.info("%s trend entries skipped: candle closed %d min ago", self.venue_name, late_ms // 60_000)
+        late_ms = self.now_ms() - (candle + tf.candle_ms)
+        if late_ms > tf.entry_window_ms:
+            # e.g. the worker restarted mid-candle: never enter long after the signal.
+            log.info("%s %s entries skipped: candle closed %d min ago", self.venue_name, tf.name, late_ms // 60_000)
             return
         deferred = []
-        for spec in FOUR_HOUR:
+        for spec in tf.specs:
             if not spec.enabled:
                 continue
             for bot in running:
@@ -1201,23 +1250,24 @@ class Engine:
                                          False, readings.get(trend.MARKET_KEY))
                     if isinstance(waiting, list) and waiting:
                         deferred.append((spec.strategy, bot.id, waiting))
-        self.deferred_entries = (candle, readings, deferred) if deferred else None
+        state.deferred = (candle, readings, deferred) if deferred else None
         if deferred:
             log.info("%s entries waiting for a stop confirmation: %s", self.venue_name,
                      {s: w for s, _, w in deferred})
 
-    def retry_deferred_entries(self, db) -> None:
+    def retry_deferred_entries(self, db, tf: Timeframe = FOUR_HOUR_TF) -> None:
         """Entries held back because a just-opened BingX position's stop was not confirmed yet are
         retried every DEFER_RETRY_SECONDS until the entry window closes; then they are recorded as skipped."""
-        if not self.deferred_entries or self.clock() < self.deferred_retry_after:
+        state = self.cycles[tf.name]
+        if not state.deferred or self.clock() < state.deferred_retry_after:
             return
-        self.deferred_retry_after = self.clock() + DEFER_RETRY_SECONDS
-        candle, readings, deferred = self.deferred_entries
-        elapsed = self.now_ms() - (candle + trend.CANDLE_MS)
-        if elapsed > trend.ENTRY_WINDOW_MS:  # never enter late: record what was not taken
+        state.deferred_retry_after = self.clock() + DEFER_RETRY_SECONDS
+        candle, readings, deferred = state.deferred
+        elapsed = self.now_ms() - (candle + tf.candle_ms)
+        if elapsed > tf.entry_window_ms:  # never enter late: record what was not taken
             for strategy, bot_id, waiting in deferred:
                 bot = db.get(Bot, bot_id)
-                spec = next(s for s in FOUR_HOUR if s.strategy == strategy)
+                spec = next(s for s in ALL_SPECS if s.strategy == strategy)
                 for symbol in waiting:
                     reading = readings.get(strategy, {}).get(symbol)
                     if bot is not None and reading is not None:
@@ -1227,50 +1277,67 @@ class Engine:
                                        dict(symbol=symbol, side=reading.entry_side, **reading.to_dict()),
                                        strategy=strategy, exit_policy="trend_breakeven_flip")
             db.commit()
-            self.deferred_entries = None
+            state.deferred = None
             return
-        final = elapsed > trend.ENTRY_WINDOW_MS - DEFER_RETRY_SECONDS * 1000
+        final = elapsed > tf.entry_window_ms - DEFER_RETRY_SECONDS * 1000
         still = []
         for strategy, bot_id, waiting in deferred:
             bot = db.get(Bot, bot_id)
-            spec = next(s for s in FOUR_HOUR if s.strategy == strategy)
+            spec = next(s for s in ALL_SPECS if s.strategy == strategy)
             if bot is None or bot.status != "running" or not spec.enabled:
                 continue
             subset = {s: r for s, r in readings.get(strategy, {}).items() if s in waiting}
             left = self.guard(db, bot, self.open_trend_trades, db, bot, subset, spec, final, readings.get(trend.MARKET_KEY))
             if isinstance(left, list) and left:
                 still.append((strategy, bot_id, left))
-        self.deferred_entries = (candle, readings, still) if still and not final else None
+        state.deferred = (candle, readings, still) if still and not final else None
 
-    def scan_trend(self, db, candle: int, open_symbols=frozenset()) -> dict:
-        """Read each coin's closed 4h candles once; returns {strategy: {symbol: reading}} for trend and Donchian."""
+    def market_4h(self) -> dict | None:
+        """BTC's side of its 4h EMA on the last closed 4h candle, for the 1h pool (None when unknown)."""
+        if settings.bot_market_filter_ema <= 0:
+            return None
+        try:
+            bars = to_candles(self.client.candles(trend.MARKET_SYMBOL, trend.INTERVAL, trend.BARS, self.now_ms()))
+        except (ExchangeError, ValueError, TypeError, IndexError) as error:
+            log.warning("%s BTC 4h candles unavailable for the 1h pool: %s", self.venue_name, error)
+            return None
+        if not bars or bars[-1].start != self.closed_trend_candle():
+            return None
+        return trend.market_direction(bars, settings.bot_market_filter_ema)
+
+    def scan_trend(self, db, candle: int, open_symbols=frozenset(), tf: Timeframe = FOUR_HOUR_TF) -> dict:
+        """Read each coin's closed candles of the pool once; returns {strategy: {symbol: reading}} for
+        trend and Donchian of that pool, plus the market direction under trend.MARKET_KEY."""
         self.refresh_market(db)
         readings, skipped = {}, {}
         channels, market = {}, None
+        trend_spec, donchian_spec = tf.specs
         for symbol in dict.fromkeys(trend.SYMBOLS + tuple(sorted(open_symbols))):
             if symbol not in self.instrument_rules:
                 skipped[symbol] = "not listed"
                 continue
             try:
-                bars = to_candles(self.client.candles(symbol, trend.INTERVAL, trend.BARS, self.now_ms()))
+                bars = to_candles(self.client.candles(symbol, tf.interval, trend.BARS, self.now_ms()))
             except (ExchangeError, ValueError, TypeError, IndexError) as error:
                 skipped[symbol] = getattr(error, "message", None) or str(error)
                 continue
             if not bars or bars[-1].start != candle:
-                skipped[symbol] = "stale 4h candle"
+                skipped[symbol] = f"stale {tf.name} candle"
                 continue
             reading = trend.read(bars)
             if reading is None:
                 skipped[symbol] = f"needs {trend.MIN_BARS} candles"
                 continue
             readings[symbol] = reading
-            if symbol == trend.MARKET_SYMBOL:
+            if symbol == trend.MARKET_SYMBOL and tf is FOUR_HOUR_TF:
                 market = trend.market_direction(bars, settings.bot_market_filter_ema)
             channel = donchian.read(bars)
             if channel is not None:
                 channels[symbol] = channel
             time.sleep(0.1)
-        found = {trend.STRATEGY: readings, donchian.STRATEGY: channels, trend.MARKET_KEY: market}
+        if tf is not FOUR_HOUR_TF:
+            market = self.market_4h()  # the 1h pool follows BTC's 4h side, as in the backtest
+        found = {trend_spec.strategy: readings, donchian_spec.strategy: channels, trend.MARKET_KEY: market}
         if settings.bot_market_filter_ema > 0:
             note = (f" BTC {'above' if market['side'] == 'Buy' else 'below'} its EMA{market['period']} "
                     f"({market['close']:g} vs {market['ema']:.6g}): {'longs' if market['side'] == 'Buy' else 'shorts'} only"
@@ -1278,17 +1345,18 @@ class Engine:
                     if market else " BTC direction unknown: no market filter this candle.")
         else:
             note = ""
-        for spec in FOUR_HOUR:
+        for spec in tf.specs:
             got = found[spec.strategy]
             entries = sorted((s for s, r in got.items() if r.entry_side and s in spec.module.SYMBOLS),
                              key=lambda s: spec.module.PRIORITY[s])
-            message = (f"{spec.label} 4h scan: {len(got)} coins read, {len(entries)} signal(s)"
+            title = spec.label if spec.label.endswith(tf.name) else f"{spec.label} {tf.name}"
+            message = (f"{title} scan: {len(got)} coins read, {len(entries)} signal(s)"
                        + (f": {', '.join(f'{s} {got[s].entry_side}' for s in entries)}." if entries else "."))
             if not spec.enabled:
                 message += " (strategy off: no new entries)"
             message += note
             record(db, None, "trend_scan", message, exchange_name=self.venue_name, strategy=spec.strategy,
-                   candle_start=candle, markets=len(got), market=market, signals=[dict(symbol=s, side=got[s].entry_side, **got[s].to_dict())
+                   candle_start=candle, candle_ms=tf.candle_ms, markets=len(got), market=market, signals=[dict(symbol=s, side=got[s].entry_side, **got[s].to_dict())
                                                  for s in entries], skipped=skipped)
             log.info("%s %s skipped: %s", self.venue_name, message, skipped)
         return found
@@ -1345,8 +1413,10 @@ class Engine:
         # 7 Dec, owner's choice: whole days passed with no entry while BTC stayed under its EMA50. Backtest
         # (80 coins, Jun 2024-Dec 2026): one position against BTC allowed cut days without an entry from
         # 116 to 61 of 919, same drawdown (22.6R vs 22.7R), total 164R vs 172R.
+        # Each pool (4h, 1h) has its own allowance, as in the backtest.
+        pool = {s.strategy for s in ALL_SPECS if s.pool == spec.pool}
         against_room = (settings.bot_market_filter_against_max - sum(
-            1 for t in tracked if trend.is_trend(t) and (t.signal or {}).get("against_market"))) if market else 0
+            1 for t in tracked if trend.strategy_of(t) in pool and (t.signal or {}).get("against_market"))) if market else 0
 
         def against(symbol):
             return bool(market) and readings[symbol].entry_side != market["side"]

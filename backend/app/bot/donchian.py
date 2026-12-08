@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from app.bot import trend
 
 STRATEGY = "donchian_4h"
+STRATEGY_1H = "donchian_1h"  # the same rule on closed 1h candles (engine HOURLY pool)
 ENTRY_BARS = 55
 EXIT_BARS = 20
 SYMBOLS = trend.SYMBOLS

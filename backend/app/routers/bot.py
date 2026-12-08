@@ -54,7 +54,8 @@ def _trade(t: BotTrade) -> dict:
     risk = (t.signal or {}).get("risk") or {}
     return {
         "id": t.id, "exchange_name": t.exchange_name, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
-        "strategy": {"trend_supertrend_4h": "trend", "donchian_4h": "donchian"}.get((t.signal or {}).get("strategy"), "main"),
+        "strategy": {"trend_supertrend_4h": "trend", "donchian_4h": "donchian", "trend_supertrend_1h": "trend",
+                     "donchian_1h": "donchian"}.get((t.signal or {}).get("strategy"), "main"),
         "entry_price": t.entry_price, "exit_price": t.exit_price,
         "take_profit": None if (t.signal or {}).get("floating_tp") or trend.is_trend(t) else t.take_profit,
         "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,
@@ -178,7 +179,8 @@ def _activity(db: Session, user_id: int, venue, event_venue, now: datetime) -> d
         if found is None:
             match = re.search(r"(\d+) coins read", message or "")
             found = int(match.group(1)) if match else 0
-        markets[int(start) + REVIEW_MS] = max(markets.get(int(start) + REVIEW_MS, 0), found)
+        at = int(start) + int((data or {}).get("candle_ms") or REVIEW_MS)  # 4h scans, and 1h scans since 8 Dec
+        markets[at] = max(markets.get(at, 0), found)
     latest = sorted(markets, reverse=True)[:6]
     opened = []
     if latest:
@@ -192,8 +194,9 @@ def _activity(db: Session, user_id: int, venue, event_venue, now: datetime) -> d
         reviews.append({"at": at, "markets": markets[ms],
                         "new_trades": sum(1 for t in opened if at <= t < at + timedelta(minutes=35))})
     now_ms = int(now.timestamp() * 1000)
+    every = trend.HOUR_MS if settings.bot_hourly_enabled else REVIEW_MS
     return {"reviews": reviews,
-            "next_review_at": datetime.fromtimestamp((now_ms // REVIEW_MS + 1) * REVIEW_MS / 1000, timezone.utc)}
+            "next_review_at": datetime.fromtimestamp((now_ms // every + 1) * every / 1000, timezone.utc)}
 
 
 @router.get("/bot")

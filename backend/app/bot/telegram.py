@@ -8,6 +8,7 @@ import json
 import urllib.error
 import urllib.request
 
+from app.bot import trend
 from app.config import settings
 
 API = "https://api.telegram.org"
@@ -100,7 +101,7 @@ def _label(signal) -> str:
 
 def opened_text(trade) -> str:
     signal = trade.signal or {}
-    if signal.get("strategy") in ("trend_supertrend_4h", "donchian_4h") or signal.get("floating_tp"):
+    if signal.get("strategy") in trend.FOUR_HOUR_STRATEGIES or signal.get("floating_tp"):
         profit = "Exit: managed automatically"
     else:
         profit = f"Take profit: {_price(trade.take_profit)}"

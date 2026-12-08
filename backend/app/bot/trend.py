@@ -57,7 +57,13 @@ PRIORITY = {s: i for i, s in enumerate(SYMBOLS)}  # top 30 by market cap first, 
 
 # Strategies run by the 4h machinery (stop, breakeven, exit on a closed 4h candle): trend and
 # app/bot/donchian.py. Each has its own slots; both use the trend risk, margin and leverage settings.
-FOUR_HOUR_STRATEGIES = (STRATEGY, "donchian_4h")
+# The 1h pool (since 8 Dec 2026) runs the same two rules on closed 1h candles with its own slots and is
+# managed the same way (stop, +2% close, breakeven, exit on a closed 1h candle).
+STRATEGY_1H = "trend_supertrend_1h"
+HOUR_INTERVAL = "60"
+HOUR_MS = 60 * 60_000
+HOURLY_ENTRY_WINDOW_MS = 10 * 60_000  # 1h entries only within 10 minutes of the 1h close
+FOUR_HOUR_STRATEGIES = (STRATEGY, "donchian_4h", STRATEGY_1H, "donchian_1h")
 
 
 MARKET_SYMBOL = "BTCUSDT"
