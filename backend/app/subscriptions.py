@@ -14,15 +14,16 @@ from sqlalchemy import exists, select
 
 from app.models import BotTrade, Subscription
 
-MIN_BALANCE = 5_000  # USDT of futures balance needed for any plan
+MIN_BALANCE = 2_000  # USDT of futures balance needed for any plan (owner, 8 Dec: $2,000)
 
 # Paid tiers: (id, balance limit in USDT or None for no limit, price per week, price per month).
 TIERS = [
-    ("t10", 10_000, 19, 49),
-    ("t25", 25_000, 39, 99),
-    ("t50", 50_000, 79, 199),
-    ("t100", 100_000, 149, 399),
-    ("vip", None, 249, 699),
+    ("t5", 5_000, 20, 55),
+    ("t10", 10_000, 29, 79),
+    ("t25", 25_000, 49, 135),
+    ("t50", 50_000, 89, 245),
+    ("t100", 100_000, 159, 439),
+    ("vip", None, 259, 719),
 ]
 
 

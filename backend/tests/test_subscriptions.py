@@ -48,7 +48,8 @@ class SubscriptionTests(unittest.TestCase):
         plans = {p["id"]: p for p in data["plans"]}
         self.assertEqual(plans["week"]["price"], "Free")
         self.assertTrue(plans["week"]["eligible"])
-        self.assertEqual((plans["t25_week"]["price"], plans["t25_month"]["price"]), ("$39", "$99"))
+        self.assertEqual((plans["t25_week"]["price"], plans["t25_month"]["price"]), ("$49", "$135"))
+        self.assertEqual((plans["t5_week"]["price"], plans["t5_month"]["price"]), ("$20", "$55"))
         self.assertTrue(plans["t25_month"]["recommended"] and plans["t25_month"]["eligible"])
         self.assertFalse(plans["t10_month"]["eligible"])  # $10k limit is below this balance
         self.assertTrue(plans["vip_month"]["eligible"])  # a bigger plan is allowed
@@ -56,18 +57,18 @@ class SubscriptionTests(unittest.TestCase):
         self.assertIsNone(data["subscription"])
 
     def test_tiers_follow_the_balance(self):
-        self.assertIsNone(subscriptions.tier_for(4_999))
+        self.assertIsNone(subscriptions.tier_for(1_999))
         self.assertFalse(any(p["recommended"] for p in subscriptions.plan_list(equity=None)))
-        self.assertEqual([subscriptions.tier_for(x) for x in (5_000, 10_000, 10_001, 50_000, 100_001)],
-                         ["t10", "t10", "t25", "t50", "vip"])
+        self.assertEqual([subscriptions.tier_for(x) for x in (2_000, 5_000, 5_001, 10_000, 10_001, 50_000, 100_001)],
+                         ["t5", "t5", "t10", "t10", "t25", "t50", "vip"])
 
     def test_free_week_needs_an_exchange_and_the_minimum_balance(self):
         with self.balance(None, connected=False), self.assertRaises(HTTPException) as refused:
             subscribe(SubscribeRequest(plan="week"), self.user, self.db)
         self.assertEqual(refused.exception.detail, subscriptions.NO_EXCHANGE)
-        with self.balance(3_200), self.assertRaises(HTTPException) as refused:
+        with self.balance(1_800), self.assertRaises(HTTPException) as refused:
             subscribe(SubscribeRequest(plan="week"), self.user, self.db)
-        self.assertIn("at least $5,000", refused.exception.detail)
+        self.assertIn("at least $2,000", refused.exception.detail)
         self.assertIsNone(subscriptions.current(self.db, 1))
 
     def test_subscribing_to_the_free_week_ends_at_utc_midnight_after_seven_days(self):

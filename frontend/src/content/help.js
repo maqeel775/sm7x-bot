@@ -130,7 +130,7 @@ export const faqs = [
   {
     category: 'account',
     question: 'How do I choose a plan?',
-    answer: 'Connect your exchange first. The bot reads your futures balance and shows the plan for it. Every plan needs at least $5,000. Your first week is free; paid plans are activated by SM7X support.',
+    answer: 'Connect your exchange first. The bot reads your futures balance and shows the plan for it. Every plan needs at least $2,000. Your first week is free; paid plans are activated by SM7X support.',
   },
   {
     category: 'account',
