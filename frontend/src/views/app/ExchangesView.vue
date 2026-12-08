@@ -519,7 +519,7 @@ const checklist = [
                 <td class="px-4 py-3 text-right font-extrabold" :class="row.recommended ? 'text-sm-teal' : ''">{{ row.month?.price }}</td>
                 <td class="px-4 py-3 text-right text-xs">
                   <span v-if="row.recommended" class="px-2 py-0.5 rounded-full bg-sm-teal text-black font-bold">Your plan</span>
-                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="text-sm-muted">Below your balance</span>
+                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="text-sm-muted">Too small for your balance</span>
                 </td>
               </tr>
             </tbody>
