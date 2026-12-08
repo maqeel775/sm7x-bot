@@ -99,7 +99,7 @@ def plan_list(now: datetime | None = None, equity: float | None = None, trial: b
     now = now or datetime.now(timezone.utc)
     recommended = tier_for(equity)
     return [{**plan, "ends_at": plan_end(now, plan["days"]), "eligible": eligible(plan, equity, trial),
-             "recommended": plan.get("tier") == recommended} for plan in PLANS]
+             "recommended": recommended is not None and plan.get("tier") == recommended} for plan in PLANS]
 
 
 def aware(moment: datetime) -> datetime:

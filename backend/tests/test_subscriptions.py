@@ -57,6 +57,7 @@ class SubscriptionTests(unittest.TestCase):
 
     def test_tiers_follow_the_balance(self):
         self.assertIsNone(subscriptions.tier_for(4_999))
+        self.assertFalse(any(p["recommended"] for p in subscriptions.plan_list(equity=None)))
         self.assertEqual([subscriptions.tier_for(x) for x in (5_000, 10_000, 10_001, 50_000, 100_001)],
                          ["t10", "t10", "t25", "t50", "vip"])
 
