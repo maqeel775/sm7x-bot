@@ -99,6 +99,26 @@ class HourlyPoolTests(unittest.TestCase):
         self.assertTrue(event.message.startswith('Breakout 1h scan:'))
         self.assertEqual(event.data['candle_ms'], trend.HOUR_MS)
 
+    def test_scan_note_shows_the_stall_allowance(self):
+        rows = walk(400)
+        four = self.engine.closed_trend_candle()
+        four_rows = [[r[0] - rows[-1][0] + four, *r[1:], 1.] for r in rows]
+        hourly = [[r[0] - rows[-1][0] + H8, *r[1:], 1.] for r in rows]
+        self.client.candles.side_effect = lambda symbol, interval, *a: four_rows if interval == '240' else hourly
+        for stall in (True, False):
+            db = Mock()
+            with patch.object(self.engine, 'refresh_market'), patch('app.bot.engine.time.sleep'), \
+                    patch.object(settings, 'bot_market_filter_ema', 50), patch.object(settings, 'bot_market_filter_stall_bars', 6), \
+                    patch.object(settings, 'bot_market_filter_against_max', 1), \
+                    patch.object(settings, 'bot_market_filter_stall_against_max', 2), \
+                    patch.object(trend, 'market_direction', return_value={**DOWN, 'stall': stall, 'stall_hours': 24}):
+                self.engine.scan_trend(db, H8, frozenset(), HOURLY_TF)
+            message = db.add.call_args.args[0].message
+            if stall:
+                self.assertTrue(message.endswith('up to 2 open against it (BTC made no new low in 24h).'), message)
+            else:
+                self.assertTrue(message.endswith('up to 1 open against it.'), message)
+
     def test_against_btc_allowance_is_per_pool(self):
         four_hour_against = SimpleNamespace(symbol='XRPUSDT', side='Buy', status='open',
                                             signal={'strategy': trend.STRATEGY, 'against_market': DOWN})

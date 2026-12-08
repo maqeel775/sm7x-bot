@@ -197,6 +197,42 @@ class EngineTests(unittest.TestCase):
         reasons = [c.args[0].data.get('reason') for c in db.add.call_args_list if getattr(c.args[0], 'kind', '') == 'signal_skipped']
         self.assertEqual(reasons, ['against_market'])
 
+    def test_stall_allows_a_second_entry_against_btc(self):
+        """8 Dec, owner's choice: while BTC makes no new low for 24h below its EMA50, 2 against are allowed."""
+        down = {'side': 'Sell', 'close': 47849., 'ema': 50832., 'period': 50, 'candle_start': 0, 'stall': True, 'stall_hours': 24}
+        held = SimpleNamespace(symbol='XRPUSDT', side='Buy', status='open',
+                               signal={'strategy': trend.STRATEGY, 'against_market': down})
+        for stall, opens in ((True, ['ETHUSDT']), (False, [])):
+            db = self.db([held])
+            self.client.open_market.reset_mock()
+            with patch.object(settings, 'bot_market_filter_against_max', 1), \
+                    patch.object(settings, 'bot_market_filter_stall_against_max', 2):
+                self.engine.open_trend_trades(db, self.bot, {'ETHUSDT': channel('Buy'), 'SOLUSDT': channel('Buy')},
+                                              DONCHIAN, False, {**down, 'stall': stall})
+            opened = [c.args[0].symbol for c in db.add.call_args_list if getattr(c.args[0], 'symbol', None) and getattr(c.args[0], 'kind', None) is None]
+            self.assertEqual(opened, opens)
+            skipped = [c.args[0] for c in db.add.call_args_list if getattr(c.args[0], 'kind', '') == 'signal_skipped']
+            self.assertTrue(all(e.data['reason'] == 'against_market' for e in skipped))
+            self.assertIn(f"beyond the {2 if stall else 1} allowed", skipped[-1].message)
+
+    def test_stall_reading_on_btc_candles(self):
+        def bars(lows, highs, close):
+            out = [SimpleNamespace(start=i, close=100., low=99., high=101.) for i in range(50)]
+            out += [SimpleNamespace(start=50 + i, close=close, low=l, high=h) for i, (l, h) in enumerate(zip(lows, highs))]
+            return out
+        # below the EMA: the last 6 lows stay above the 6 before -> stall
+        got = trend.market_direction(bars([80, 79, 78, 79, 80, 81, 82, 81, 80, 81, 82, 83], [90] * 12, 85.), 50, 6)
+        self.assertEqual((got['side'], got['stall'], got['stall_hours']), ('Sell', True, 24))
+        # a new low in the last 6 -> no stall
+        got = trend.market_direction(bars([80, 79, 78, 79, 80, 81, 82, 81, 77, 81, 82, 83], [90] * 12, 85.), 50, 6)
+        self.assertFalse(got['stall'])
+        # above the EMA: no higher high in the last 6 -> stall; a new high -> none
+        got = trend.market_direction(bars([110] * 12, [120, 121, 122, 121, 120, 119, 118, 119, 120, 121, 120, 119], 115.), 50, 6)
+        self.assertEqual((got['side'], got['stall']), ('Buy', True))
+        got = trend.market_direction(bars([110] * 12, [120, 121, 122, 121, 120, 119, 118, 119, 123, 121, 120, 119], 115.), 50, 6)
+        self.assertFalse(got['stall'])
+        self.assertNotIn('stall', trend.market_direction(bars([80] * 12, [90] * 12, 85.), 50))  # off by default
+
     def test_market_filter_off_or_unknown_keeps_both_sides(self):
         for market in (None, {}):
             db = self.db()

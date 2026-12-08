@@ -65,6 +65,11 @@ x-demo-env: &demo_env
   # so a flat market below the EMA does not leave whole days without an entry. Backtest: days with no
   # entry 116 -> 61 of 919, drawdown 22.7R -> 22.6R, total 172R -> 164R (last 12 months 81R -> 69R).
   BOT_MARKET_FILTER_AGAINST_MAX: "1"
+  # 8 Dec, owner's choice: while BTC stalls against its side (below its EMA50 and the last 24h made no
+  # lower low than the 24h before; above it and no higher high), allow 2 against per pool instead of 1.
+  # Backtest (4h 4+4 + 1h 1+1, 0.10% slippage): 396R vs 369R, drawdown 34.6R vs 45.6R, last 12m 183R vs 149R.
+  BOT_MARKET_FILTER_STALL_BARS: "6"
+  BOT_MARKET_FILTER_STALL_AGAINST_MAX: "2"
   # 8 Dec, owner's choice (client: too few positions): a 1h pool runs the same trend and breakout rules on
   # closed 1h candles with 1 + 1 slots of its own, the trend risk, +2% close and a 3 x 1h-ATR stop, BTC's
   # 4h side with 1 against allowed. Backtest with the 4h pool: about 12 entries a day, days without an entry

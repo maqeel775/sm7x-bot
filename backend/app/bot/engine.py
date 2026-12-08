@@ -143,6 +143,16 @@ def entry_decision(db, user_id, kind, reason, message, signal, *, level="info", 
     log.info("Entry decision %s %s", kind, json.dumps(data, separators=(",", ":")))
 
 
+def against_allowance(market: dict | None) -> int:
+    """Open trend/breakout positions allowed against BTC's side, per pool. 8 Dec, owner's choice: more
+    while BTC stalls. Backtest (80 coins, Jun 2024-Dec 2026, 4h 4+4 + 1h 1+1, 0.10% slippage): max 2
+    against while BTC made no new low/high in 24h gave 396R vs 369R, drawdown 34.6R vs 45.6R."""
+    base = settings.bot_market_filter_against_max
+    if market and market.get("stall"):
+        return max(base, settings.bot_market_filter_stall_against_max)
+    return base
+
+
 def to_candles(rows: list[list[float]]) -> list[Candle]:
     return [Candle(int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in rows]
 
@@ -1303,7 +1313,7 @@ class Engine:
             return None
         if not bars or bars[-1].start != self.closed_trend_candle():
             return None
-        return trend.market_direction(bars, settings.bot_market_filter_ema)
+        return trend.market_direction(bars, settings.bot_market_filter_ema, settings.bot_market_filter_stall_bars)
 
     def scan_trend(self, db, candle: int, open_symbols=frozenset(), tf: Timeframe = FOUR_HOUR_TF) -> dict:
         """Read each coin's closed candles of the pool once; returns {strategy: {symbol: reading}} for
@@ -1330,7 +1340,7 @@ class Engine:
                 continue
             readings[symbol] = reading
             if symbol == trend.MARKET_SYMBOL and tf is FOUR_HOUR_TF:
-                market = trend.market_direction(bars, settings.bot_market_filter_ema)
+                market = trend.market_direction(bars, settings.bot_market_filter_ema, settings.bot_market_filter_stall_bars)
             channel = donchian.read(bars)
             if channel is not None:
                 channels[symbol] = channel
@@ -1341,7 +1351,9 @@ class Engine:
         if settings.bot_market_filter_ema > 0:
             note = (f" BTC {'above' if market['side'] == 'Buy' else 'below'} its EMA{market['period']} "
                     f"({market['close']:g} vs {market['ema']:.6g}): {'longs' if market['side'] == 'Buy' else 'shorts'} only"
-                    + (f", up to {settings.bot_market_filter_against_max} open against it." if settings.bot_market_filter_against_max else ".")
+                    + (f", up to {against_allowance(market)} open against it" if against_allowance(market) else "")
+                    + (f" (BTC made no new {'low' if market['side'] == 'Sell' else 'high'} in {market['stall_hours']}h)."
+                       if market.get("stall") else ".")
                     if market else " BTC direction unknown: no market filter this candle.")
         else:
             note = ""
@@ -1415,7 +1427,8 @@ class Engine:
         # 116 to 61 of 919, same drawdown (22.6R vs 22.7R), total 164R vs 172R.
         # Each pool (4h, 1h) has its own allowance, as in the backtest.
         pool = {s.strategy for s in ALL_SPECS if s.pool == spec.pool}
-        against_room = (settings.bot_market_filter_against_max - sum(
+        allowed = against_allowance(market)
+        against_room = (allowed - sum(
             1 for t in tracked if trend.strategy_of(t) in pool and (t.signal or {}).get("against_market"))) if market else 0
 
         def against(symbol):
@@ -1425,8 +1438,7 @@ class Engine:
             skip(symbol, "against_market", f"BTC closed {'above' if market['side'] == 'Buy' else 'below'} its "
                  f"EMA{market['period']} ({market['close']:g} vs {market['ema']:.6g}), so only "
                  f"{'long' if market['side'] == 'Buy' else 'short'} entries are taken"
-                 + (f" beyond the {settings.bot_market_filter_against_max} allowed against it." if
-                    settings.bot_market_filter_against_max else "."), market=market)
+                 + (f" beyond the {allowed} allowed against it." if allowed else "."), market=market)
 
         if market and against_room <= 0:  # skipped up front, so they take no slot and are never retried
             for symbol in [s for s in entries if against(s)]:

@@ -128,6 +128,10 @@ class Settings(BaseSettings):
     # With the filter on, still allow this many open trend/breakout positions taken against BTC's side
     # (both strategies together, counted per account). 0 = none.
     bot_market_filter_against_max: int = Field(default=0, ge=0)
+    # While BTC stalls (below its EMA: the last N closed 4h candles made no lower low than the N before;
+    # above it: no higher high), allow this many against instead. N = stall_bars, 0 = off.
+    bot_market_filter_stall_bars: int = Field(default=0, ge=0)
+    bot_market_filter_stall_against_max: int = Field(default=0, ge=0)
     # 1h pool: trend and breakout on closed 1h candles, each with its own slots, the trend risk/margin/
     # leverage, stop (BOT_TREND_STOP_ATR x 1h ATR) and exits. Its against-BTC allowance is its own.
     bot_hourly_enabled: bool = False

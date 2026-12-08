@@ -70,15 +70,23 @@ MARKET_SYMBOL = "BTCUSDT"
 MARKET_KEY = "market"  # scan_trend's entry holding the market direction next to each strategy's readings
 
 
-def market_direction(bars, period) -> dict | None:
+def market_direction(bars, period, stall_bars=0) -> dict | None:
     """Which side 4h entries may take: "Buy" while BTC's last closed 4h candle closes above its EMA
-    of `period` candles, "Sell" otherwise. None when the filter is off or there are too few candles."""
+    of `period` candles, "Sell" otherwise. None when the filter is off or there are too few candles.
+    With stall_bars, "stall" says whether BTC stopped moving its way: below the EMA, the last
+    stall_bars candles made no lower low than the stall_bars before them; above it, no higher high."""
     closes = [b.close for b in bars]
     if period <= 0 or len(closes) < period:
         return None
     level = ema(closes, period)[-1]
-    return {"side": "Buy" if closes[-1] > level else "Sell", "close": closes[-1], "ema": level,
-            "period": period, "candle_start": bars[-1].start}
+    side = "Buy" if closes[-1] > level else "Sell"
+    out = {"side": side, "close": closes[-1], "ema": level, "period": period, "candle_start": bars[-1].start}
+    if stall_bars > 0 and len(bars) >= 2 * stall_bars:
+        last, before = bars[-stall_bars:], bars[-2 * stall_bars:-stall_bars]
+        out["stall"] = (min(b.low for b in last) > min(b.low for b in before) if side == "Sell"
+                        else max(b.high for b in last) < max(b.high for b in before))
+        out["stall_hours"] = stall_bars * 4
+    return out
 
 
 def is_trend(trade) -> bool:
