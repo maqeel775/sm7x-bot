@@ -135,6 +135,41 @@ class TrendEngineTests(unittest.TestCase):
         qty = float(self.client.open_market.call_args.args[4])
         self.assertAlmostEqual(qty, 500 / (1 / 15 + .00055) / 100, places=2)
 
+    def test_total_margin_limit_gives_only_the_room_left(self):
+        """8 Dec: open positions use 1,950 of a 20% (2,000) total limit, so the entry gets 50 margin."""
+        open_ = [SimpleNamespace(symbol='T0', status='open', margin=1_950., signal={'strategy': trend.STRATEGY})]
+        with patch.object(settings, 'bot_trend_total_margin_percent', 20):
+            self.engine.open_trend_trades(self.db(open_), self.bot, {'ETHUSDT': reading(atr=.01)})
+        qty = float(self.client.open_market.call_args.args[4])
+        self.assertAlmostEqual(qty, 50 / (1 / 15 + .00055) / 100, places=2)
+
+    def test_total_margin_limit_does_not_change_a_normal_entry(self):
+        with patch.object(settings, 'bot_trend_total_margin_percent', 20):
+            self.engine.open_trend_trades(self.db(), self.bot, {'BTCUSDT': reading()})
+        self.assertEqual(self.client.open_market.call_args.args[4], '5.871')
+
+    def test_total_margin_limit_full_skips_the_entry(self):
+        open_ = [SimpleNamespace(symbol=f'T{i}', status='open', margin=500., signal={'strategy': trend.STRATEGY})
+                 for i in range(4)]  # 2,000 = 20% of 10k
+        db = self.db(open_)
+        with patch.object(settings, 'bot_trend_total_margin_percent', 20), \
+                patch.object(settings, 'bot_trend_max_positions', 8):
+            self.engine.open_trend_trades(db, self.bot, {'ETHUSDT': reading()})
+        self.client.open_market.assert_not_called()
+        self.assertEqual(db.add.call_args.args[0].data['reason'], 'margin_limit')
+
+    def test_total_margin_limit_counts_entries_of_the_same_scan(self):
+        """Two tight-stop entries in one scan: the first takes 5% (500), the second only the 300 left of 800."""
+        self.engine.instrument_rules = {**RULES, 'SOLUSDT': RULES['ETHUSDT']}
+        with patch.object(settings, 'bot_trend_total_margin_percent', 8):
+            self.engine.open_trend_trades(self.db(), self.bot, {'ETHUSDT': reading(atr=.01), 'SOLUSDT': reading(atr=.01)})
+        qtys = [float(c.args[4]) for c in self.client.open_market.call_args_list]
+        self.assertEqual(len(qtys), 2)
+        self.assertAlmostEqual(qtys[0], 500 / (1 / 15 + .00055) / 100, places=2)
+        room = 800 - qtys[0] * 100 / 15  # the first position's margin is qty x price / leverage
+        self.assertAlmostEqual(qtys[1], room / (1 / 15 + .00055) / 100, places=2)
+        self.assertLess(qtys[1], qtys[0] * .7)
+
     def test_trend_has_its_own_four_slots(self):
         main_trades = [SimpleNamespace(symbol=f'M{i}', status='open', signal={}) for i in range(4)]
         self.engine.open_trend_trades(self.db(main_trades), self.bot, {'BTCUSDT': reading()})

@@ -1419,6 +1419,11 @@ class Engine:
             equity = cap  # a paid plan trades with at most its balance limit (8 Dec 2026)
         margin = equity * settings.bot_trend_margin_percent / 100
         risk_budget = equity * settings.bot_trend_risk_percent / 100
+        # 8 Dec 2026, owner's choice: all open positions together use at most this share of equity as
+        # margin; a new entry gets only the room left. Backtest (Jun 2024-Dec 2026, 0.25% risk): the
+        # most ever used was 9.5%, so 20% is a safety limit that did not change any trade.
+        total_limit = equity * settings.bot_trend_total_margin_percent / 100
+        used_margin = sum(t.margin or 0 for t in tracked) if total_limit > 0 else 0.
 
         def skip(symbol, reason, message, **details):
             snapshot = dict(symbol=symbol, side=readings[symbol].entry_side, **readings[symbol].to_dict())
@@ -1474,9 +1479,17 @@ class Engine:
             if margin <= 0 or available <= 0:
                 skip(symbol, "no_available_margin", "no available margin.", equity=equity, available=available)
                 continue
+            size_margin = min(margin, available)
+            if total_limit > 0:
+                if used_margin >= total_limit:
+                    skip(symbol, "margin_limit", f"open positions already use {used_margin:.2f} margin, the "
+                         f"{settings.bot_trend_total_margin_percent:g}% total limit ({total_limit:.2f}).",
+                         used_margin=used_margin, margin_limit=total_limit)
+                    continue
+                size_margin = min(size_margin, total_limit - used_margin)
             try:
                 trade = self.open_trend_one(db, bot, connection, key, secret, symbol, readings[symbol],
-                                            min(margin, available), risk_budget, equity, skip, spec=spec)
+                                            size_margin, risk_budget, equity, skip, spec=spec)
             except ExchangeError as error:
                 skip(symbol, "exchange_error", error.message, exchange_code=error.code)
                 if error.status == 400 and settings.bot_reject_cooldown_minutes > 0:
@@ -1490,6 +1503,7 @@ class Engine:
                 against_room -= 1
             tracked.append(trade)
             slots -= 1
+            used_margin += trade.margin or 0
             available -= trade.margin + trade.qty * trade.entry_price * trade.signal["taker_fee_rate"]
             held.add(symbol)
             db.commit()

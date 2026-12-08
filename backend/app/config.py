@@ -117,6 +117,9 @@ class Settings(BaseSettings):
     bot_trend_max_positions: int = Field(default=4, ge=0)
     bot_trend_risk_percent: float = Field(default=0.25, gt=0, le=100)  # stop loss cost, share of equity
     bot_trend_margin_percent: float = Field(default=5.0, gt=0, le=100)  # maximum margin per position
+    # Margin of all open bot positions together on one exchange, share of equity; 0 = no total limit.
+    # A new trend/breakout entry uses at most the room left under it (owner's choice, 8 Dec 2026).
+    bot_trend_total_margin_percent: float = Field(default=0, ge=0, le=100)
     bot_trend_leverage: int = Field(default=15, ge=1)  # or the pair's maximum when that is lower
     # Third strategy (app/bot/donchian.py): 4h Donchian 55/20 breakout with its own slots. It uses the
     # trend risk, margin and leverage settings and the trend exits (stop, breakeven at +1R).
