@@ -43,6 +43,12 @@ const subscribing = ref('')
 // A paid plan the user picked in the table; activated with the button under it (no payment yet).
 const selected = ref(null)
 const canChoose = computed(() => account.value?.equity != null && !belowMinimum.value && !account.value?.error)
+// Start with the month plan of the user's balance tier picked, so Activate plan is one tap away.
+watch([tiers, canChoose], () => {
+  if (selected.value || !canChoose.value) return
+  const row = tiers.value.find((item) => item.recommended && item.eligible)
+  selected.value = row?.month || null
+}, { immediate: true })
 const planMessage = reactive({ text: '', ok: false })
 
 onMounted(() => {
@@ -556,25 +562,33 @@ const checklist = [
               </tr>
             </tbody>
           </table>
+          <!-- Always shown once the balance fits a plan, so users see how to activate one -->
           <div
-            v-if="selected"
-            class="flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-4 border-t border-sm-line bg-sm-teal/[0.05]"
+            v-if="canChoose"
+            class="flex flex-col sm:flex-row sm:items-center gap-4 px-4 sm:px-5 py-5 border-t-2 border-sm-teal/60 bg-sm-teal/[0.08]"
           >
             <div class="flex-1 min-w-0">
-              <p class="text-sm font-extrabold">{{ selected.name }}</p>
-              <p class="mt-0.5 text-xs text-sm-muted">If you activate it now it ends {{ formatUtc(selected.ends_at) }}.</p>
+              <template v-if="selected">
+                <p class="text-xs font-bold text-sm-teal">Selected plan</p>
+                <p class="mt-0.5 text-base font-extrabold">{{ selected.name }} · {{ selected.price }}</p>
+                <p class="mt-0.5 text-xs text-gray-300">Activate it now and it ends {{ formatUtc(selected.ends_at) }}. Then start the bot on the Bot page.</p>
+              </template>
+              <template v-else>
+                <p class="text-base font-extrabold">Choose a plan above</p>
+                <p class="mt-0.5 text-xs text-gray-300">Tap a price in the table, then activate it.</p>
+              </template>
             </div>
             <button
               type="button"
-              :disabled="Boolean(subscribing)"
-              class="h-10 px-5 rounded-lg text-sm font-extrabold transition-colors bg-sm-teal hover:bg-teal-300 text-black cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+              :disabled="!selected || Boolean(subscribing)"
+              class="h-12 px-7 rounded-xl text-base font-extrabold transition-colors bg-sm-teal hover:bg-teal-300 text-black cursor-pointer shadow-[0_0_24px_rgba(45,212,191,0.35)] disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed"
               @click="choosePlan(selected)"
             >
-              {{ subscribing === selected.id ? 'Activating' : 'Activate plan' }}
+              {{ selected && subscribing === selected.id ? 'Activating' : 'Activate plan' }}
             </button>
           </div>
           <p class="px-4 py-3 border-t border-sm-line text-xs text-sm-muted leading-relaxed">
-            Choose a plan length, then activate it. Each plan trades with up to its balance limit.
+            Tap a price to change the plan length. Each plan trades with up to its balance limit.
           </p>
         </div>
       </div>
