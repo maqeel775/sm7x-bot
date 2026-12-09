@@ -3,8 +3,9 @@
 Order since 8 Dec 2026: connect an exchange first, then choose a plan, then start the bot.
 The bot reads the futures balance of the connected account, so the plan always matches it:
 - a free first week for users who have not traded with the bot yet,
-- paid plans by balance, each trading at most up to its balance limit (activated by SM7X
-  support until online payment exists: python -m app.plan_admin).
+- paid plans by balance, each trading at most up to its balance limit. Until online payment
+  exists the user activates them on the Exchanges page without paying (owner, 9 Dec 2026), so a
+  user whose plan ended can renew it; support can still grant plans with python -m app.plan_admin.
 Every plan needs at least MIN_BALANCE USDT. When a plan ends the worker stops the bot.
 """
 
@@ -42,7 +43,7 @@ for _id, _limit, *_prices in TIERS:
     for (_period, _label, _days), _usd in zip(PERIODS, _prices):
         PLANS.append({"id": f"{_id}_{_period}", "tier": _id, "period": _period,
                       "name": f"{tier_label(_limit)} · {_label}", "days": _days, "price": f"${_usd}",
-                      "usd": _usd, "max_balance": _limit, "trial": False, "available": False})
+                      "usd": _usd, "max_balance": _limit, "trial": False, "available": True})
 PLANS_BY_ID = {plan["id"]: plan for plan in PLANS}
 
 NO_EXCHANGE = "Connect your exchange first. The bot reads your futures balance to show the plan for it."
@@ -55,6 +56,11 @@ PAID_BY_SUPPORT = "Paid plans are activated by SM7X support. Contact support to 
 def below_minimum(equity: float) -> str:
     return (f"Your futures balance is ${equity:,.0f}. The bot needs at least ${MIN_BALANCE:,} "
             f"to trade. Add funds, then choose a plan.")
+
+
+def above_limit(equity: float, plan: dict) -> str:
+    return (f"Your futures balance is ${equity:,.0f}, above the ${plan['max_balance']:,} limit of this plan. "
+            f"Choose a bigger plan.")
 
 
 def tier_for(equity: float | None) -> str | None:

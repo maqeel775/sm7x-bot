@@ -80,7 +80,7 @@ export const useTradingStore = defineStore('trading', {
       this.account = data.account || null
       this.trialAvailable = Boolean(data.trial_available)
     },
-    // Only the free week is taken online; paid plans are activated by SM7X support.
+    // Activates a plan: the free week or, with no payment yet, a paid plan (owner, 9 Dec 2026).
     async subscribe(plan) {
       this.applySubscription(await api.post('/subscription', { plan }))
       return this.subscription

@@ -99,6 +99,8 @@ def subscribe(data: SubscribeRequest, user: User = Depends(get_current_user), db
         raise HTTPException(status.HTTP_400_BAD_REQUEST, subscriptions.below_minimum(equity))
     if plan["trial"] and not subscriptions.trial_open(db, user.id):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, subscriptions.TRIAL_USED)
+    if not plan["trial"] and not subscriptions.eligible(plan, equity, trial=False):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, subscriptions.above_limit(equity, plan))
     if subscription is None:
         subscription = Subscription(user_id=user.id)
         db.add(subscription)

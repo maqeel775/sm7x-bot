@@ -107,13 +107,39 @@ class SubscriptionTests(unittest.TestCase):
         self.assertEqual(ends["week"], datetime(2026, 12, 2, tzinfo=timezone.utc))
         self.assertEqual(ends["t10_month"], datetime(2026, 12, 25, tzinfo=timezone.utc))
 
-    def test_paid_and_unknown_plans_are_refused_online(self):
-        for plan, text in (("t25_month", "activated by SM7X support"), ("year", "Unknown plan")):
+    def test_unknown_and_too_small_plans_are_refused(self):
+        for plan, text in (("year", "Unknown plan"), ("t10_month", "above the $10,000 limit of this plan")):
             with self.subTest(plan=plan), self.balance(18_000), self.assertRaises(HTTPException) as refused:
                 subscribe(SubscribeRequest(plan=plan), self.user, self.db)
             self.assertEqual(refused.exception.status_code, 400)
             self.assertIn(text, refused.exception.detail)
         self.assertIsNone(subscriptions.current(self.db, 1))
+
+    def test_a_user_whose_plan_ended_renews_a_paid_plan_without_paying(self):
+        # Owner, 9 Dec 2026: no payment yet, so a user whose plan ended activates one himself.
+        self.db.add(Subscription(user_id=1, plan="week", started_at=self.now - timedelta(days=8),
+                                 expires_at=self.now - timedelta(hours=9)))
+        self.db.add(BotTrade(user_id=1, exchange_name="Bybit", network="demo trading", symbol="ETHUSDT", side="Buy",
+                             qty=1.0, leverage=15, margin=1.0, entry_price=1.0, take_profit=1.1, stop_loss=0.9,
+                             status="closed", order_link_id="t-1", opened_at=self.now, signal={}))
+        self.db.commit()
+        with self.balance(48_000):
+            data = subscribe(SubscribeRequest(plan="t50_month"), self.user, self.db)
+            self.assertEqual(data["subscription"]["plan"], "t50_month")
+            self.assertTrue(data["subscription"]["active"])
+            self.assertEqual(data["subscription"]["max_balance"], 50_000)
+            length = data["subscription"]["expires_at"] - data["subscription"]["started_at"]
+            self.assertGreaterEqual(length, timedelta(days=30))
+            self.assertLess(length, timedelta(days=31))
+            with self.assertRaises(HTTPException) as again:  # one plan at a time: renew when it ends
+                subscribe(SubscribeRequest(plan="vip_week"), self.user, self.db)
+            self.assertEqual(again.exception.status_code, 409)
+        self.assertEqual(self.db.query(Subscription).count(), 1)
+        with patch.object(CLIENTS["Bybit"], "ensure_margin_mode"), \
+                patch.object(CLIENTS["Bybit"], "trading_balance", return_value=(48_000, 48_000)), \
+                patch("app.routers.bot.decrypt", side_effect=lambda x: x):
+            self.connect_row(1)
+            self.assertEqual(start_bot(self.user, self.db)["status"], "running")
 
     def test_free_week_only_before_the_bot_has_traded(self):
         with self.balance(8_000):

@@ -40,6 +40,9 @@ function tierLabel(limit) {
 }
 const planEnded = computed(() => Boolean(plan.value && !plan.value.active))
 const subscribing = ref('')
+// A paid plan the user picked in the table; activated with the button under it (no payment yet).
+const selected = ref(null)
+const canChoose = computed(() => account.value?.equity != null && !belowMinimum.value && !account.value?.error)
 const planMessage = reactive({ text: '', ok: false })
 
 onMounted(() => {
@@ -56,6 +59,7 @@ async function choosePlan(item) {
     const active = await trading.subscribe(item.id)
     planMessage.text = `${active.name} active until ${formatUtc(active.expires_at)}. Start the bot on the Bot page.`
     planMessage.ok = true
+    selected.value = null
   } catch (error) {
     planMessage.text = error.data?.detail ? error.message : 'Cannot reach the server. Is the backend running?'
     planMessage.ok = false
@@ -436,7 +440,7 @@ const checklist = [
         </div>
         <p v-if="account?.over_limit" class="p-3 rounded-lg text-xs font-semibold leading-relaxed border bg-amber-900/20 text-amber-200 border-amber-800/50">
           Your balance is {{ usd(account.equity) }}, and this plan trades with up to {{ usd(plan.max_balance) }} of it.
-          Contact SM7X support to upgrade and trade with your full balance.
+          When this plan ends, choose a bigger plan to trade with your full balance.
         </p>
       </div>
 
@@ -523,9 +527,28 @@ const checklist = [
                   <span v-if="row.recommended" class="sm:hidden mt-1 block w-fit whitespace-nowrap px-2 py-0.5 rounded-full bg-sm-teal text-black text-xs">Your plan</span>
                   <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="sm:hidden mt-0.5 block text-xs font-normal text-sm-muted">Too small for your balance</span>
                 </td>
-                <td class="px-2 sm:px-4 py-3 text-right font-extrabold">{{ row.week?.price }}</td>
-                <td class="px-2 sm:px-4 py-3 text-right font-extrabold">{{ row['2weeks']?.price }}</td>
-                <td class="px-3 sm:px-4 py-3 text-right font-extrabold" :class="row.recommended ? 'text-sm-teal' : ''">{{ row.month?.price }}</td>
+                <td
+                  v-for="period in ['week', '2weeks', 'month']"
+                  :key="period"
+                  class="py-2 text-right font-extrabold"
+                  :class="period === 'month' ? 'px-2 sm:px-3' : 'px-1 sm:px-3'"
+                >
+                  <button
+                    v-if="row[period] && row.eligible && canChoose"
+                    type="button"
+                    :disabled="Boolean(subscribing)"
+                    :aria-label="`Choose ${row[period].name}, ${row[period].price}`"
+                    :aria-pressed="selected?.id === row[period].id"
+                    class="min-w-[3.25rem] px-2 py-1 rounded-md border transition-colors cursor-pointer disabled:cursor-wait"
+                    :class="selected?.id === row[period].id
+                      ? 'bg-sm-teal border-sm-teal text-black'
+                      : 'border-sm-line hover:border-sm-teal hover:text-sm-teal'"
+                    @click="selected = row[period]"
+                  >
+                    {{ row[period].price }}
+                  </button>
+                  <span v-else class="inline-block px-2 py-1">{{ row[period]?.price }}</span>
+                </td>
                 <td class="hidden sm:table-cell px-4 py-3 text-right text-xs">
                   <span v-if="row.recommended" class="px-2 py-0.5 rounded-full bg-sm-teal text-black font-bold">Your plan</span>
                   <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="text-sm-muted">Too small for your balance</span>
@@ -533,9 +556,25 @@ const checklist = [
               </tr>
             </tbody>
           </table>
+          <div
+            v-if="selected"
+            class="flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-4 border-t border-sm-line bg-sm-teal/[0.05]"
+          >
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-extrabold">{{ selected.name }}</p>
+              <p class="mt-0.5 text-xs text-sm-muted">If you activate it now it ends {{ formatUtc(selected.ends_at) }}.</p>
+            </div>
+            <button
+              type="button"
+              :disabled="Boolean(subscribing)"
+              class="h-10 px-5 rounded-lg text-sm font-extrabold transition-colors bg-sm-teal hover:bg-teal-300 text-black cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+              @click="choosePlan(selected)"
+            >
+              {{ subscribing === selected.id ? 'Activating' : 'Activate plan' }}
+            </button>
+          </div>
           <p class="px-4 py-3 border-t border-sm-line text-xs text-sm-muted leading-relaxed">
-            Paid plans are activated by SM7X support: contact support to pay and activate yours.
-            Each plan trades with up to its balance limit.
+            Choose a plan length, then activate it. Each plan trades with up to its balance limit.
           </p>
         </div>
       </div>
