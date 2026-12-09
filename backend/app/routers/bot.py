@@ -249,10 +249,16 @@ def start_bot(user: User = Depends(get_current_user), db: Session = Depends(get_
         ended = subscriptions.current(db, user.id) is not None
         raise HTTPException(status.HTTP_403_FORBIDDEN, subscriptions.PLAN_ENDED if ended else subscriptions.NO_PLAN)
     try:
-        shared = key_guard.other_connection(db, connection.exchange_name,
-                                            decrypt(connection.api_key_encrypted), user.id)
+        own_key = decrypt(connection.api_key_encrypted)
     except KeyStoreError:
-        shared = None
+        own_key = None
+    if own_key and connection.account_uid is None:  # connected before the UID was saved: look it up once
+        try:
+            connection.account_uid = CLIENTS[connection.exchange_name].account_uid(
+                own_key, decrypt(connection.api_secret_encrypted))
+        except (ExchangeError, KeyStoreError):
+            pass
+    shared = key_guard.other_connection(db, connection.exchange_name, own_key, user.id, connection.account_uid)
     if shared is not None and shared.id < connection.id:  # the account that connected the key first keeps it
         raise HTTPException(status.HTTP_409_CONFLICT, key_guard.KEY_SHARED)
     client = CLIENTS[connection.exchange_name]

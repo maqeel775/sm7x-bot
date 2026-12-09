@@ -5,6 +5,7 @@ import json
 import math
 import re
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
@@ -125,7 +126,17 @@ class BingX(DemoPerpetual):
                            permission(p, "enableInternalTransfer") or permission(p, "permitsUniversalTransfer"), None)
         if info.can_trade and not info.can_withdraw and not info.can_transfer:
             self.trading_balance(key, secret)
+            info = replace(info, account_uid=self.account_uid(key, secret))
         return info
+
+    def account_uid(self, key, secret):
+        """The BingX account (uid) the key belongs to; None if BingX does not answer."""
+        try:
+            data = self.call("account/v1/uid", auth=(key, secret))
+        except ExchangeError:
+            return None
+        uid = str(data.get("uid") or "").strip() if isinstance(data, dict) else ""
+        return uid if uid and uid != "0" else None
 
     def hedge(self, key, secret):
         r = self.call("swap/v1/positionSide/dual", auth=(key, secret))

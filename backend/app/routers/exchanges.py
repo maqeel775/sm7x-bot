@@ -40,8 +40,8 @@ def connect_exchange(
     8 Dec 2026): the plan is chosen for the balance the bot reads from this account.
 
     A user has one exchange connection at a time. To use a different key or
-    exchange, they disconnect the current one first. A key already connected to
-    another SM7X account is refused (app.key_guard).
+    exchange, they disconnect the current one first. A key, or an exchange account, already
+    connected to another SM7X account is refused (app.key_guard).
     """
     db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     existing = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
@@ -87,6 +87,10 @@ def connect_exchange(
             status.HTTP_400_BAD_REQUEST,
             "This key can transfer funds, so it was not saved. Create a new key with Transfers turned off.",
         )
+    # Another key of an exchange account that is already connected elsewhere.
+    account_uid = getattr(info, "account_uid", None)
+    if account_uid and key_guard.other_connection(db, data.exchange_name, None, user.id, account_uid):
+        raise HTTPException(status.HTTP_409_CONFLICT, key_guard.ACCOUNT_IN_USE)
     if not info.can_trade:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -109,6 +113,7 @@ def connect_exchange(
     connection.api_key_encrypted = key_encrypted
     connection.api_secret_encrypted = secret_encrypted
     connection.expires_at = info.expires_at
+    connection.account_uid = account_uid
     connection.verified_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(connection)

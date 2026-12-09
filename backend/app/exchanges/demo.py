@@ -69,6 +69,10 @@ class DemoPerpetual:
     def _site():
         return "demo trading"
 
+    def account_uid(self, key, secret):
+        """The exchange account the key belongs to; None where the exchange has no such endpoint (WEEX simulation)."""
+        return None
+
     def top_symbols(self, count, allowed):
         rows = [dict(symbol=r["symbol"].replace("-", ""), turnover=float(r.get("quoteVolume") or 0),
                      price=float(r.get("lastPrice") or 0)) for r in self.tickers()]

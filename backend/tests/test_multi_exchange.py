@@ -46,10 +46,12 @@ class SignedDemoTests(unittest.TestCase):
         for reply in (permissions, {"code": 0, "data": permissions}):
             transport.reset_mock()
             transport.side_effect = [reply, {"code": 0, "data": [
-                {"asset": "VST", "equity": "100", "availableMargin": "99"}]}]
-            self.assertEqual(BingX().check_key("key", "secret"), KeyInfo(True, False, False, None))
+                {"asset": "VST", "equity": "100", "availableMargin": "99"}]},
+                {"code": 0, "data": {"uid": 39867089, "accountStatus": 0}}]
+            self.assertEqual(BingX().check_key("key", "secret"), KeyInfo(True, False, False, None, "39867089"))
             self.assertEqual([urlsplit(c.args[1]).path for c in transport.call_args_list],
-                             ["/openApi/v1/account/apiPermissions", "/openApi/swap/v3/user/balance"])
+                             ["/openApi/v1/account/apiPermissions", "/openApi/swap/v3/user/balance",
+                              "/openApi/account/v1/uid"])
 
     @patch("app.exchanges.bingx.request_json")
     def test_bingx_unsafe_missing_or_malformed_permissions(self, transport):

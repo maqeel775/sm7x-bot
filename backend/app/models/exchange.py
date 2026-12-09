@@ -20,6 +20,9 @@ class ExchangeConnection(Base):
     # Key and secret, encrypted (see app/crypto.py). Never stored as plain text.
     api_key_encrypted: Mapped[str] = mapped_column(Text)
     api_secret_encrypted: Mapped[str] = mapped_column(Text)
+    # The exchange account the key belongs to (Bybit userID, BingX uid), so one exchange
+    # account is connected to one SM7X account only (app.key_guard). None for WEEX.
+    account_uid: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     # When the exchange says the key stops working, if it does.
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Last time the exchange confirmed the key works.

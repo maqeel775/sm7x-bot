@@ -26,3 +26,5 @@ class KeyInfo:
     can_withdraw: bool
     can_transfer: bool
     expires_at: datetime | None  # None when the key does not expire
+    # The exchange account the key belongs to (Bybit userID, BingX uid); None when the exchange does not say.
+    account_uid: str | None = None

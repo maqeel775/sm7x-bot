@@ -196,7 +196,18 @@ def _key_info(info: dict) -> KeyInfo:
         can_withdraw="Withdraw" in wallet,
         can_transfer="AccountTransfer" in wallet or "SubMemberTransfer" in wallet,
         expires_at=_parse_time(info.get("expiredAt")),
+        account_uid=_uid(info.get("userID")),
     )
+
+
+def _uid(value) -> str | None:
+    text = str(value or "").strip()
+    return text if text and text != "0" else None
+
+
+def account_uid(api_key: str, api_secret: str) -> str | None:
+    """The Bybit account (userID) the key belongs to."""
+    return _key_info(_get("/v5/user/query-api", api_key, api_secret)).account_uid
 
 
 # ---------------------------------------------------------------- account summary

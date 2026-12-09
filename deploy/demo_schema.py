@@ -19,6 +19,10 @@ with engine.begin() as connection:
         WHERE table_schema='sm7x_demo' AND table_name='bot_trades' AND column_name='leverage'
     """)):
         connection.execute(text("ALTER TABLE sm7x_demo.bot_trades ALTER COLUMN leverage TYPE double precision"))
+    # 9 Dec 2026: the exchange account of a key, for the one-account-per-exchange-account check.
+    connection.execute(text("ALTER TABLE sm7x_demo.exchange_connections ADD COLUMN IF NOT EXISTS account_uid varchar(40)"))
+    connection.execute(text("CREATE INDEX IF NOT EXISTS ix_exchange_connections_account_uid "
+                            "ON sm7x_demo.exchange_connections (account_uid)"))
     # BingX/WEEX closes were once all labelled "closed on exchange"; infer stop loss / take profit.
     with Session(bind=connection) as session:
         relabel_unknown_closes(session)

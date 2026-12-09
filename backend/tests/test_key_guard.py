@@ -2,6 +2,7 @@
 
 import unittest
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,13 +15,15 @@ from app import key_guard
 from app.config import settings
 from app.crypto import encrypt
 from app.database import Base
+from app.exchanges import bybit
+from app.exchanges.base import KeyInfo
 from app.exchanges.registry import CLIENTS
 from app.models import ExchangeConnection, Subscription, User
 from app.routers.bot import start_bot
 from app.routers.exchanges import connect_exchange
 from app.schemas.exchange import ExchangeConnectRequest
 
-INFO = SimpleNamespace(can_withdraw=False, can_transfer=False, can_trade=True, expires_at=None)
+INFO = KeyInfo(can_trade=True, can_withdraw=False, can_transfer=False, expires_at=None)
 
 
 class KeyGuardTests(unittest.TestCase):
@@ -38,9 +41,11 @@ class KeyGuardTests(unittest.TestCase):
             self.db.add(User(id=uid, account_id=f"SM7X-K{uid}", name=f"u{uid}", email=f"u{uid}@x.com", password_hash="x"))
         self.db.commit()
 
-    def connect(self, uid, key, venue="Bybit"):
-        request = ExchangeConnectRequest(exchange_name=venue, api_key=key, api_secret="secret")
-        with patch.object(CLIENTS[venue], "check_key", return_value=INFO) as checked:
+    def connect(self, uid, key, venue="Bybit", account=None):
+        extra = {"passphrase": "pass", "transfers_disabled": True} if venue == "WEEX" else {}
+        request = ExchangeConnectRequest(exchange_name=venue, api_key=key, api_secret="secret", **extra)
+        info = replace(INFO, account_uid=account)
+        with patch.object(CLIENTS[venue], "check_key", return_value=info) as checked:
             saved = connect_exchange(request, SimpleNamespace(id=uid), self.db)
         return saved, checked
 
@@ -90,6 +95,41 @@ class KeyGuardTests(unittest.TestCase):
         with patch.object(CLIENTS["Bybit"], "ensure_margin_mode"), \
                 patch.object(CLIENTS["Bybit"], "trading_balance", return_value=(40_000, 40_000)):
             self.assertEqual(start_bot(SimpleNamespace(id=1), self.db)["status"], "running")
+
+
+    # ---- the same exchange account with another key (UID) -----------------------------
+    def test_another_key_of_a_connected_exchange_account_is_refused(self):
+        saved, _ = self.connect(1, "KEY-AAA", account="603570290")
+        self.assertEqual(saved.account_uid, "603570290")
+        with self.assertRaises(HTTPException) as refused:
+            self.connect(2, "KEY-NEW", account="603570290")
+        self.assertEqual((refused.exception.status_code, refused.exception.detail), (409, key_guard.ACCOUNT_IN_USE))
+        self.assertEqual(self.connect(2, "KEY-OTHER", account="111")[0].account_uid, "111")  # another account is fine
+        self.assertEqual(self.connect(3, "KEY-X", venue="BingX", account="603570290")[0].user_id, 3)  # other exchange
+
+    def test_weex_has_no_uid_so_only_the_key_is_compared(self):
+        self.connect(1, "KEY-AAA", venue="WEEX")
+        self.assertIsNone(self.connect(2, "KEY-BBB", venue="WEEX")[0].account_uid)
+
+    def test_start_looks_up_a_missing_uid_and_refuses_an_account_connected_first_elsewhere(self):
+        for uid, key in ((1, "KEY-AAA"), (2, "KEY-BBB")):
+            self.db.add(ExchangeConnection(user_id=uid, exchange_name="Bybit", api_key_hint=key[-4:],
+                                           api_key_encrypted=encrypt(key), api_secret_encrypted=encrypt("s"),
+                                           verified_at=self.now, account_uid="777" if uid == 1 else None))
+            self.db.add(Subscription(user_id=uid, plan="t50_month", started_at=self.now,
+                                     expires_at=self.now + timedelta(days=30)))
+        self.db.commit()
+        with patch.object(CLIENTS["Bybit"], "account_uid", return_value="777") as looked_up, \
+                self.assertRaises(HTTPException) as refused:
+            start_bot(SimpleNamespace(id=2), self.db)
+        looked_up.assert_called_once_with("KEY-BBB", "s")
+        self.assertEqual(refused.exception.detail, key_guard.KEY_SHARED)
+
+    def test_bybit_reads_the_user_id_of_the_key(self):
+        base = {"readOnly": 0, "permissions": {"ContractTrade": ["Order"]}, "expiredAt": ""}
+        self.assertEqual(bybit._key_info({**base, "userID": 603570290}).account_uid, "603570290")
+        self.assertIsNone(bybit._key_info({**base, "userID": 0}).account_uid)
+        self.assertIsNone(bybit._key_info(base).account_uid)
 
 
 if __name__ == "__main__":
