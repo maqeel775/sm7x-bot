@@ -58,9 +58,11 @@ def below_minimum(equity: float) -> str:
             f"to trade. Add funds, then choose a plan.")
 
 
-def above_limit(equity: float, plan: dict) -> str:
-    return (f"Your futures balance is ${equity:,.0f}, above the ${plan['max_balance']:,} limit of this plan. "
-            f"Choose a bigger plan.")
+def wrong_tier(equity: float) -> str:
+    tier = tier_for(equity)
+    limit = next(limit for _id, limit, *_ in TIERS if _id == tier)
+    return (f"Your futures balance is ${equity:,.0f}, so your plan is {tier_label(limit)}. "
+            f"Choose one of its lengths.")
 
 
 def tier_for(equity: float | None) -> str | None:
@@ -83,7 +85,8 @@ def eligible(plan: dict, equity: float | None, trial: bool) -> bool:
         return False
     if plan["trial"]:
         return trial
-    return plan["max_balance"] is None or equity <= plan["max_balance"]
+    # Owner, 9 Dec 2026: only the tier of the user's balance, not a smaller or a bigger one.
+    return plan.get("tier") == tier_for(equity)
 
 
 def balance_cap(db, user_id: int, now: datetime | None = None) -> float | None:

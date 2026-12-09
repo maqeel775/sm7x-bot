@@ -33,6 +33,11 @@ function usd(value) {
   return `$${Math.round(value).toLocaleString('en-US')}`
 }
 
+// Only the plan of the user's balance can be chosen (owner, 9 Dec 2026); the others say why.
+function notYourTier(row) {
+  return row.limit != null && account.value?.equity > row.limit ? 'Too small for your balance' : 'For bigger balances'
+}
+
 function tierLabel(limit) {
   // the smallest plan starts at the minimum balance, not at $0
   if (limit && limit === tiers.value[0]?.limit && account.value?.minimum) return `${usd(account.value.minimum)} – ${usd(limit)}`
@@ -531,7 +536,7 @@ const checklist = [
                   {{ tierLabel(row.limit) }}
                   <!-- on phones the status sits under the balance instead of in its own column -->
                   <span v-if="row.recommended" class="sm:hidden mt-1 block w-fit whitespace-nowrap px-2 py-0.5 rounded-full bg-sm-teal text-black text-xs">Your plan</span>
-                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="sm:hidden mt-0.5 block text-xs font-normal text-sm-muted">Too small for your balance</span>
+                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="sm:hidden mt-0.5 block text-xs font-normal text-sm-muted">{{ notYourTier(row) }}</span>
                 </td>
                 <td
                   v-for="period in ['week', '2weeks', 'month']"
@@ -557,7 +562,7 @@ const checklist = [
                 </td>
                 <td class="hidden sm:table-cell px-4 py-3 text-right text-xs">
                   <span v-if="row.recommended" class="px-2 py-0.5 rounded-full bg-sm-teal text-black font-bold">Your plan</span>
-                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="text-sm-muted">Too small for your balance</span>
+                  <span v-else-if="!row.eligible && account.equity != null && !belowMinimum" class="text-sm-muted">{{ notYourTier(row) }}</span>
                 </td>
               </tr>
             </tbody>

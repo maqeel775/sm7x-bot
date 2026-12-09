@@ -60,7 +60,8 @@ class SubscriptionTests(unittest.TestCase):
         self.assertEqual(sorted(paid).count(20), 1)  # every other plan costs more than $20
         self.assertTrue(plans["t25_month"]["recommended"] and plans["t25_month"]["eligible"])
         self.assertFalse(plans["t10_month"]["eligible"])  # $10k limit is below this balance
-        self.assertTrue(plans["vip_month"]["eligible"])  # a bigger plan is allowed
+        self.assertFalse(plans["vip_month"]["eligible"])  # only the tier of the balance (owner, 9 Dec)
+        self.assertEqual([p["tier"] for p in plans.values() if p["eligible"] and not p["trial"]], ["t25"] * 3)
         self.assertEqual(data["account"]["recommended_tier"], "t25")
         self.assertIsNone(data["subscription"])
 
@@ -108,7 +109,8 @@ class SubscriptionTests(unittest.TestCase):
         self.assertEqual(ends["t10_month"], datetime(2026, 12, 25, tzinfo=timezone.utc))
 
     def test_unknown_and_too_small_plans_are_refused(self):
-        for plan, text in (("year", "Unknown plan"), ("t10_month", "above the $10,000 limit of this plan")):
+        for plan, text in (("year", "Unknown plan"), ("t10_month", "your plan is Up to $25,000"),
+                           ("vip_week", "your plan is Up to $25,000")):
             with self.subTest(plan=plan), self.balance(18_000), self.assertRaises(HTTPException) as refused:
                 subscribe(SubscribeRequest(plan=plan), self.user, self.db)
             self.assertEqual(refused.exception.status_code, 400)
