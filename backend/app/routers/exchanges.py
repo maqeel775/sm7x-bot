@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app import key_guard
 from app.crypto import KeyStoreError, decrypt, encrypt
 from app.database import get_db
 from app.deps import get_current_user
@@ -39,7 +40,8 @@ def connect_exchange(
     8 Dec 2026): the plan is chosen for the balance the bot reads from this account.
 
     A user has one exchange connection at a time. To use a different key or
-    exchange, they disconnect the current one first.
+    exchange, they disconnect the current one first. A key already connected to
+    another SM7X account is refused (app.key_guard).
     """
     db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     existing = db.scalar(select(ExchangeConnection).where(ExchangeConnection.user_id == user.id))
@@ -56,6 +58,13 @@ def connect_exchange(
             status.HTTP_400_BAD_REQUEST,
             f"{data.exchange_name} is not available yet. {' and '.join(CLIENTS)} can be connected now.",
         )
+
+    try:
+        in_use = key_guard.other_connection(db, data.exchange_name, data.api_key, user.id)
+    except KeyStoreError:
+        in_use = None
+    if in_use is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, key_guard.KEY_IN_USE)
 
     secret = data.api_secret
     if data.exchange_name == "WEEX":
