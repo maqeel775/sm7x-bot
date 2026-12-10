@@ -29,7 +29,7 @@ from sqlalchemy import func, select
 
 from app import subscriptions
 from app.bot import exit_depth, exit_reasons
-from app.bot import donchian, statistics, strategy, telegram, risk_exits, trend
+from app.bot import donchian, thrust, statistics, strategy, telegram, risk_exits, trend
 from app.bot.strategy import Candle, Rules
 from app.config import settings
 from app.crypto import KeyStoreError, decrypt
@@ -80,7 +80,12 @@ TREND_1H = FourHour(trend, "Trend 1h", "bot_hourly_enabled", "bot_hourly_trend_m
                     strategy=trend.STRATEGY_1H, pool="1h")
 DONCHIAN_1H = FourHour(donchian, "Breakout 1h", "bot_hourly_enabled", "bot_hourly_donchian_max_positions",
                        strategy=donchian.STRATEGY_1H, pool="1h")
-HOURLY = (TREND_1H, DONCHIAN_1H)
+# 10 Dec 2026, owner's choice: a third 1h rule, momentum thrust (app/bot/thrust.py), one slot of its own,
+# in the 1h pool (same exits, risk and BTC allowance). Backtest with Trend 4h off: 801R vs 607R, drawdown
+# 43R vs 33R (0.10% slippage: 536R vs 402R, 60R vs 51R).
+THRUST_1H = FourHour(thrust, "Momentum 1h", "bot_thrust_enabled", "bot_thrust_max_positions",
+                     strategy=thrust.STRATEGY_1H, pool="1h")
+HOURLY = (TREND_1H, DONCHIAN_1H, THRUST_1H)
 ALL_SPECS = FOUR_HOUR + HOURLY
 
 
@@ -1321,7 +1326,8 @@ class Engine:
         self.refresh_market(db)
         readings, skipped = {}, {}
         channels, market = {}, None
-        trend_spec, donchian_spec = tf.specs
+        trend_spec, donchian_spec = tf.specs[:2]
+        thrusts = {}
         for symbol in dict.fromkeys(trend.SYMBOLS + tuple(sorted(open_symbols))):
             if symbol not in self.instrument_rules:
                 skipped[symbol] = "not listed"
@@ -1344,10 +1350,16 @@ class Engine:
             channel = donchian.read(bars)
             if channel is not None:
                 channels[symbol] = channel
+            if tf is HOURLY_TF:
+                candle_read = thrust.read(bars)
+                if candle_read is not None:
+                    thrusts[symbol] = candle_read
             time.sleep(0.1)
         if tf is not FOUR_HOUR_TF:
             market = self.market_4h()  # the 1h pool follows BTC's 4h side, as in the backtest
         found = {trend_spec.strategy: readings, donchian_spec.strategy: channels, trend.MARKET_KEY: market}
+        if tf is HOURLY_TF:
+            found[thrust.STRATEGY_1H] = thrusts
         if settings.bot_market_filter_ema > 0:
             note = (f" BTC {'above' if market['side'] == 'Buy' else 'below'} its EMA{market['period']} "
                     f"({market['close']:g} vs {market['ema']:.6g}): {'longs' if market['side'] == 'Buy' else 'shorts'} only"

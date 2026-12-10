@@ -63,7 +63,7 @@ STRATEGY_1H = "trend_supertrend_1h"
 HOUR_INTERVAL = "60"
 HOUR_MS = 60 * 60_000
 HOURLY_ENTRY_WINDOW_MS = 10 * 60_000  # 1h entries only within 10 minutes of the 1h close
-FOUR_HOUR_STRATEGIES = (STRATEGY, "donchian_4h", STRATEGY_1H, "donchian_1h")
+FOUR_HOUR_STRATEGIES = (STRATEGY, "donchian_4h", STRATEGY_1H, "donchian_1h", "thrust_1h")  # thrust: app/bot/thrust.py
 
 
 MARKET_SYMBOL = "BTCUSDT"

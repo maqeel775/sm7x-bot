@@ -96,8 +96,10 @@ class HourlyPoolTests(unittest.TestCase):
         intervals = {c.args[1] for c in self.client.candles.call_args_list}
         self.assertEqual(intervals, {'60', '240'})
         self.assertEqual(found[trend.MARKET_KEY]['candle_start'], four)  # BTC read on its 4h candles
+        self.assertEqual(set(found['thrust_1h']), {'BTCUSDT', 'ETHUSDT'})  # 10 Dec: momentum thrust reads the same candles
         event = db.add.call_args.args[0]
-        self.assertTrue(event.message.startswith('Breakout 1h scan:'))
+        self.assertTrue(event.message.startswith('Momentum 1h scan:'))
+        self.assertIn('(strategy off: no new entries)', event.message)  # off unless BOT_THRUST_ENABLED
         self.assertEqual(event.data['candle_ms'], trend.HOUR_MS)
 
     def test_scan_note_shows_the_stall_allowance(self):

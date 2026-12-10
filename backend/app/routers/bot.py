@@ -55,7 +55,7 @@ def _trade(t: BotTrade) -> dict:
     return {
         "id": t.id, "exchange_name": t.exchange_name, "symbol": t.symbol, "side": t.side, "qty": t.qty, "leverage": t.leverage, "margin": t.margin,
         "strategy": {"trend_supertrend_4h": "trend", "donchian_4h": "donchian", "trend_supertrend_1h": "trend",
-                     "donchian_1h": "donchian"}.get((t.signal or {}).get("strategy"), "main"),
+                     "donchian_1h": "donchian", "thrust_1h": "donchian"}.get((t.signal or {}).get("strategy"), "main"),
         "entry_price": t.entry_price, "exit_price": t.exit_price,
         "take_profit": None if (t.signal or {}).get("floating_tp") or trend.is_trend(t) else t.take_profit,
         "profit_milestone": t.take_profit, "floating_tp": bool((t.signal or {}).get("floating_tp")), "stop_loss": t.stop_loss,

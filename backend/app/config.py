@@ -140,6 +140,9 @@ class Settings(BaseSettings):
     bot_hourly_enabled: bool = False
     bot_hourly_trend_max_positions: int = Field(default=1, ge=0)
     bot_hourly_donchian_max_positions: int = Field(default=1, ge=0)
+    # Momentum thrust on closed 1h candles (app/bot/thrust.py): its own slots in the 1h pool.
+    bot_thrust_enabled: bool = False
+    bot_thrust_max_positions: int = Field(default=1, ge=0)
     # true: a trend/breakout signal is skipped when the same strategy's trade on that coin closed at or
     # after the start of the signal candle (no re-entry on the candle the exit happened in), as in the backtests.
     bot_trend_skip_exit_candle: bool = False
