@@ -84,6 +84,10 @@ x-demo-env: &demo_env
   BOT_HOURLY_ENABLED: "true"
   BOT_HOURLY_TREND_MAX_POSITIONS: "1"
   BOT_HOURLY_DONCHIAN_MAX_POSITIONS: "1"
+  # 10 Dec, owner's choice: no re-entry in a coin on the candle its trade (same strategy) closed in, as every
+  # backtest assumed. Backtest (4h 4+4 + 1h 1+1, 80 coins): drawdown 65R -> 33R (0.10% slippage 93R -> 35R),
+  # total 636R -> 587R, Jul-Dec 2026 58R -> 113R.
+  BOT_TREND_SKIP_EXIT_CANDLE: "true"
   # The daily Telegram summary showed "(target 6)", a leftover from the paused main strategy.
   # Trend and breakout have no daily trade target, so the summary shows none. Overrides .env.backend.
   BOT_MIN_TRADES_PER_DAY: "0"

@@ -140,6 +140,9 @@ class Settings(BaseSettings):
     bot_hourly_enabled: bool = False
     bot_hourly_trend_max_positions: int = Field(default=1, ge=0)
     bot_hourly_donchian_max_positions: int = Field(default=1, ge=0)
+    # true: a trend/breakout signal is skipped when the same strategy's trade on that coin closed at or
+    # after the start of the signal candle (no re-entry on the candle the exit happened in), as in the backtests.
+    bot_trend_skip_exit_candle: bool = False
     # Stop distance for trend/breakout entries, in 4h ATRs. Position size follows it, so the USDT
     # loss at the stop stays BOT_TREND_RISK_PERCENT of equity.
     bot_trend_stop_atr: float = Field(default=2.0, gt=0)

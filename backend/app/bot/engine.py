@@ -1430,6 +1430,21 @@ class Engine:
             entry_decision(db, bot.user_id, "signal_skipped", reason, f"{spec.label} {symbol}: {message}", snapshot,
                            strategy=spec.strategy, exit_policy="trend_breakeven_flip", **details)
 
+        # 10 Dec, owner's choice: live re-entered a coin on the candle its +2% exit or stop happened in
+        # (STRK 3 Dec, XMR 5 Dec: -1R on every account); every backtest skipped that candle. Backtest
+        # (80 coins, Jun 2024-Dec 2026, 4h 4+4 + 1h 1+1): skipping it 587R vs 636R in total, but max drawdown
+        # 33R vs 65R (0.10% slippage: 35R vs 93R) and Jul-Dec 2026 113R vs 58R. Checked before slots and
+        # the BTC allowance, so a skipped signal takes neither.
+        exited = self.exited_this_candle(db, bot.user_id, spec, entries, readings) if settings.bot_trend_skip_exit_candle else []
+        if exited:
+            for symbol in exited:
+                skip(symbol, "exited_this_candle", "this strategy's trade on this coin closed during the "
+                     "signal candle, so the signal waits for the next candle.")
+            entries = [s for s in entries if s not in exited]
+            db.commit()
+            if not entries:
+                return None
+
         # 7 Dec, owner's choice: whole days passed with no entry while BTC stayed under its EMA50. Backtest
         # (80 coins, Jun 2024-Dec 2026): one position against BTC allowed cut days without an entry from
         # 116 to 61 of 919, same drawdown (22.6R vs 22.7R), total 164R vs 172R.
@@ -1509,6 +1524,23 @@ class Engine:
             db.commit()
             self.notify(db, bot.user_id, self.tg.opened_text(trade), trade_id=trade.id)
             db.commit()
+
+    def exited_this_candle(self, db, user_id: int, spec, entries, readings) -> list[str]:
+        """Coins among entries whose trade of this strategy closed at or after the start of their signal candle."""
+        if not entries:
+            return []
+        since = datetime.fromtimestamp(min(readings[s].start for s in entries) / 1000, timezone.utc)
+        rows = db.scalars(select(BotTrade).where(
+            BotTrade.user_id == user_id, BotTrade.exchange_name == self.venue_name, BotTrade.status == "closed",
+            BotTrade.symbol.in_(entries), BotTrade.closed_at >= since)).all()
+        out = []
+        for trade in rows:
+            closed = aware(getattr(trade, "closed_at", None))
+            if (getattr(trade, "status", None) == "closed" and closed is not None and trade.symbol in entries
+                    and trend.strategy_of(trade) == spec.strategy
+                    and closed.timestamp() * 1000 >= readings[trade.symbol].start and trade.symbol not in out):
+                out.append(trade.symbol)
+        return out
 
     def open_trend_one(self, db, bot, connection, key, secret, symbol, reading, margin, risk_budget, equity,
                        skip, leverage_limit=None, spec: FourHour = TREND) -> BotTrade | None:

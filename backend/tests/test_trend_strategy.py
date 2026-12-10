@@ -183,6 +183,61 @@ class TrendEngineTests(unittest.TestCase):
         self.client.open_market.assert_not_called()
         self.assertEqual(db.add.call_args.args[0].data['reason'], 'slots_full')
 
+    def closed(self, symbol='BTCUSDT', minutes_after_start=90, strategy=trend.STRATEGY, status='closed'):
+        start = datetime(2026, 11, 25, 4, 0, tzinfo=timezone.utc)
+        return SimpleNamespace(symbol=symbol, status=status, margin=0., signal={'strategy': strategy},
+                               closed_at=start + timedelta(minutes=minutes_after_start))
+
+    def candle_reading(self):
+        """Signal candle 04:00-08:00 UTC on 25 Nov, the candle before NOW."""
+        return reading(start=int(datetime(2026, 11, 25, 4, 0, tzinfo=timezone.utc).timestamp() * 1000))
+
+    def db2(self, tracked=(), closed=()):
+        """First query: open/pending trades; second: closed trades the exit-candle check reads."""
+        db = Mock()
+        answers = [Mock(**{'all.return_value': list(tracked)}), Mock(**{'all.return_value': list(closed)})]
+        db.scalars.side_effect = lambda *_: answers.pop(0) if answers else Mock(**{'all.return_value': []})
+        return db
+
+    def test_exit_candle_signal_is_skipped(self):
+        """10 Dec: the trend trade on BTC closed at 05:30, inside the 04:00 signal candle: no re-entry."""
+        db = self.db2(closed=[self.closed()])
+        with patch.object(settings, 'bot_trend_skip_exit_candle', True):
+            self.engine.open_trend_trades(db, self.bot, {'BTCUSDT': self.candle_reading()})
+        self.client.open_market.assert_not_called()
+        self.assertEqual(db.add.call_args.args[0].data['reason'], 'exited_this_candle')
+
+    def test_exit_candle_rule_off_re_enters(self):
+        with patch.object(settings, 'bot_trend_skip_exit_candle', False):
+            self.engine.open_trend_trades(self.db2(closed=[self.closed()]), self.bot, {'BTCUSDT': self.candle_reading()})
+        self.client.open_market.assert_called_once()
+
+    def test_exit_before_the_signal_candle_does_not_block(self):
+        """Closed at 03:59, before the 04:00 candle started: the next candle's signal is taken."""
+        with patch.object(settings, 'bot_trend_skip_exit_candle', True):
+            self.engine.open_trend_trades(self.db2(closed=[self.closed(minutes_after_start=-1)]), self.bot,
+                                          {'BTCUSDT': self.candle_reading()})
+        self.client.open_market.assert_called_once()
+
+    def test_exit_candle_rule_is_per_strategy_and_coin(self):
+        """A breakout trade on BTC or a trend trade on ETH that closed in the candle does not block BTC trend."""
+        others = [self.closed(strategy=donchian.STRATEGY), self.closed(symbol='ETHUSDT'),
+                  self.closed(status='cancelled')]
+        with patch.object(settings, 'bot_trend_skip_exit_candle', True):
+            self.engine.open_trend_trades(self.db2(closed=others), self.bot, {'BTCUSDT': self.candle_reading()})
+        self.assertEqual(self.client.open_market.call_args.args[2], 'BTCUSDT')
+
+    def test_exit_candle_skip_takes_no_slot(self):
+        """BTC is skipped for its exit candle; ETH still gets the free slot in the same scan."""
+        start = int(datetime(2026, 11, 25, 4, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        trend_open = [SimpleNamespace(symbol=f'T{i}', status='open', margin=0., signal={'strategy': trend.STRATEGY})
+                      for i in range(3)]
+        with patch.object(settings, 'bot_trend_skip_exit_candle', True), \
+                patch.object(settings, 'bot_trend_max_positions', 4):
+            self.engine.open_trend_trades(self.db2(trend_open, [self.closed()]), self.bot,
+                                          {'BTCUSDT': reading(start=start), 'ETHUSDT': reading(start=start)})
+        self.assertEqual([c.args[2] for c in self.client.open_market.call_args_list], ['ETHUSDT'])
+
     def test_never_opens_a_coin_already_held(self):
         held = [SimpleNamespace(symbol='BTCUSDT', status='open', signal={})]
         self.engine.open_trend_trades(self.db(held), self.bot, {'BTCUSDT': reading()})
