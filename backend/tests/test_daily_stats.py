@@ -141,6 +141,9 @@ class DailyStatsTests(unittest.TestCase):
             ('yesterday', date(2026, 1, 1), '2025-12-31', '2026-01-01'),
             ('week', date(2026, 11, 18), '2026-11-16', '2026-11-19'),
             ('week', date(2026, 11, 16), '2026-11-16', '2026-11-17'),
+            ('last_week', date(2026, 12, 14), '2026-12-07', '2026-12-14'),  # Monday: the whole previous week
+            ('last_week', date(2026, 12, 13), '2026-11-30', '2026-12-07'),  # Sunday: the week before this one
+            ('last_week', date(2026, 1, 2), '2025-12-22', '2025-12-29'),  # across the new year
             ('last_month', date(2026, 1, 10), '2025-12-01', '2026-01-01'),
             ('last_month', date(2024, 3, 15), '2024-02-01', '2024-03-01'),
         ]

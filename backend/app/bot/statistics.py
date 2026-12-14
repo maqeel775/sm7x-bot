@@ -34,6 +34,9 @@ def report_bounds(period, today, date_from=None, date_to=None):
         first = last = today - timedelta(days=1)
     elif period == 'week':
         first, last = today - timedelta(days=today.weekday()), today
+    elif period == 'last_week':  # the previous Monday through Sunday
+        first = today - timedelta(days=today.weekday() + 7)
+        last = first + timedelta(days=6)
     elif period == 'last_month':
         last = today.replace(day=1) - timedelta(days=1)
         first = last.replace(day=1)

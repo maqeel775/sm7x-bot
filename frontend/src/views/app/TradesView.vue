@@ -21,7 +21,7 @@ const loading = ref(false)
 const error = ref('')
 const today = ref(new Date().toISOString().slice(0, 10))
 const period = computed(() => mode.value === 'today' ? 'today' : historyPeriod.value)
-const presets = [['yesterday', 'Yesterday'], ['week', 'Current week'], ['last_month', 'Last month'], ['custom', 'Custom dates']]
+const presets = [['yesterday', 'Yesterday'], ['week', 'Current week'], ['last_week', 'Last week'], ['last_month', 'Last month'], ['custom', 'Custom dates']]
 const periodLabel = computed(() => period.value === 'today' ? 'Today' : presets.find(([key]) => key === period.value)?.[1])
 let requestId = 0
 let active = true
@@ -78,6 +78,9 @@ function choosePeriod(value) {
   historyPeriod.value = value
   dateError.value = ''
 }
+// Each date can be picked freely in any order; the other one follows so the range stays valid.
+function fromChanged() { if (draftFrom.value && draftTo.value && draftFrom.value > draftTo.value) draftTo.value = draftFrom.value }
+function toChanged() { if (draftFrom.value && draftTo.value && draftTo.value < draftFrom.value) draftFrom.value = draftTo.value }
 function applyDates() {
   if (!draftFrom.value || !draftTo.value || draftFrom.value > draftTo.value || draftTo.value > today.value) {
     dateError.value = 'Choose a valid date range ending on or before today (UTC).'
@@ -134,12 +137,13 @@ const cards = computed(() => !stats.value ? [] : [
           <button v-for="[value, label] in presets" :key="value" type="button" :aria-pressed="historyPeriod === value" class="rounded-lg px-4 py-2 text-xs font-semibold border cursor-pointer transition-colors" :class="historyPeriod === value ? 'border-sm-teal/50 bg-sm-teal/10 text-sm-teal' : 'border-sm-line text-sm-muted hover:text-white'" @click="choosePeriod(value)">{{ label }}</button>
         </div>
         <form v-if="historyPeriod === 'custom'" class="flex flex-wrap items-end gap-3" @submit.prevent="applyDates">
-          <label class="text-xs text-sm-muted">From<input v-model="draftFrom" required type="date" :max="today" class="block mt-1.5 bg-black/40 border border-sm-line rounded-lg px-3 py-2 text-white [color-scheme:dark]" /></label>
-          <label class="text-xs text-sm-muted">To<input v-model="draftTo" required type="date" :min="draftFrom || undefined" :max="today" class="block mt-1.5 bg-black/40 border border-sm-line rounded-lg px-3 py-2 text-white [color-scheme:dark]" /></label>
+          <label class="text-xs text-sm-muted">From<input v-model="draftFrom" required type="date" min="2024-01-01" :max="today" @change="fromChanged" class="block mt-1.5 bg-black/40 border border-sm-line rounded-lg px-3 py-2 text-white [color-scheme:dark]" /></label>
+          <label class="text-xs text-sm-muted">To<input v-model="draftTo" required type="date" min="2024-01-01" :max="today" @change="toChanged" class="block mt-1.5 bg-black/40 border border-sm-line rounded-lg px-3 py-2 text-white [color-scheme:dark]" /></label>
           <button type="submit" class="h-9 px-4 rounded-lg bg-sm-teal text-black text-xs font-bold cursor-pointer">Apply dates</button>
           <p v-if="dateError" role="alert" class="w-full text-xs text-red-300">{{ dateError }}</p>
         </form>
         <p v-if="historyPeriod === 'week'" class="text-xs text-sm-muted">Monday through today, including today's closed trades.</p>
+        <p v-else-if="historyPeriod === 'last_week'" class="text-xs text-sm-muted">The previous week, Monday through Sunday.</p>
         <p v-else-if="historyPeriod === 'last_month'" class="text-xs text-sm-muted">The previous calendar month.</p>
       </div>
 
